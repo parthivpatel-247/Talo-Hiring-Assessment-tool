@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=20" />
+  <link rel="stylesheet" href="/admin/admin.css?v=21" />
 </head>
 <body>
   <!-- Login -->
@@ -338,68 +338,87 @@
 
         <!-- Access / members -->
         <section class="view hidden" id="view-access">
-          <section class="card" id="invite-card">
-            <div class="card-head"><h2>Invite someone</h2></div>
+          <!-- Access, redesigned 26 Nov 2026: who is in this team, add people, pending invites, sign-in options. -->
+          <div class="stats access-stats" id="access-stats" aria-live="polite"></div>
+
+          <section class="card" id="people-card">
+            <div class="card-head">
+              <h2>People in <span id="access-team-name">this team</span></h2>
+              <div class="r">
+                <input type="search" id="people-search" class="people-search" placeholder="Search name or email" aria-label="Search people" autocomplete="off" />
+                <button id="add-people-btn" class="primary sm" type="button">Add people</button>
+              </div>
+            </div>
+            <div id="m-status" class="notice hidden" style="margin:12px 20px 0"></div>
+            <div class="table-wrap">
+              <table id="member-table" class="people-table">
+                <thead><tr><th>Person</th><th>Teams and roles</th><th>Signs in with</th><th>Status</th><th>Last sign-in</th><th style="text-align:right"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="card" id="add-card">
+            <div class="card-head">
+              <h2>Add people</h2>
+              <div class="r seg" role="tablist" aria-label="How to add">
+                <button type="button" role="tab" class="seg-btn on" id="add-tab-invite" aria-selected="true" aria-controls="add-pane-invite">Invite link</button>
+                <button type="button" role="tab" class="seg-btn" id="add-tab-password" aria-selected="false" aria-controls="add-pane-password">Password login</button>
+              </div>
+            </div>
             <div class="card-body">
-              <p class="muted" style="margin:0 0 14px">Make a one-use link for a panel member or another manager. They open it and sign in with Google, or with a code emailed to them, for that email: no password to share. Links work for 7 days. Managers have full access; members can view, grade, shortlist, reject and export.</p>
-              <div id="invite-setup" class="notice warn hidden" style="margin:0 0 14px">Neither Google sign-in nor email is set up on this site yet, so invites can't be accepted. Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>, or an email provider (see the README), or create a login with a password below.</div>
-              <div class="qform-row">
-                <div><label class="field" for="inv-email">Email</label><input type="email" id="inv-email" placeholder="name@company.com" autocomplete="off" /></div>
-                <div><label class="field" for="inv-role">Access</label><select id="inv-role"><option value="member">Panel member</option><option value="manager">Manager (full)</option></select></div>
+              <div id="add-pane-invite" role="tabpanel" aria-labelledby="add-tab-invite">
+                <p class="muted" style="margin:0 0 14px">A one-use link for one email, valid for 7 days. They open it and sign in with Google, or with a code emailed to them: no password to share. Managers have full access; panel members can view, grade, shortlist, reject and export.</p>
+                <div id="invite-setup" class="notice warn hidden" style="margin:0 0 14px">Invites need Google sign-in or an email provider, and neither is set up yet. Use <strong>Password login</strong> for now, or see the README to set one up.</div>
+                <div class="qform-row">
+                  <div><label class="field" for="inv-email">Email</label><input type="email" id="inv-email" placeholder="name@company.com" autocomplete="off" /></div>
+                  <div><label class="field" for="inv-role">Role in this team</label><select id="inv-role"><option value="member">Panel member</option><option value="manager">Manager</option></select></div>
+                </div>
+                <div class="btn-row"><button id="inv-btn" class="primary">Create invite link</button></div>
+                <div id="inv-status" class="notice hidden"></div>
+                <div id="inv-link-row" class="inv-link-row hidden">
+                  <input type="text" id="inv-link" readonly aria-label="Invite link" />
+                  <button id="inv-copy" class="secondary" type="button">Copy link</button>
+                </div>
               </div>
-              <div class="btn-row"><button id="inv-btn" class="primary">Create invite link</button></div>
-              <div id="inv-status" class="notice hidden"></div>
-              <div id="inv-link-row" class="inv-link-row hidden">
-                <input type="text" id="inv-link" readonly aria-label="Invite link" />
-                <button id="inv-copy" class="secondary" type="button">Copy link</button>
-              </div>
-              <div class="table-wrap" style="margin-top:16px">
-                <table id="invite-table">
-                  <thead><tr><th>Email</th><th>Access</th><th>Status</th><th>Invited by</th><th>Expires</th><th style="text-align:right">Actions</th></tr></thead>
-                  <tbody></tbody>
-                </table>
+              <div id="add-pane-password" role="tabpanel" aria-labelledby="add-tab-password" hidden>
+                <p class="muted" style="margin:0 0 14px">For someone who can't use an invite. They sign in with this email and password. Someone who already has a Talo account (in another team) is added with their existing password: leave the password empty.</p>
+                <div class="qform-row">
+                  <div><label class="field" for="m-name">Name</label><input type="text" id="m-name" placeholder="e.g. Priya Sharma" autocomplete="off" /></div>
+                  <div><label class="field" for="m-email">Email</label><input type="email" id="m-email" placeholder="name@company.com" autocomplete="off" /></div>
+                </div>
+                <div class="qform-row">
+                  <div><label class="field" for="m-password">Password</label><input type="password" id="m-password" placeholder="at least 10 characters" autocomplete="new-password" /></div>
+                  <div><label class="field" for="m-role">Role in this team</label><select id="m-role"><option value="member">Panel member</option><option value="manager">Manager</option></select></div>
+                </div>
+                <div class="btn-row"><button id="m-add-btn" class="primary">Add person</button></div>
+                <div id="m-add-status" class="notice hidden"></div>
               </div>
             </div>
           </section>
+
+          <section class="card" id="invite-card">
+            <div class="card-head"><h2>Invites</h2><div class="r muted" style="font-size:12.5px;align-self:center">Last 30 days, this team</div></div>
+            <div class="table-wrap">
+              <table id="invite-table">
+                <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Invited by</th><th>Expires</th><th style="text-align:right"><span class="sr-only">Actions</span></th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
+
           <section class="card" id="signin-settings-card">
             <div class="card-head"><h2>Sign-in options</h2></div>
             <div class="card-body">
               <label class="switch-row"><input type="checkbox" id="ss-email-code" /> <span><strong>Email codes</strong><br><span class="muted" style="font-size:12.5px" id="ss-email-note">Staff can sign in with a one-time code sent to their email: for people without Google, or without a password.</span></span></label>
               <div style="height:16px"></div>
               <label class="field" for="ss-domains">Join by email domain</label>
-              <p class="muted" style="font-size:12.5px;margin:0 0 8px">Anyone with an email on these domains can join as a <strong>panel member</strong> without an invite (with Google, only a Google Workspace account on that domain). Separate with commas, e.g. <code>yourcompany.com</code>. Leave empty to require an invite. To keep someone out later, <strong>Disable</strong> them: deleting lets them join again.</p>
+              <p class="muted" style="font-size:12.5px;margin:0 0 8px">Anyone with an email on these domains can join this team as a <strong>panel member</strong> without an invite (with Google, only a Google Workspace account on that domain). Separate with commas, e.g. <code>yourcompany.com</code>. Leave empty to require an invite. To keep someone out later, <strong>Disable</strong> them: deleting lets them join again.</p>
               <div class="inv-link-row" style="margin-top:0">
                 <input type="text" id="ss-domains" placeholder="yourcompany.com" autocomplete="off" />
                 <button id="ss-domains-save" class="secondary" type="button">Save domains</button>
               </div>
               <div id="ss-status" class="notice hidden"></div>
-            </div>
-          </section>
-          <section class="card">
-            <details id="password-create">
-            <summary class="card-head"><h2>Create a login with a password</h2></summary>
-            <div class="card-body">
-              <p class="muted" style="margin:0 0 14px">For someone who can't use Google: they sign in with the email and password below.</p>
-              <div class="qform-row">
-                <div><label class="field" for="m-name">Name</label><input type="text" id="m-name" placeholder="e.g. Priya Sharma" autocomplete="off" /></div>
-                <div><label class="field" for="m-email">Email</label><input type="email" id="m-email" placeholder="name@company.com" autocomplete="off" /></div>
-              </div>
-              <div class="qform-row">
-                <div><label class="field" for="m-password">Password</label><input type="password" id="m-password" placeholder="at least 10 characters" autocomplete="new-password" /></div>
-                <div><label class="field" for="m-role">Access</label><select id="m-role"><option value="member">Panel member</option><option value="manager">Manager (full)</option></select></div>
-              </div>
-              <div class="btn-row"><button id="m-add-btn" class="primary">Create member</button></div>
-            </div>
-            </details>
-          </section>
-          <section class="card">
-            <div class="card-head"><h2>Members</h2><div class="r muted" style="font-size:12.5px;align-self:center">Everyone who can sign in to this admin page</div></div>
-            <div id="m-status" class="notice hidden" style="margin:0 16px 12px"></div>
-            <div class="table-wrap">
-              <table id="member-table">
-                <thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Signs in with</th><th>Status</th><th>Last sign-in</th><th style="text-align:right">Actions</th></tr></thead>
-                <tbody></tbody>
-              </table>
             </div>
           </section>
         </section>
@@ -427,6 +446,6 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=65"></script>
+  <script src="/admin/admin.js?v=66"></script>
 </body>
 </html>

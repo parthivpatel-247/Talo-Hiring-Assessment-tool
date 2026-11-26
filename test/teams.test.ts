@@ -222,10 +222,13 @@ describe('Access: members, roles and invites are per team', () => {
     expect(add.added).toBe(true);
     const asha = await env.DB.prepare("SELECT id, role FROM admin_users WHERE email = 'asha@corp.example'").first<{ id: string; role: string }>();
     expect(asha!.role).toBe('member'); // her Support role is unchanged
-    list = (await (await call('/api/admin/members', get(mgr))).json<any>()).members.map((m: any) => `${m.email}:${m.role}:${m.teams}`).sort();
-    expect(list).toContain('asha@corp.example:manager:support,writers');
+    const ashaRow = (await (await call('/api/admin/members', get(mgr))).json<any>()).members.find((m: any) => m.email === 'asha@corp.example');
+    expect(ashaRow.role).toBe('manager'); // her role in Writers, the team being viewed
+    expect(String(ashaRow.teams).split(',').sort()).toEqual(['support:member', 'writers:manager']);
     // Asha signs in: manager in Writers, member in Support.
     const a = await login('asha@corp.example', 'asha-pass-1234');
+    // A password sign-in is recorded as the last sign-in (shown in Access).
+    expect(await env.DB.prepare("SELECT last_signin_method FROM admin_users WHERE email = 'asha@corp.example'").first()).toEqual({ last_signin_method: 'password' });
     expect((await config(a.cookie)).teams.map((t: any) => [t.id, t.role])).toEqual([['support', 'member'], ['writers', 'manager']]);
     // Removing her from Writers keeps her account and Support access.
     const del = await (await call(`/api/admin/members/${asha!.id}`, { method: 'DELETE', headers: { Cookie: mgr } })).json<any>();

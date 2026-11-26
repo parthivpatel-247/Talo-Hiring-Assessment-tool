@@ -486,6 +486,12 @@ export async function handleAdminRoute(
     // member on a shared laptop) ends here instead of living on until it expires.
     await clearAdminSession(env, request);
     const { cookie } = await createAdminSession(env, loginRole, loginUserId, viaConfig);
+    // "Last sign-in" in Access (Google and email-code sign-ins record it too).
+    if (loginUserId) {
+      await ensureSigninSchema(env);
+      await authDb(env).prepare("UPDATE admin_users SET last_signin_at = ?, last_signin_method = 'password' WHERE id = ?")
+        .bind(new Date().toISOString(), loginUserId).run().catch(() => {});
+    }
     return withCookie(withCookie(json({ ok: true, role: loginRole }), cookie), deviceCookie);
   }
 
@@ -509,7 +515,7 @@ export async function handleAdminRoute(
   // For the admin page: the team in use and every team this person can switch to.
   const teamInfo = async (c: AdminContext) => {
     const mine = multi && c.userId ? await membershipsOf(mainEnv, c.userId) : [{ team: c.team, role: c.role }];
-    return { teamId: c.team, teamName: TEAM_NAMES[c.team], teams: mine.map((m) => ({ id: m.team, name: TEAM_NAMES[m.team], role: m.role })) };
+    return { teamId: c.team, teamName: TEAM_NAMES[c.team], userId: c.userId, teams: mine.map((m) => ({ id: m.team, name: TEAM_NAMES[m.team], role: m.role })) };
   };
 
   // Switch the team this browser works in (any team the person belongs to).
@@ -547,7 +553,7 @@ export async function handleAdminRoute(
       const rows = await authDb(env).prepare(
         `SELECT u.id, u.username, u.email, tm.role AS role, u.active, u.created_at, (u.google_sub IS NOT NULL) AS google,
                 u.last_signin_at, u.last_signin_method,
-                (SELECT GROUP_CONCAT(t2.team) FROM team_members t2 WHERE t2.user_id = u.id) AS teams
+                (SELECT GROUP_CONCAT(t2.team || ':' || t2.role) FROM team_members t2 WHERE t2.user_id = u.id) AS teams
          FROM team_members tm JOIN admin_users u ON u.id = tm.user_id WHERE tm.team = ? ORDER BY u.created_at`
       ).bind(team).all();
       return json({ members: rows.results ?? [], team });

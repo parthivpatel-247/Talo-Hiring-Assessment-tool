@@ -154,7 +154,7 @@ const VIEWS = {
   overview: { title: 'Overview', sub: 'Campus drive · Batch 2026' },
   questions: { title: 'Question bank', sub: 'SQL & Python problems' },
   resumes: { title: 'Resumes', sub: 'Upload & parse candidate resumes' },
-  access: { title: 'Access', sub: 'Panel members & roles' },
+  access: { title: 'Access', sub: 'People, roles, invites and sign-in' },
   activity: { title: 'Activity log', sub: 'Recent admin actions' },
 };
 document.querySelectorAll('.nav-item').forEach((it) => {
@@ -240,6 +240,7 @@ async function loadConfig({ preserveEdits = false } = {}) {
     FEATURES = cfg.features || null; FEATURE_LIMITS = cfg.featureLimits || null; PART2_POOL = cfg.part2Pool || null;
     renderTeamSwitch(cfg);
     CURRENT_TEAM = cfg.teamId || (cfg.team === 'docs' ? 'writers' : 'support');
+    MY_USER_ID = cfg.userId || null;
   } catch { ROLE = 'manager'; COLLEGES = []; }
   IS_MANAGER = ROLE === 'manager';
   document.body.classList.toggle('member', !IS_MANAGER);
@@ -546,15 +547,19 @@ if ($('docs-length-save-btn')) $('docs-length-save-btn').addEventListener('click
   } catch (e) { setNotice('docs-length-status', e.message, 'warn'); }
 });
 
-/* ---- Members / access (manager) ---- */
+/* ---- Access (manager): people in this team, add people, invites, sign-in options ---- */
+let PEOPLE = [];
+let PENDING_INVITES = 0;
 async function loadMembers() {
   const tb = document.querySelector('#member-table tbody');
+  if ($('access-team-name')) $('access-team-name').textContent = TEAM_LABEL[CURRENT_TEAM] || 'this team';
   loadInvites();
   loadSigninSettings();
   try {
     const { members } = await api('/api/admin/members');
-    renderMembers(members || []);
-  } catch (e) { if (tb) tb.innerHTML = `<tr><td colspan="7" class="empty">Could not load members: ${escapeHtml(e.message)}</td></tr>`; }
+    PEOPLE = members || [];
+    renderMembers();
+  } catch (e) { if (tb) tb.innerHTML = `<tr><td colspan="6" class="empty">Could not load people: ${escapeHtml(e.message)}</td></tr>`; }
 }
 // "2026-11-25 14:05" in this browser's time zone.
 function shortWhen(iso) {
@@ -606,8 +611,10 @@ async function loadInvites() {
     const canAccept = !!(methods && (methods.google || methods.emailCode));
     $('invite-setup').classList.toggle('hidden', canAccept);
     $('inv-btn').disabled = !canAccept;
-    // Without Google, the password form is the way to add people: open it.
-    if (!canAccept && $('password-create')) $('password-create').open = true;
+    // Without Google or email, a password login is the way to add people: show that tab.
+    if (!canAccept) showAddTab('password');
+    PENDING_INVITES = (invites || []).filter((i) => i.status === 'pending').length;
+    renderAccessStats();
     renderInvites(invites || []);
   } catch (e) { tb.innerHTML = `<tr><td colspan="6" class="empty">Could not load invites: ${escapeHtml(e.message)}</td></tr>`; }
 }
@@ -615,9 +622,10 @@ const INVITE_PILL = { pending: 'info', used: 'ok', revoked: 'muted', expired: 'm
 function renderInvites(invites) {
   const tb = document.querySelector('#invite-table tbody');
   if (!invites.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No invites in the last 30 days.</td></tr>'; return; }
+  const roleWord = (r) => (r === 'manager' ? 'Manager' : 'Panel member');
   tb.innerHTML = invites.map((i) => `<tr>
       <td style="font-size:12.5px">${escapeHtml(i.email)}</td>
-      <td><span class="pill ${i.role === 'manager' ? 'ok' : 'info'}">${i.role === 'manager' ? 'manager' : 'member'}</span></td>
+      <td><span class="pill ${i.role === 'manager' ? 'ok' : 'info'}">${roleWord(i.role)}</span></td>
       <td><span class="pill ${INVITE_PILL[i.status] || 'muted'}">${escapeHtml(i.status)}</span>${i.emailed ? ' <span class="muted" style="font-size:11.5px">emailed</span>' : ''}</td>
       <td style="font-size:12.5px;color:var(--faint)">${escapeHtml(i.invitedBy || '—')}</td>
       <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml(i.status === 'used' ? 'joined ' + shortWhen(i.usedAt) : shortWhen(i.expiresAt))}</td>
@@ -663,66 +671,131 @@ if ($('inv-copy')) $('inv-copy').addEventListener('click', async () => {
   $('inv-copy').textContent = 'Copied';
   setTimeout(() => { if ($('inv-copy')) $('inv-copy').textContent = 'Copy link'; }, 1500);
 });
-// "also in Writers hiring" under a name, for someone in more than one team.
 const TEAM_LABEL = { support: 'Support hiring', writers: 'Writers hiring' };
-function otherTeams(m) {
-  if (!m.teams) return '';
-  const others = String(m.teams).split(',').filter((t) => t && t !== CURRENT_TEAM).map((t) => TEAM_LABEL[t] || t);
-  return others.length ? `<div class="muted" style="font-size:11.5px">also in ${escapeHtml(others.join(', '))}</div>` : '';
-}
+const TEAM_SHORT = { support: 'Support', writers: 'Writers' };
 let CURRENT_TEAM = 'support';
-function renderMembers(members) {
+let MY_USER_ID = null;
+const roleName = (r) => (r === 'manager' ? 'Manager' : 'Panel member');
+
+// "support:manager,writers:member" (from the server) → [{team, role}], this team first.
+function teamsOf(m) {
+  const list = m.teams
+    ? String(m.teams).split(',').map((t) => { const [team, role] = t.split(':'); return { team, role: role || 'member' }; }).filter((t) => t.team)
+    : [{ team: CURRENT_TEAM, role: m.role }];
+  return list.sort((a, b) => (a.team === CURRENT_TEAM ? -1 : b.team === CURRENT_TEAM ? 1 : a.team.localeCompare(b.team)));
+}
+function initials(name, email) {
+  const words = String(name || email || '?').replace(/@.*/, '').split(/[\s._-]+/).filter(Boolean);
+  return ((words[0] || '?')[0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+}
+function renderAccessStats() {
+  const box = $('access-stats');
+  if (!box) return;
+  const managers = PEOPLE.filter((m) => m.role === 'manager').length;
+  const active = PEOPLE.filter((m) => m.active).length;
+  const tile = (n, l, icon, col) => `<div class="stat"><div class="top"><div class="ic" style="background:${col}22;color:${col}">${svg(icon, 18)}</div></div><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  box.innerHTML =
+    tile(PEOPLE.length, `People in ${TEAM_SHORT[CURRENT_TEAM] || 'this team'}`, 'users', '#6d5ef0') +
+    tile(managers, 'Managers', 'star', '#0f8a43') +
+    tile(`${active}<small style="font-size:14px;color:var(--faint)"> / ${PEOPLE.length}</small>`, 'Active accounts', 'check', '#2f5fd0') +
+    tile(PENDING_INVITES, 'Pending invites', 'send', '#b26a09');
+}
+function renderMembers() {
   const tb = document.querySelector('#member-table tbody');
   if (!tb) return;
-  if (!members.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">No members yet — invite someone above.</td></tr>'; return; }
-  tb.innerHTML = members.map((m) => `<tr>
-      <td><strong>${escapeHtml(m.username)}</strong>${otherTeams(m)}</td>
-      <td style="font-size:12.5px;color:var(--faint)">${escapeHtml(m.email || '—')}</td>
-      <td><span class="pill ${m.role === 'manager' ? 'ok' : 'info'}">${escapeHtml(m.role)}</span></td>
+  renderAccessStats();
+  const q = ($('people-search') ? $('people-search').value : '').trim().toLowerCase();
+  const rows = PEOPLE.filter((m) => !q || String(m.username || '').toLowerCase().includes(q) || String(m.email || '').toLowerCase().includes(q));
+  if (!PEOPLE.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">Nobody in this team yet. Use Add people below.</td></tr>'; return; }
+  if (!rows.length) { tb.innerHTML = `<tr><td colspan="6" class="empty">Nobody matches "${escapeHtml(q)}".</td></tr>`; return; }
+  tb.innerHTML = rows.map((m) => {
+    const teams = teamsOf(m);
+    const me = MY_USER_ID && m.id === MY_USER_ID;
+    const inOthers = teams.length > 1;
+    const chips = teams.map((t) => `<span class="team-chip${t.team === CURRENT_TEAM ? ' here' : ''}">${escapeHtml(TEAM_SHORT[t.team] || t.team)} · <b>${escapeHtml(roleName(t.role))}</b></span>`).join('');
+    const removeLabel = inOthers ? `Remove from ${escapeHtml(TEAM_SHORT[CURRENT_TEAM] || 'this team')}` : 'Delete account';
+    return `<tr>
+      <td><div class="person"><span class="avatar" aria-hidden="true">${escapeHtml(initials(m.username, m.email))}</span><span class="who"><span class="nm">${escapeHtml(m.username)}${me ? '<span class="you">You</span>' : ''}</span><span class="em">${escapeHtml(m.email || '—')}</span></span></div></td>
+      <td><div class="team-chips">${chips}</div></td>
       <td style="font-size:12.5px">${m.google ? 'Google' : 'Password'}</td>
-      <td>${m.active ? '<span class="pill ok">active</span>' : '<span class="pill muted">disabled</span>'}</td>
-      <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml(m.last_signin_at ? shortWhen(m.last_signin_at) : 'never')}</td>
-      <td><div class="rowmenu">
-        <button class="secondary sm" data-mrole="${m.id}" data-cur="${escapeHtml(m.role)}">${m.role === 'manager' ? 'Make member' : 'Make manager'}</button>
-        <button class="secondary sm" data-mtoggle="${m.id}" data-active="${m.active ? 1 : 0}">${m.active ? 'Disable' : 'Enable'}</button>
-        <button class="secondary sm" data-mpass="${m.id}" data-google="${m.google ? 1 : 0}">${m.google ? 'Use a password' : 'Reset password'}</button>
-        <button class="danger sm" data-mdel="${m.id}" data-user="${escapeHtml(m.username)}">Delete</button>
-      </div></td>
-    </tr>`).join('');
+      <td>${m.active ? '<span class="pill ok">Active</span>' : '<span class="pill muted">Disabled</span>'}</td>
+      <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml(m.last_signin_at ? shortWhen(m.last_signin_at) : 'Not yet')}</td>
+      <td>
+        <div class="rowmenu">
+          <div class="kebab-wrap">
+            <button class="kebab" data-kebab aria-label="Actions for ${escapeHtml(m.username)}">${svg('dots', 16)}</button>
+            <div class="menu" hidden>
+              <button data-mrole="${escapeHtml(m.id)}" data-cur="${escapeHtml(m.role)}">${svg('star', 15)} ${m.role === 'manager' ? 'Make panel member' : 'Make manager'}</button>
+              <button data-mpass="${escapeHtml(m.id)}" data-google="${m.google ? 1 : 0}">${svg('rotate', 15)} ${m.google ? 'Use a password instead' : 'Reset password'}</button>
+              ${me ? '' : `<button data-mtoggle="${escapeHtml(m.id)}" data-active="${m.active ? 1 : 0}">${svg(m.active ? 'ban' : 'check', 15)} ${m.active ? 'Disable account' : 'Enable account'}</button>
+              <div class="sep"></div>
+              <button class="danger" data-mdel="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-others="${inOthers ? 1 : 0}">${svg(inOthers ? 'x' : 'trash', 15)} ${removeLabel}</button>`}
+            </div>
+          </div>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+  wireKebabs(tb);
   tb.querySelectorAll('[data-mrole]').forEach((b) => b.addEventListener('click', () => memberUpdate(b.dataset.mrole, { role: b.dataset.cur === 'manager' ? 'member' : 'manager' })));
-  tb.querySelectorAll('[data-mtoggle]').forEach((b) => b.addEventListener('click', () => memberUpdate(b.dataset.mtoggle, { active: b.dataset.active !== '1' })));
+  tb.querySelectorAll('[data-mtoggle]').forEach((b) => b.addEventListener('click', () => {
+    const on = b.dataset.active !== '1';
+    if (!on && !confirm('Disable this account? They are signed out now and cannot sign in to any team until enabled again.')) return;
+    memberUpdate(b.dataset.mtoggle, { active: on });
+  }));
   tb.querySelectorAll('[data-mpass]').forEach((b) => b.addEventListener('click', () => {
     const lead = b.dataset.google === '1' ? 'This account signs in with Google. Setting a password switches it to password sign-in instead.\n\n' : '';
-    const pw = prompt(lead + 'New password for this member (at least 10 characters):');
+    const pw = prompt(lead + 'New password for this person (at least 10 characters):');
     if (!pw) return;
     memberUpdate(b.dataset.mpass, { password: pw });
   }));
   tb.querySelectorAll('[data-mdel]').forEach((b) => b.addEventListener('click', async () => {
-    const multi = $('team-switch') && !$('team-switch').classList.contains('hidden');
-    if (!confirm(multi ? `Remove "${b.dataset.user}" from this team? If they are in no other team, their account is deleted.` : `Delete member "${b.dataset.user}"? They will no longer be able to log in.`)) return;
-    try { await api(`/api/admin/members/${b.dataset.mdel}`, { method: 'DELETE' }); await loadMembers(); }
-    catch (e) { alert(e.message); }
+    const team = TEAM_LABEL[CURRENT_TEAM] || 'this team';
+    const msg = b.dataset.others === '1'
+      ? `Remove "${b.dataset.user}" from ${team}? Their account and their other teams stay.`
+      : `Delete "${b.dataset.user}"'s account? They will no longer be able to sign in.`;
+    if (!confirm(msg)) return;
+    try { await api(`/api/admin/members/${b.dataset.mdel}`, { method: 'DELETE' }); setNotice('m-status', b.dataset.others === '1' ? `Removed from ${team}.` : 'Account deleted.', 'ok'); await loadMembers(); }
+    catch (e) { setNotice('m-status', e.message, 'warn'); }
   }));
 }
+if ($('people-search')) $('people-search').addEventListener('input', () => renderMembers());
 async function memberUpdate(id, body) {
-  try { await api(`/api/admin/members/${id}`, { method: 'POST', body: JSON.stringify(body) }); setNotice('m-status', 'Updated.', 'ok'); await loadMembers(); }
+  try { await api(`/api/admin/members/${id}`, { method: 'POST', body: JSON.stringify(body) }); setNotice('m-status', 'Saved.', 'ok'); await loadMembers(); }
   catch (e) { setNotice('m-status', e.message, 'warn'); }
 }
+
+// Add people: two ways, one card.
+function showAddTab(which) {
+  const inv = which !== 'password';
+  if (!$('add-tab-invite')) return;
+  $('add-tab-invite').classList.toggle('on', inv); $('add-tab-invite').setAttribute('aria-selected', String(inv));
+  $('add-tab-password').classList.toggle('on', !inv); $('add-tab-password').setAttribute('aria-selected', String(!inv));
+  $('add-pane-invite').hidden = !inv; $('add-pane-password').hidden = inv;
+}
+if ($('add-tab-invite')) $('add-tab-invite').addEventListener('click', () => showAddTab('invite'));
+if ($('add-tab-password')) $('add-tab-password').addEventListener('click', () => showAddTab('password'));
+if ($('add-people-btn')) $('add-people-btn').addEventListener('click', () => {
+  $('add-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  setTimeout(() => (($('add-pane-invite').hidden ? $('m-name') : $('inv-email')) || {}).focus?.(), 350);
+});
 if ($('m-add-btn')) $('m-add-btn').addEventListener('click', async () => {
   const name = $('m-name').value.trim();
   const email = $('m-email').value.trim();
   const password = $('m-password').value;
   const role = $('m-role').value;
-  if (!name) { setNotice('m-status', 'Enter a name.', 'warn'); return; }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setNotice('m-status', 'Enter a valid email address.', 'warn'); return; }
+  if (!name) { setNotice('m-add-status', 'Enter a name.', 'warn'); return; }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setNotice('m-add-status', 'Enter a valid email address.', 'warn'); return; }
   // Someone who already has a Talo account (in the other team) is added without a new password.
-  if (password && password.length < 10) { setNotice('m-status', 'Password must be at least 10 characters.', 'warn'); return; }
+  if (password && password.length < 10) { setNotice('m-add-status', 'Password must be at least 10 characters.', 'warn'); return; }
   try {
     const r = await api('/api/admin/members', { method: 'POST', body: JSON.stringify({ name, email, password, role }) });
-    setNotice('m-status', r.added ? `${email} already had a Talo account: added to this team as ${role}. They sign in as before.` : `Created "${name}" <${email}> (${role}). They can log in with this email + password.`, 'ok');
+    setNotice('m-status', r.added ? `${email} already had a Talo account: added to this team as ${roleName(role)}. They sign in as before.` : `Added ${name} (${email}) as ${roleName(role)}. They sign in with this email and password.`, 'ok');
     $('m-name').value = ''; $('m-email').value = ''; $('m-password').value = '';
+    if ($('m-add-status')) $('m-add-status').classList.add('hidden');
     await loadMembers();
-  } catch (e) { setNotice('m-status', e.message, 'warn'); }
+    $('people-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) { setNotice('m-add-status', e.message, 'warn'); }
 });
 
 function populateCollegeControls() {
