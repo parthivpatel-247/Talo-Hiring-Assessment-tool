@@ -1,4 +1,7 @@
 import type { Env } from '../types';
+import { authDb } from './db';
+import { homeTeam, isMultiTeam, isTeamId, type TeamId } from './teams';
+import { membershipsOf } from './staff';
 
 /**
  * Minimal signed-cookie sessions — no external auth library needed.
@@ -100,7 +103,7 @@ function clearCookieHeader(name: string): string {
 export async function clearAdminSession(env: Env, request: Request): Promise<string> {
   const token = readCookie(request, ADMIN_COOKIE);
   if (token) {
-    try { await env.DB.prepare('DELETE FROM admin_sessions WHERE token = ?').bind(token).run(); } catch { /* best effort */ }
+    try { await authDb(env).prepare('DELETE FROM admin_sessions WHERE token = ?').bind(token).run(); } catch { /* best effort */ }
   }
   return clearCookieHeader(ADMIN_COOKIE);
 }
@@ -113,13 +116,13 @@ const CANDIDATE_SESSION_SECONDS = 60 * 60 * 12;
 // part to its sid, so other browsers signed in earlier can't take part in that sitting.
 export async function createCandidateSession(env: Env, candidateId: string): Promise<string> {
   const token = await sign(env.SESSION_SECRET, { cid: candidateId, iat: Date.now(), sid: crypto.randomUUID() });
-  return setCookieHeader(CANDIDATE_COOKIE, token, CANDIDATE_SESSION_SECONDS);
+  return setCookieHeader(env.CANDIDATE_COOKIE || CANDIDATE_COOKIE, token, CANDIDATE_SESSION_SECONDS);
 }
 
 export type CandidateSession = { cid: string; sid: string; iat: number };
 
 export async function getCandidateSession(env: Env, request: Request): Promise<CandidateSession | null> {
-  const token = readCookie(request, CANDIDATE_COOKIE);
+  const token = readCookie(request, env.CANDIDATE_COOKIE || CANDIDATE_COOKIE);
   const payload = await verify<{ cid: string; iat?: number; sid?: string }>(env.SESSION_SECRET, token);
   if (!payload?.cid) return null;
   if (typeof payload.iat !== 'number' || Date.now() - payload.iat > CANDIDATE_SESSION_SECONDS * 1000) return null;
@@ -129,8 +132,8 @@ export async function getCandidateSession(env: Env, request: Request): Promise<C
 }
 
 /** Set-Cookie that signs the candidate out of this browser. */
-export function clearCandidateSessionCookie(): string {
-  return clearCookieHeader(CANDIDATE_COOKIE);
+export function clearCandidateSessionCookie(env?: Env): string {
+  return clearCookieHeader(env?.CANDIDATE_COOKIE || CANDIDATE_COOKIE);
 }
 
 export async function getCandidateIdFromRequest(env: Env, request: Request): Promise<string | null> {
@@ -168,19 +171,24 @@ export async function verifyPassword(password: string, saltHex: string, hashHex:
 let sessionUserColReady = false;
 async function ensureSessionUserCol(env: Env): Promise<void> {
   if (sessionUserColReady) return;
-  const cols = await env.DB.prepare('PRAGMA table_info(admin_sessions)').all<{ name: string }>();
+  const cols = await authDb(env).prepare('PRAGMA table_info(admin_sessions)').all<{ name: string }>();
   if (!(cols.results ?? []).some((c) => c.name === 'user_id')) {
     // Another instance may add it at the same moment: "duplicate column" is success.
-    await env.DB.prepare('ALTER TABLE admin_sessions ADD COLUMN user_id TEXT').run()
+    await authDb(env).prepare('ALTER TABLE admin_sessions ADD COLUMN user_id TEXT').run()
       .catch((err) => { if (!/duplicate column/i.test(String(err))) throw err; });
   }
-  await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_user ON admin_sessions(user_id)').run();
+  // admin_sessions.team: the team this browser is working in (two teams on one site).
+  if (!(cols.results ?? []).some((c) => c.name === 'team')) {
+    await authDb(env).prepare('ALTER TABLE admin_sessions ADD COLUMN team TEXT').run()
+      .catch((err) => { if (!/duplicate column/i.test(String(err))) throw err; });
+  }
+  await authDb(env).prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_user ON admin_sessions(user_id)').run();
   sessionUserColReady = true;
 }
 /** Tests reset the database between cases. */
 export function resetAuthSchemaCache(): void { sessionUserColReady = false; }
 
-export async function createAdminSession(env: Env, role: AdminRole = 'manager', userId: string | null = null, viaConfig: AdminRole | null = null): Promise<{ cookie: string; token: string; role: AdminRole }> {
+export async function createAdminSession(env: Env, role: AdminRole = 'manager', userId: string | null = null, viaConfig: AdminRole | null = null, team: TeamId | null = null): Promise<{ cookie: string; token: string; role: AdminRole }> {
   // Role is carried inside the HMAC-signed token, so it can't be tampered with
   // client-side. For a named account the session also records the account, so
   // deactivating, demoting or deleting the account takes effect at once.
@@ -200,8 +208,8 @@ export async function createAdminSession(env: Env, role: AdminRole = 'manager', 
   }
   const token = await sign(env.SESSION_SECRET, payload);
   const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 12).toISOString();
-  await env.DB.prepare('INSERT INTO admin_sessions (token, expires_at, user_id) VALUES (?, ?, ?)')
-    .bind(token, expiresAt, userId)
+  await authDb(env).prepare('INSERT INTO admin_sessions (token, expires_at, user_id, team) VALUES (?, ?, ?, ?)')
+    .bind(token, expiresAt, userId, team)
     .run();
   return { cookie: setCookieHeader(ADMIN_COOKIE, token, 60 * 60 * 12), token, role };
 }
@@ -224,11 +232,23 @@ async function bootstrapTag(env: Env, role: AdminRole): Promise<string | null> {
 /** End every session of one named account (after its role, password or status changes). */
 export async function revokeUserSessions(env: Env, userId: string): Promise<void> {
   await ensureSessionUserCol(env);
-  await env.DB.prepare('DELETE FROM admin_sessions WHERE user_id = ?').bind(userId).run();
+  await authDb(env).prepare('DELETE FROM admin_sessions WHERE user_id = ?').bind(userId).run();
 }
 
 /** Returns the admin's role if the request carries a valid, unexpired admin session, else null. */
 export async function getAdminRole(env: Env, request: Request): Promise<AdminRole | null> {
+  return (await getAdminContext(env, request))?.role ?? null;
+}
+
+export interface AdminContext { role: AdminRole; userId: string | null; team: TeamId }
+
+/**
+ * Who is signed in, their role, and the team they are working in. On a site serving
+ * two teams the role is the person's role IN that team (team_members); the session
+ * remembers the team they last chose, and falls back to another of their teams if
+ * they have left it. Someone in no team is signed out.
+ */
+export async function getAdminContext(env: Env, request: Request): Promise<AdminContext | null> {
   const token = readCookie(request, ADMIN_COOKIE);
   const payload = await verify<{ admin: boolean; role?: AdminRole; bc?: string; bcr?: AdminRole }>(env.SESSION_SECRET, token);
   if (!payload?.admin || !token) return null;
@@ -236,33 +256,49 @@ export async function getAdminRole(env: Env, request: Request): Promise<AdminRol
   // it with an ISO "now". (datetime('now') returns "2026-10-21 08:00:00", and the space
   // sorts before "T", which let a session outlive its 12 hours until the date changed.)
   await ensureSessionUserCol(env);
-  const row = await env.DB.prepare(
-    `SELECT s.user_id AS user_id, u.role AS user_role, u.active AS user_active
+  const row = await authDb(env).prepare(
+    `SELECT s.user_id AS user_id, s.team AS team, u.role AS user_role, u.active AS user_active
      FROM admin_sessions s LEFT JOIN admin_users u ON u.id = s.user_id
      WHERE s.token = ? AND s.expires_at > ?`
   )
     .bind(token, new Date().toISOString())
-    .first<{ user_id: string | null; user_role: string | null; user_active: number | null }>();
+    .first<{ user_id: string | null; team: string | null; user_role: string | null; user_active: number | null }>();
   if (!row) return null;
   if (row.user_id) {
     // Named account: its CURRENT role and status decide, not the role at sign-in.
     if (!row.user_active) return null;
+    let sharedPanel = false;
     // Signed in with the config password: only while that secret is unchanged.
     if (typeof payload.bc === 'string') {
       const tag = await bootstrapTag(env, payload.bcr === 'member' ? 'member' : 'manager');
       if (!tag || !timingSafeEqual(tag, payload.bc)) return null;
       // A session from the shared panel password is a panel member, whatever role
       // its row has been given in Access: a shared secret never carries manager rights.
-      if (payload.bcr === 'member') return 'member';
+      sharedPanel = payload.bcr === 'member';
     }
-    return row.user_role === 'manager' ? 'manager' : 'member';
+    if (isMultiTeam(env)) {
+      const mem = await membershipsOf(env, row.user_id);
+      if (!mem.length) return null;
+      const pick = mem.find((m) => m.team === row.team) ?? mem.find((m) => m.team === 'support') ?? mem[0];
+      return { role: sharedPanel ? 'member' : pick.role, userId: row.user_id, team: pick.team };
+    }
+    if (sharedPanel) return { role: 'member', userId: row.user_id, team: homeTeam(env) };
+    return { role: row.user_role === 'manager' ? 'manager' : 'member', userId: row.user_id, team: homeTeam(env) };
   }
   // Config (bootstrap) sign-in: valid only while the credential that issued it is
   // unchanged. Older tokens without a tag (issued before this check) must sign in again.
   const bootRole: AdminRole = payload.role === 'member' ? 'member' : 'manager';
   const tag = await bootstrapTag(env, bootRole);
   if (!tag || typeof payload.bc !== 'string' || !timingSafeEqual(tag, payload.bc)) return null;
-  return bootRole;
+  return { role: bootRole, userId: null, team: homeTeam(env) };
+}
+
+/** Moves this browser's admin session to another team (the caller checks membership). */
+export async function setSessionTeam(env: Env, request: Request, team: TeamId): Promise<void> {
+  const token = readCookie(request, ADMIN_COOKIE);
+  if (!token || !isTeamId(team)) return;
+  await ensureSessionUserCol(env);
+  await authDb(env).prepare('UPDATE admin_sessions SET team = ? WHERE token = ?').bind(team, token).run();
 }
 
 export async function isAdminRequest(env: Env, request: Request): Promise<boolean> {
@@ -320,12 +356,40 @@ export async function adminDeviceId(env: Env, request: Request): Promise<string 
   return p.d;
 }
 
+// ---------------------------------------------------------------------------
+// Google sign-in round trip. While the browser is away at Google, the random state,
+// nonce and PKCE verifier wait in this signed, HttpOnly cookie, scoped to the sign-in
+// routes only and good for 10 minutes. SameSite=Lax, because Google sends the browser
+// back with a top-level GET from its own site.
+// ---------------------------------------------------------------------------
+const OAUTH_COOKIE = 'chs_oauth';
+const OAUTH_SECONDS = 10 * 60;
+const OAUTH_PATH = '/api/admin/auth';
+
+export interface OAuthRoundTrip { state: string; nonce: string; verifier: string; invite: string | null }
+
+export async function createOAuthCookie(env: Env, data: OAuthRoundTrip): Promise<string> {
+  const token = await sign(env.SESSION_SECRET, { k: 'oauth', ...data, iat: Date.now() });
+  return `${OAUTH_COOKIE}=${token}; Path=${OAUTH_PATH}; HttpOnly; Secure; SameSite=Lax; Max-Age=${OAUTH_SECONDS}`;
+}
+
+export async function readOAuthCookie(env: Env, request: Request): Promise<OAuthRoundTrip | null> {
+  const p = await verify<Partial<OAuthRoundTrip> & { k?: string; iat?: number }>(env.SESSION_SECRET, readCookie(request, OAUTH_COOKIE));
+  if (!p || p.k !== 'oauth' || typeof p.iat !== 'number' || Date.now() - p.iat > OAUTH_SECONDS * 1000) return null;
+  if (typeof p.state !== 'string' || typeof p.nonce !== 'string' || typeof p.verifier !== 'string') return null;
+  return { state: p.state, nonce: p.nonce, verifier: p.verifier, invite: typeof p.invite === 'string' ? p.invite : null };
+}
+
+export function clearOAuthCookie(): string {
+  return `${OAUTH_COOKIE}=; Path=${OAUTH_PATH}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+}
+
 /** Who is signed in to the admin (account name, or "Manager" for an old config sign-in). For audit trails. */
 export async function adminWho(env: Env, request: Request): Promise<string> {
   const token = readCookie(request, ADMIN_COOKIE);
   if (!token) return 'Manager';
   try {
-    const row = await env.DB.prepare(
+    const row = await authDb(env).prepare(
       'SELECT u.username AS name FROM admin_sessions s LEFT JOIN admin_users u ON u.id = s.user_id WHERE s.token = ?'
     ).bind(token).first<{ name: string | null }>();
     return (row?.name || 'Manager').slice(0, 80);

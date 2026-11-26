@@ -170,8 +170,8 @@ async function candidateRun(email, mode) {
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 850 } });
   const p = await ctx.newPage();
   // Expected: /me before sign-in (401), and calls refused after the admin acts on a running test.
-  instrument(p, `candidate ${email}`, ['/api/candidate/me', '/api/candidate/part1/', '/api/candidate/part2/']);
-  await p.goto(BASE + '/');
+  instrument(p, `candidate ${email}`, ['/api/writers/candidate/me', '/api/writers/candidate/part1/', '/api/writers/candidate/part2/']);
+  await p.goto(BASE + '/writers/');
   await p.click('#theme-toggle'); const theme = await p.evaluate(() => document.documentElement.dataset.theme);
   await p.click('#theme-toggle');
   await p.fill('#login-email', email); await p.click('#login-btn');

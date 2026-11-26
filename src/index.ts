@@ -6,11 +6,16 @@ import { ensurePart3Schema } from './lib/part3bank';
 import { isDocs } from './lib/team';
 import { purgeExpiredDocs } from './routes/admin-docs';
 import { requestGuard, purgeRateLimits } from './lib/ratelimit';
+import { purgeSigninLeftovers } from './lib/signin';
+import { isMultiTeam, teamEnv } from './lib/teams';
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // The retired talo-docs site: every page and call is sent to Talo (see redirectRetired).
+    if (env.REDIRECT_TO) return redirectRetired(request, env.REDIRECT_TO);
 
     try {
       // Cross-site request guard: a browser always sends Origin on POST/PUT/DELETE.
@@ -30,8 +35,13 @@ export default {
       if (path.startsWith('/api/admin/')) {
         return await handleAdminRoute(request, env, ctx, path);
       }
+      // The Writers team's candidate page (/writers/) calls /api/writers/candidate/…:
+      // the same routes, run with the Writers database (src/lib/teams.ts).
+      if (path.startsWith('/api/writers/candidate/') && isMultiTeam(env)) {
+        return await handleCandidateRoute(request, teamEnv(env, 'writers'), ctx, path.replace('/api/writers/', '/api/'));
+      }
       if (path.startsWith('/api/candidate/')) {
-        return await handleCandidateRoute(request, env, ctx, path);
+        return await handleCandidateRoute(request, isMultiTeam(env) ? teamEnv(env, 'support') : env, ctx, path);
       }
       if (path === '/api/health') {
         return json({ ok: true, time: new Date().toISOString() });
@@ -52,10 +62,15 @@ export default {
   // once it's past DATA_RETENTION_DAYS old. Runs on the cron schedule in
   // wrangler.toml.
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (env.REDIRECT_TO) return; // the retired talo-docs site holds no data
     // The writers site purges set-based (fixed query count) — see purgeExpiredDocs.
-    ctx.waitUntil(isDocs(env) ? purgeExpiredDocs(env) : purgeExpiredCandidates(env));
+    ctx.waitUntil(isDocs(env) ? purgeExpiredDocs(env) : purgeExpiredCandidates(isMultiTeam(env) ? teamEnv(env, 'support') : env));
+    // Both teams on one site: the Writers team's data has its own retention sweep.
+    if (isMultiTeam(env)) ctx.waitUntil(purgeExpiredDocs(teamEnv(env, 'writers')).catch((err) => console.error('Writers retention purge failed:', err)));
     // Old sign-in counters (both sites).
     ctx.waitUntil(purgeRateLimits(env).catch((err) => console.error('rate_limits purge failed:', err)));
+    // Finished staff invites (both sites).
+    ctx.waitUntil(purgeSigninLeftovers(env));
   },
 };
 
@@ -95,4 +110,19 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
     // it follows the same retention period.
     env.DB.prepare("DELETE FROM admin_audit WHERE created_at < datetime('now', ?)").bind(age),
   ]);
+}
+
+/**
+ * The retired talo-docs site, once both teams run on Talo. Pages move permanently:
+ * the writers' candidate page to <Talo>/writers/, the admin to <Talo>/admin/. API
+ * calls get 410 Gone with the new address, so an open old page says where to go.
+ */
+export function redirectRetired(request: Request, target: string): Response {
+  const base = target.replace(/\/+$/, '');
+  const path = new URL(request.url).pathname;
+  if (path.startsWith('/api/')) {
+    return json({ error: `This site has moved to ${base}/writers/. Please open that address.`, movedTo: `${base}/writers/` }, { status: 410 });
+  }
+  const to = path.startsWith('/admin') ? `${base}/admin/` : `${base}/writers/`;
+  return new Response(null, { status: 301, headers: { Location: to, 'Cache-Control': 'no-store' } });
 }

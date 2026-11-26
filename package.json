@@ -11,11 +11,10 @@
     "migrate:apply": "wrangler d1 migrations apply campus-hiring-assessment-db --remote",
     "migrate:list": "wrangler d1 migrations list campus-hiring-assessment-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply campus-hiring-assessment-db --local",
-    "db:migrate:local:docs": "wrangler d1 migrations apply talo-docs-db --local --env docs",
+    "db:migrate:local:writers": "wrangler d1 migrations apply talo-docs-db --local",
     "typecheck": "tsc --noEmit",
-    "dev:docs": "wrangler dev --env docs",
-    "deploy:docs": "wrangler deploy --env docs",
-    "migrate:docs": "wrangler d1 migrations apply talo-docs-db --remote --env docs",
+    "deploy:redirect": "wrangler deploy --env docs",
+    "migrate:writers": "wrangler d1 migrations apply talo-docs-db --remote",
     "test:limits": "vitest run -c vitest.limits.config.ts"
   },
   "dependencies": {

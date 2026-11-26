@@ -173,7 +173,7 @@ export const DEFAULT_PART3_QUESTIONS: Part3Seed[] = [
  */
 export async function ensurePart3Schema(env: Env): Promise<void> {
   try {
-    await ensureOnce('part3', async () => {
+    await ensureOnce(env.DB, 'part3', async () => {
       await env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS part3_questions (
           id TEXT PRIMARY KEY,

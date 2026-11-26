@@ -1,5 +1,6 @@
 import type { Env } from '../types';
 import { ensureRequiredCol } from './db';
+import { ensureFeatureCols } from './features';
 
 /**
  * Support site: how many questions of each type every candidate gets.
@@ -62,9 +63,11 @@ export async function supportPoolCounts(env: Env): Promise<{ active: SupportCoun
   const required = { sql: 0, python: 0, dsa: 0, scenario: 0 } as SupportCounts;
   try {
     await ensureRequiredCol(env);
+    await ensureFeatureCols(env);
+    // Part 1 only: Part 2 (open book) questions are counted by supportPart2Pool.
     const rows = await env.DB.prepare(
       `SELECT category, COUNT(*) AS n, SUM(CASE WHEN required = 1 THEN 1 ELSE 0 END) AS r
-         FROM question_bank WHERE active = 1 AND deleted_at IS NULL GROUP BY category`
+         FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND COALESCE(part, 1) = 1 GROUP BY category`
     ).all<{ category: string; n: number; r: number }>();
     for (const row of rows.results ?? []) {
       if ((SUPPORT_CATEGORIES as readonly string[]).includes(row.category)) {
@@ -78,4 +81,17 @@ export async function supportPoolCounts(env: Env): Promise<{ active: SupportCoun
 
 export function totalQuestions(c: SupportCounts): number {
   return SUPPORT_CATEGORIES.reduce((s, k) => s + c[k], 0);
+}
+
+/** Support Part 2 (open book): active questions in its bank, and how many every candidate gets. */
+export async function supportPart2Pool(env: Env): Promise<{ active: number; required: number }> {
+  try {
+    await ensureRequiredCol(env);
+    await ensureFeatureCols(env);
+    const row = await env.DB.prepare(
+      `SELECT COUNT(*) AS n, SUM(CASE WHEN required = 1 THEN 1 ELSE 0 END) AS r FROM question_bank
+        WHERE active = 1 AND deleted_at IS NULL AND COALESCE(part, 1) = 2 AND category IN (${SUPPORT_CATEGORIES.map((c) => `'${c}'`).join(',')})`
+    ).first<{ n: number; r: number | null }>();
+    return { active: Number(row?.n) || 0, required: Number(row?.r) || 0 };
+  } catch { return { active: 0, required: 0 }; }
 }

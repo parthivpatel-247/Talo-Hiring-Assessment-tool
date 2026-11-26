@@ -270,11 +270,14 @@ describe('writers site — admin', () => {
     expect(c.status).toBe('part2_ready');
   });
 
-  it('has no interview-question generation', async () => {
+  it('the AI interview guide is off by default', async () => {
     await seedCandidate('w4', 'w4@x.com', 'evaluated');
     const admin = await adminLogin();
-    expect((await dreq('/api/admin/candidates/w4/interview', jsonPost(admin))).status).toBe(404);
+    // Off by default on the writers site: no guide, and shortlisting writes none.
+    expect((await dreq('/api/admin/candidates/w4/interview', jsonPost(admin))).status).toBe(409);
     expect((await dreq('/api/admin/candidates/w4/shortlist', jsonPost(admin))).status).toBe(200);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM interview_questions WHERE candidate_id = 'w4'").first<any>()).n).toBe(0);
+    // Switched on: covered in test/parity.test.ts (its own file, so no other OpenAI mock leaks in).
   });
 });
 

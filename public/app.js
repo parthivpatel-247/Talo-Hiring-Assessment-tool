@@ -10,13 +10,28 @@ const WORD_LIMIT = 1000;
 // a page with <body data-team="docs">; the support test's page has no team attribute.
 const TEAM = document.body && document.body.dataset.team === 'docs' ? 'docs' : 'support';
 const IS_DOCS = TEAM === 'docs';
+// Both teams on one Talo: the Writers page lives at /writers/ and its calls go to
+// /api/writers/…, which the server runs against the Writers team's database.
+const API_BASE = IS_DOCS && /^\/writers(\/|$)/.test(location.pathname) ? '/api/writers/' : '/api/';
+const apiUrl = (path) => (API_BASE === '/api/' ? path : path.replace(/^\/api\//, API_BASE));
+// Two parts (closed book, then open book). Always on the writers' site; on the support
+// site it follows Assessment settings, fixed per candidate when Part 1 starts (the
+// server says which in /api/candidate/me).
+let TWO_PART = IS_DOCS;
+let DEFAULT_WORDS = 1000;
 // Per-question word limit (writers' questions carry their own); support uses WORD_LIMIT.
 // Writers' site: the clock syncs every 30 s and the same request saves the answer
 // being typed (support: 10 s sync + a separate 15 s autosave). Fewer requests and
 // database writes keep a full drive inside Cloudflare's free daily limits.
 const HEARTBEAT_MS = IS_DOCS ? 30000 : 10000;
 const HEARTBEAT_FAILS_BEFORE_OFFLINE = IS_DOCS ? 1 : 2;
-function limitFor(q) { return (q && Number(q.wordLimit) > 0) ? Number(q.wordLimit) : WORD_LIMIT; }
+function limitFor(q) { return (q && Number(q.wordLimit) > 0) ? Number(q.wordLimit) : (DEFAULT_WORDS || WORD_LIMIT); }
+// Support: wording that changes when the test has two parts.
+function applyTwoPartUi() {
+  if (IS_DOCS) return;
+  const note = $('two-part-note'); if (note) note.classList.toggle('hidden', !TWO_PART);
+  const sub = $('part1-submit-btn'); if (sub) sub.textContent = TWO_PART ? 'Submit Part 1' : 'Submit assessment';
+}
 
 // Theme toggle
 (function initTheme() {
@@ -39,11 +54,21 @@ function limitFor(q) { return (q && Number(q.wordLimit) > 0) ? Number(q.wordLimi
   function run() {
     setAll('js-words', WORD_LIMIT);
     setAll('js-grace', RETURN_GRACE_SECONDS);
-    fetch('/api/candidate/config', { cache: 'no-store' })
+    fetch(apiUrl('/api/candidate/config'), { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
         if (cfg && cfg.assessmentMinutes) setAll('js-min', cfg.assessmentMinutes);
         if (!IS_DOCS && cfg && cfg.questions) { setAll('js-qcount', cfg.questions); setAll('js-qcount-s', cfg.questions === 1 ? '' : 's'); }
+        if (!IS_DOCS && cfg && Number(cfg.wordLimit) > 0) { DEFAULT_WORDS = Number(cfg.wordLimit); setAll('js-words', DEFAULT_WORDS); }
+        if (!IS_DOCS && cfg) {
+          // Before sign-in the setting decides; after sign-in /me (the attempt's own) wins.
+          if (!signedIn) TWO_PART = !!cfg.twoPart;
+          if (cfg.parts && cfg.parts.part2) {
+            setAll('js-p2q', cfg.parts.part2.questions); setAll('js-p2min', cfg.parts.part2.minutes);
+            setAll('js-p2q-s', cfg.parts.part2.questions === 1 ? '' : 's');
+          }
+          applyTwoPartUi();
+        }
         if (IS_DOCS && cfg && cfg.parts) {
           setAll('js-p1q', cfg.parts.part1.questions); setAll('js-p1min', cfg.parts.part1.minutes);
           setAll('js-p2q', cfg.parts.part2.questions); setAll('js-p2min', cfg.parts.part2.minutes);
@@ -63,7 +88,7 @@ function limitFor(q) { return (q && Number(q.wordLimit) > 0) ? Number(q.wordLimi
 
 async function api(path, opts = {}, tries = 0) {
   const { noRetry, ...fetchOpts } = opts;
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...fetchOpts,
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
     credentials: 'include',
@@ -254,10 +279,14 @@ async function doLogin() {
     $('login-error').textContent = err.message; btn.disabled = false; btn.textContent = 'Start assessment';
   }
 }
+let signedIn = false;
 async function routeToStage(name) {
-  const { attempt } = await api('/api/candidate/me');
+  const me = await api('/api/candidate/me');
+  const attempt = me.attempt;
+  signedIn = true;
+  if (!IS_DOCS && typeof me.twoPart === 'boolean') { TWO_PART = me.twoPart; applyTwoPartUi(); }
   hide('login-section');
-  if (IS_DOCS) return routeDocs(attempt, name);
+  if (TWO_PART) return routeDocs(attempt, name);
   // Single-part assessment. Fully done → terminal screen.
   if (attempt?.part1_submitted_at) { show('done-section'); return; }
   // Anti-cheat: a fresh page load while the timed test is running ends it — a
@@ -360,7 +389,7 @@ function makePart(part) {
     // Part 1 shows SQL/Python (useful context); Part 2 is theory — no language label;
     // Part 3 shows the question kind (buggy-code fix vs break-fix scenario).
     let badge = '';
-    if (part === 'part1' && !IS_DOCS) {
+    if ((part === 'part1' || part === 'part2') && !IS_DOCS && q.category) {
       badge = `<span class="badge muted">${escapeHtml((q.category || '').toUpperCase())}</span>`;
     } else if (part === 'part3') {
       badge = `<span class="badge">${q.kind === 'buggy_fix' ? 'Buggy-code fix' : 'Break-fix scenario'}</span>`;
@@ -450,7 +479,7 @@ function makePart(part) {
   // Code-friendly editing for Part 1 (SQL/Python) and Part 3 (may include code
   // in a fix): Tab inserts spaces, Enter keeps indentation, a line ending in ':'
   // adds one more level.
-  if ((part === 'part1' || part === 'part3') && !IS_DOCS) {
+  if ((part === 'part1' || part === 'part2' || part === 'part3') && !IS_DOCS) {
     answer.addEventListener('keydown', (e) => {
       if (e.key === 'Tab' && !e.shiftKey) {
         // Plain Tab indents; Shift+Tab is left alone so keyboard users can move
@@ -472,12 +501,9 @@ function makePart(part) {
     });
   }
 
-  // Part 2: pasting (and drag-drop) is BLOCKED — candidates must type their
-  // answer in their own words. Every blocked attempt is recorded for the admin,
-  // but nothing is inserted into the answer, so no pasted text can enter.
-  if (part === 'part2' && IS_DOCS) {
-    // Writers' Part 2 is open book: pasting is ALLOWED. Each paste is recorded (size
-    // and question) for the hiring team, and counted in the answer's metrics.
+  // Part 2 is open book on both sites: pasting is ALLOWED. Each paste is recorded
+  // (size and question) for the hiring team, and counted in the answer's metrics.
+  if (part === 'part2') {
     answer.addEventListener('paste', (e) => {
       let len = 0;
       try { len = ((e.clipboardData || window.clipboardData).getData('text') || '').length; } catch (_) {}
@@ -487,21 +513,6 @@ function makePart(part) {
       touchTime(m);
       m.pasted += len; m.pastes += 1; m.maxPaste = Math.max(m.maxPaste, len);
       logSwitch('part2', 'paste', { chars: len, questionId: q.id });
-    });
-  } else if (part === 'part2') {
-    answer.addEventListener('paste', (e) => {
-      e.preventDefault();
-      let len = 0;
-      try { len = ((e.clipboardData || window.clipboardData).getData('text') || '').length; } catch (_) {}
-      const q = current();
-      if (q) logSwitch('part2', 'paste_blocked', { chars: len, questionId: q.id });
-      flashWarning('Pasting is disabled — please type your answer in your own words.', true);
-    });
-    answer.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const q = current();
-      if (q) logSwitch('part2', 'paste_blocked', { chars: 0, questionId: q.id });
-      flashWarning('Drag-and-drop is disabled — please type your answer.', true);
     });
   }
 
@@ -525,7 +536,7 @@ function makePart(part) {
   function beaconMetrics() {
     if (part !== 'part2' || !navigator.sendBeacon) return;
     for (const b of metricsPayloads()) {
-      try { navigator.sendBeacon('/api/candidate/part2/tab-switch', new Blob([JSON.stringify(b)], { type: 'application/json' })); } catch {}
+      try { navigator.sendBeacon(apiUrl('/api/candidate/part2/tab-switch'), new Blob([JSON.stringify(b)], { type: 'application/json' })); } catch {}
     }
   }
 
@@ -630,8 +641,9 @@ function makePart(part) {
 }
 
 const P1 = makePart('part1');
-// Writers' site only: the open-book Part 2 (its elements exist only on that page).
-const P2 = IS_DOCS ? makePart('part2') : null;
+// The open-book Part 2: on the writers' page always, on the support page for a
+// two-part test (its elements are on the page either way).
+const P2 = $('part2-section') ? makePart('part2') : null;
 
 // The single closed-book, locked-down part on screen right now, or null.
 function activeLockedPart() {
@@ -731,10 +743,10 @@ $('part1-fullscreen-btn').addEventListener('click', () => beginPart('part1', fal
 async function submitPart1Clicked() {
   const answered = Object.values(P1.state.answers).filter((a) => a && a.trim()).length;
   lockdownArmed = false; // the confirm dialog blurs the window — don't count it as a violation
-  if (answered < P1.state.questions.length && !confirm(`You've answered ${answered} of ${P1.state.questions.length}. Submit ${IS_DOCS ? 'Part 1' : 'your assessment'} anyway?`)) {
+  if (answered < P1.state.questions.length && !confirm(`You've answered ${answered} of ${P1.state.questions.length}. Submit ${TWO_PART ? 'Part 1' : 'your assessment'} anyway?`)) {
     lockdownArmed = true; return;
   }
-  if (!confirm(IS_DOCS
+  if (!confirm(TWO_PART
     ? 'Submit Part 1? You will not be able to change your Part 1 answers after this. Part 2 starts when you are ready.'
     : 'Submit your assessment? You will not be able to change your answers after this.')) { lockdownArmed = true; return; }
   await finishPart1();
@@ -753,7 +765,7 @@ async function finishPart1() {
   hide('part1-section');
   $('timer').classList.add('hidden');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-  if (IS_DOCS) {
+  if (TWO_PART) {
     // If the invigilator already ended the whole test (force submit), go to the end screen.
     const me = await api('/api/candidate/me').catch(() => null);
     if (me && me.attempt && me.attempt.part2_submitted_at) { show('done-section'); return; }
@@ -893,8 +905,8 @@ async function closeAssessment(message) {
   P1.state.submitted = true;
   try { await P1.saveCurrent(); } catch {}
   P1.stop();
-  if (IS_DOCS) {
-    // Writers' test: closing early ends BOTH parts (saved answers are kept).
+  if (TWO_PART) {
+    // Two-part test: closing early ends BOTH parts (saved answers are kept).
     if (P2) {
       const p2Started = P2.state.questions.length > 0;
       P2.state.submitted = true; try { await P2.saveCurrent(); } catch {} P2.stop();
@@ -907,7 +919,7 @@ async function closeAssessment(message) {
   document.body.classList.remove('assessment');
   removeOverlay();
   ['overview-section', 'part1-section'].forEach(hide);
-  if (IS_DOCS) ['between-section', 'part2-section'].forEach(hide);
+  if (P2) ['between-section', 'part2-section'].forEach(hide);
   $('timer').classList.add('hidden');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   const p = document.querySelector('#done-section p');
@@ -1076,7 +1088,7 @@ async function finishPart2() {
   $('timer').classList.add('hidden');
 }
 
-if (IS_DOCS) {
+if (P2) {
   $('start-part2-btn').addEventListener('click', beginPart2);
   $('part2-submit-btn').addEventListener('click', submitPart2Clicked);
   $('part2-save').addEventListener('click', async () => { if (await P2.saveCurrent()) flashSavedTag('part2'); else flashWarning('Not saved yet. Check your connection; it will be saved automatically when it can.', false); });

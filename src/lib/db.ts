@@ -37,16 +37,23 @@ export async function ensureAttempt(env: Env, candidateId: string) {
  * repeating for the life of the instance. A check that throws is NOT marked done,
  * so it retries next time.
  */
-const ensured = new Set<string>();
+// Keyed by database as well as name: one Worker serves two team databases (Support
+// and Writers), and a check that ran on one says nothing about the other.
+const ensured = new Map<object, Set<string>>();
 // Requests that arrive together on a fresh instance share ONE run of the check
 // instead of each racing to add the same column.
-const inFlight = new Map<string, Promise<void>>();
-export async function ensureOnce(key: string, fn: () => Promise<void>): Promise<void> {
-  if (ensured.has(key)) return;
-  let p = inFlight.get(key);
+const inFlight = new Map<object, Map<string, Promise<void>>>();
+export async function ensureOnce(db: object, key: string, fn: () => Promise<void>): Promise<void> {
+  let done = ensured.get(db);
+  if (!done) { done = new Set(); ensured.set(db, done); }
+  if (done.has(key)) return;
+  let running = inFlight.get(db);
+  if (!running) { running = new Map(); inFlight.set(db, running); }
+  let p = running.get(key);
   if (!p) {
-    p = fn().then(() => { ensured.add(key); }).finally(() => { inFlight.delete(key); });
-    inFlight.set(key, p);
+    const doneSet = done, runningMap = running;
+    p = fn().then(() => { doneSet.add(key); }).finally(() => { runningMap.delete(key); });
+    running.set(key, p);
   }
   await p;
 }
@@ -57,13 +64,26 @@ export function resetEnsureCache(): void {
 }
 
 /**
+ * The database that holds staff accounts, sessions, invites, sign-in codes and
+ * sign-in counters. With two teams on one Worker, a Writers request runs with the
+ * Writers database as DB, and AUTH_DB points back at the main (Support) database,
+ * where everyone's account lives.
+ */
+export function authDb(env: Env): D1Database {
+  return env.AUTH_DB ?? env.DB;
+}
+
+/**
  * ALTER TABLE … ADD COLUMN that tolerates the column already being there. Two
  * Worker instances starting at the same moment can both see the column missing;
  * the second ALTER then fails with "duplicate column name", which is success.
  */
 export async function addColumn(env: Env, sql: string): Promise<void> {
+  return addColumnTo(env.DB, sql);
+}
+export async function addColumnTo(db: D1Database, sql: string): Promise<void> {
   try {
-    await env.DB.prepare(sql).run();
+    await db.prepare(sql).run();
   } catch (err) {
     if (!/duplicate column/i.test(String(err))) throw err;
   }
@@ -73,7 +93,7 @@ export async function addColumn(env: Env, sql: string): Promise<void> {
  *  candidate flow working even if the deployed DB hasn't had migrations re-applied. */
 export async function ensureQuestionHintCol(env: Env): Promise<void> {
   try {
-    await ensureOnce('qb.hint', async () => {
+    await ensureOnce(env.DB, 'qb.hint', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(question_bank)').all<{ name: string }>();
       if (!(cols.results ?? []).some((c) => c.name === 'hint')) {
         await addColumn(env, 'ALTER TABLE question_bank ADD COLUMN hint TEXT');
@@ -85,7 +105,7 @@ export async function ensureQuestionHintCol(env: Env): Promise<void> {
 /** Ensure question_bank has the soft-delete column (migration 0013). */
 export async function ensureQuestionDeletedCol(env: Env): Promise<void> {
   try {
-    await ensureOnce('qb.deleted_at', async () => {
+    await ensureOnce(env.DB, 'qb.deleted_at', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(question_bank)').all<{ name: string }>();
       if (!(cols.results ?? []).some((c) => c.name === 'deleted_at')) {
         await addColumn(env, 'ALTER TABLE question_bank ADD COLUMN deleted_at TEXT');
@@ -97,7 +117,7 @@ export async function ensureQuestionDeletedCol(env: Env): Promise<void> {
 /** Ensure question_bank has the checkpoints column (migration 0014). */
 export async function ensureQuestionCheckpointsCol(env: Env): Promise<void> {
   try {
-    await ensureOnce('qb.checkpoints', async () => {
+    await ensureOnce(env.DB, 'qb.checkpoints', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(question_bank)').all<{ name: string }>();
       if (!(cols.results ?? []).some((c) => c.name === 'checkpoints')) {
         await addColumn(env, 'ALTER TABLE question_bank ADD COLUMN checkpoints TEXT');
@@ -110,7 +130,7 @@ export async function ensureQuestionCheckpointsCol(env: Env): Promise<void> {
  *  calls can each claim a DISJOINT batch of candidates to grade (no double work). */
 export async function ensureGradingClaimCols(env: Env): Promise<void> {
   try {
-    await ensureOnce('candidates.grading_claim', async () => {
+    await ensureOnce(env.DB, 'candidates.grading_claim', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(candidates)').all<{ name: string }>();
       const have = new Set((cols.results ?? []).map((c) => c.name));
       if (!have.has('grading_claim')) await addColumn(env, 'ALTER TABLE candidates ADD COLUMN grading_claim TEXT');
@@ -123,7 +143,7 @@ export async function ensureGradingClaimCols(env: Env): Promise<void> {
  *  same time each take a DISJOINT set of waiting resumes (no resume parsed twice). */
 /** Writers: question_bank.required = 1 means every candidate gets the question (added on first use). */
 export async function ensureRequiredCol(env: Env): Promise<void> {
-  await ensureOnce('question_bank.required', async () => {
+  await ensureOnce(env.DB, 'question_bank.required', async () => {
     const cols = await env.DB.prepare('PRAGMA table_info(question_bank)').all<{ name: string }>();
     if (!(cols.results ?? []).some((c) => c.name === 'required')) {
       await addColumn(env, 'ALTER TABLE question_bank ADD COLUMN required INTEGER NOT NULL DEFAULT 0');
@@ -137,7 +157,7 @@ export async function ensureRequiredCol(env: Env): Promise<void> {
  * the migration is applied. Runs once per Worker instance.
  */
 export async function ensureDocsQuestionLimits(env: Env): Promise<void> {
-  await ensureOnce('question_bank.word_limit_10000', async () => {
+  await ensureOnce(env.DB, 'question_bank.word_limit_10000', async () => {
     const has = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'trg_question_bank_upd'").first<{ sql: string }>();
     if (has && /10000/.test(has.sql)) return; // already up to date
     const when = 'WHEN NEW.marks <= 0 OR (NEW.word_limit IS NOT NULL AND (NEW.word_limit < 50 OR NEW.word_limit > 10000))';
@@ -152,7 +172,7 @@ export async function ensureDocsQuestionLimits(env: Env): Promise<void> {
 
 export async function ensureParseClaimCols(env: Env): Promise<void> {
   try {
-    await ensureOnce('candidates.parse_claim', async () => {
+    await ensureOnce(env.DB, 'candidates.parse_claim', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(candidates)').all<{ name: string }>();
       const have = new Set((cols.results ?? []).map((c) => c.name));
       if (!have.has('parse_claim')) await addColumn(env, 'ALTER TABLE candidates ADD COLUMN parse_claim TEXT');
@@ -177,7 +197,7 @@ export async function ensureParseClaimCols(env: Env): Promise<void> {
  */
 export async function ensurePerfSchema(env: Env): Promise<void> {
   try {
-    await ensureOnce('perf', async () => {
+    await ensureOnce(env.DB, 'perf', async () => {
       await env.DB.batch([
         env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_audit_action_cand ON admin_audit(action, candidate_id)'),
         env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_qbank_deleted_cat ON question_bank(deleted_at, category)'),
@@ -211,7 +231,7 @@ export function nowIso(): string {
  * it. Columns are added at runtime (never in a migration, see docs/VERSION-CONTROL.md).
  */
 export async function ensureManagerEditCols(env: Env): Promise<void> {
-  await ensureOnce('manual_marks', async () => {
+  await ensureOnce(env.DB, 'manual_marks', async () => {
     const cols = ['manual_score REAL', 'manual_reason TEXT', 'manual_by TEXT', 'manual_at TEXT'];
     for (const table of ['part1_answers', 'part2_answers', 'part3_answers']) {
       let have: Set<string>;

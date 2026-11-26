@@ -2,7 +2,8 @@ import type { Env } from '../types';
 import { ensurePart3Schema, seedDefaultPart3 } from './part3bank';
 import { ensurePerfSchema, ensureRequiredCol, newId } from './db';
 import { getDocsConfig, DocsPoolTooSmall } from './team';
-import { getSupportCounts } from './supportconfig';
+import { getSupportCounts, SUPPORT_CATEGORIES } from './supportconfig';
+import { getFeatures, ensureFeatureCols } from './features';
 
 /**
  * Assigns each candidate a Part 1 set (N SQL + M Python + DSA + Scenario) by a
@@ -48,16 +49,24 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   const dsaCount = counts.dsa;
   const scenarioCount = counts.scenario;
 
+  // Part 1 draws only from Part 1 questions (Part 2 questions sit in the same bank).
+  await ensureFeatureCols(env);
+  const features = await getFeatures(env);
   const pinnedRows = (await env.DB.prepare(
-    "SELECT id, category FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND category IN ('sql','python','dsa','scenario') ORDER BY created_at, rowid"
+    "SELECT id, category FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario') ORDER BY created_at, rowid"
   ).all<{ id: string; category: string }>()).results ?? [];
   const pinned = (cat: string) => pinnedRows.filter((r) => r.category === cat).map((r) => r.id);
+  const pinnedPicked: string[] = [];
+  const drawnPicked: string[] = [];
   const draw = async (cat: 'sql' | 'python' | 'dsa' | 'scenario', count: number) => {
     const must = pinned(cat).slice(0, count);
     if (pinned(cat).length > count) {
       throw new Error(`${cat.toUpperCase()} has ${pinned(cat).length} questions every candidate must get, but each candidate gets only ${count}. Raise the ${cat.toUpperCase()} count in Assessment length or untick some.`);
     }
-    return [...must, ...(await pickLeastUsed(env, cat, count - must.length, seen, true))];
+    const drawn = await pickLeastUsed(env, cat, count - must.length, seen, true, 1);
+    pinnedPicked.push(...must);
+    drawnPicked.push(...drawn);
+    return [...must, ...drawn];
   };
   const sqlIds = await draw('sql', sqlCount);
   const pyIds = await draw('python', pyCount);
@@ -72,7 +81,12 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   }
 
   const picked = [...sqlIds, ...pyIds, ...dsaIds, ...scenarioIds];
-  const ordered = shuffle(picked);
+  // "Chosen questions last" (Assessment settings): the random questions come first in
+  // a shuffled order and the "every candidate" ones last, in the order they were added
+  // (as on the writers' site). Off: the whole set is shuffled, as before.
+  const ordered = features.pinnedLast
+    ? [...shuffle(drawnPicked), ...pinnedRows.map((r) => r.id).filter((id) => pinnedPicked.includes(id))]
+    : shuffle(picked);
   // Each row goes in only if its position is still free, so overlapping
   // prepare/start calls can't give one candidate two sets (each batch is one
   // transaction, so a later batch sees the earlier one's rows). Migration 0017
@@ -131,21 +145,31 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
  */
 async function pickLeastUsed(
   env: Env,
-  category: 'sql' | 'python' | 'dsa' | 'scenario' | 'part1' | 'part2',
+  category: 'sql' | 'python' | 'dsa' | 'scenario' | 'part1' | 'part2' | null,
   count: number,
   exclude: Set<string> = new Set(),
-  optionalOnly = false
+  optionalOnly = false,
+  supportPart?: 1 | 2
 ): Promise<string[]> {
   if (count <= 0) return [];
   // Reads only this category's pool (via idx_qbank_cat_active) plus one counter row
   // per question — not the whole assignment history, which grew with every student.
+  // Support: supportPart limits the pool to Part 1 or Part 2 questions; category null
+  // (support Part 2) draws across all four types.
+  const where = [
+    category ? 'qb.category = ?' : `qb.category IN (${SUPPORT_CATEGORIES.map((c) => `'${c}'`).join(',')})`,
+    'qb.active = 1', 'qb.deleted_at IS NULL',
+    ...(optionalOnly ? ['COALESCE(qb.required, 0) = 0'] : []),
+    ...(supportPart ? ['COALESCE(qb.part, 1) = ?'] : []),
+  ];
+  const binds: (string | number)[] = [...(category ? [category] : []), ...(supportPart ? [supportPart] : [])];
   const rows = await env.DB.prepare(
     `SELECT qb.id AS id, COALESCE(u.uses, 0) AS uses
      FROM question_bank qb
      LEFT JOIN question_usage u ON u.question_id = qb.id
-     WHERE qb.category = ? AND qb.active = 1 AND qb.deleted_at IS NULL${optionalOnly ? ' AND COALESCE(qb.required, 0) = 0' : ''}`
+     WHERE ${where.join(' AND ')}`
   )
-    .bind(category)
+    .bind(...binds)
     .all<{ id: string; uses: number }>();
   const pool = rows.results ?? [];
 
@@ -317,6 +341,54 @@ export async function assignDocsPart2(env: Env, candidateId: string): Promise<vo
       return stmt.bind(newId('p2q'), candidateId, i, q.prompt, q.marks, q.id, q.word_limit ?? null, candidateId, i);
     })
   );
+  const kept = await env.DB.prepare('SELECT source_question_id AS id FROM part2_questions WHERE candidate_id = ?').bind(candidateId).all<{ id: string }>();
+  await recordSeen(env, candidateId, (kept.results ?? []).map((r) => r.id).filter(Boolean), seen);
+}
+
+/** Support Part 2 (open book) is not big enough for the setting. */
+export class SupportPart2TooSmall extends Error {}
+
+/**
+ * Support Part 2 (open book, Assessment settings → Two parts): N questions from the
+ * Part 2 questions of the bank (any type), copied into this candidate's
+ * part2_questions with their source question, marks and word limit, the same way
+ * as the writers' Part 2. "Every candidate" questions are always in the set; the
+ * order follows the "chosen questions last" switch.
+ */
+export async function assignSupportPart2(env: Env, candidateId: string): Promise<void> {
+  const existing = await env.DB.prepare('SELECT 1 FROM part2_questions WHERE candidate_id = ?').bind(candidateId).first();
+  if (existing) return; // idempotent
+  await ensurePerfSchema(env);
+  await ensureRequiredCol(env);
+  await ensureFeatureCols(env);
+  const f = await getFeatures(env);
+  const need = f.part2Questions;
+  const seen = await seenQuestionIds(env, candidateId);
+  const cats = SUPPORT_CATEGORIES.map((c) => `'${c}'`).join(',');
+  const required = ((await env.DB.prepare(
+    `SELECT id FROM question_bank WHERE COALESCE(part, 1) = 2 AND category IN (${cats}) AND active = 1 AND deleted_at IS NULL AND required = 1 ORDER BY created_at, rowid`
+  ).all<{ id: string }>()).results ?? []).map((r) => r.id);
+  if (required.length > need) {
+    throw new SupportPart2TooSmall(`Part 2 has ${required.length} questions every candidate must get, but each candidate gets only ${need}.`);
+  }
+  const drawn = await pickLeastUsed(env, null, need - required.length, seen, true, 2);
+  if (required.length + drawn.length < need) {
+    throw new SupportPart2TooSmall(`The Part 2 bank has ${required.length + drawn.length} active question(s); each candidate needs ${need}.`);
+  }
+  const ordered = f.pinnedLast ? [...shuffle(drawn), ...required] : shuffle([...required, ...drawn]);
+  const rows = await env.DB.prepare(
+    `SELECT id, category, prompt, marks, word_limit FROM question_bank WHERE id IN (${ordered.map(() => '?').join(',')})`
+  ).bind(...ordered).all<{ id: string; category: string; prompt: string; marks: number; word_limit: number | null }>();
+  const byId = new Map((rows.results ?? []).map((r) => [r.id, r]));
+  const stmt = env.DB.prepare(
+    `INSERT INTO part2_questions (id, candidate_id, position, prompt, based_on_skill, rubric, marks, source_question_id, word_limit)
+     SELECT ?, ?, ?, ?, ?, '', ?, ?, ?
+     WHERE NOT EXISTS (SELECT 1 FROM part2_questions WHERE candidate_id = ? AND position = ?)`
+  );
+  await env.DB.batch(ordered.map((qId, i) => {
+    const q = byId.get(qId)!;
+    return stmt.bind(newId('p2q'), candidateId, i, q.prompt, q.category, q.marks, q.id, q.word_limit ?? null, candidateId, i);
+  }));
   const kept = await env.DB.prepare('SELECT source_question_id AS id FROM part2_questions WHERE candidate_id = ?').bind(candidateId).all<{ id: string }>();
   await recordSeen(env, candidateId, (kept.results ?? []).map((r) => r.id).filter(Boolean), seen);
 }

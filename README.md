@@ -4,16 +4,18 @@ Talo runs Hevo's campus hiring drives end to end: upload the shortlisted
 students' resumes, let them take a proctored, timed test, grade the answers with
 AI, review and adjust the marks, shortlist, and prepare interview questions.
 
-One codebase serves **two hiring teams**, each as its own site with its own
-database, resume storage, admin accounts and URL:
+One site serves **two hiring teams**. Each team keeps its own database and resume
+storage, so the teams never see each other's students; staff have one account and
+switch team in the admin:
 
-| Site | Team | Test | Deploy |
-|---|---|---|---|
-| `talo` (support) | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank | `npx wrangler deploy` |
-| `talo-docs` (writers) | Documentation / technical writers | Part 1 closed book (grammar and editing), Part 2 open book (a writing task with a reference PRD) | `npx wrangler deploy --env docs` |
+| Team | Who | Test | Candidate page | Data |
+|---|---|---|---|---|
+| Support | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank | `/` | `campus-hiring-assessment-db`, `campus-hiring-resumes` |
+| Writers | Documentation / technical writers | Part 1 closed book (grammar and editing), Part 2 open book (a writing task with a reference PRD) | `/writers/` | `talo-docs-db`, `talo-docs-resumes` |
 
-The two sites never share data. What differs between them is set by
-`TEAM` in `wrangler.toml` (`[env.docs]` sets `TEAM = "docs"`).
+Until 26 Nov 2026 the Writers team had its own site, `talo-docs`. It now only sends
+old links to Talo; see `docs/WRITERS-MERGE.md`. How the two teams share one Worker:
+`src/lib/teams.ts`.
 
 ## Features
 
@@ -32,6 +34,10 @@ The two sites never share data. What differs between them is set by
 - Accounts with two roles: manager (everything) and panel member (view, grade,
   shortlist). Every sign-in is a named account; sign-in limits and pauses protect
   against guessing.
+- Staff sign-in with Google and with one-time email codes (both optional), and
+  invite links: a manager invites someone by email from **Access**, and they join
+  by signing in with Google or an emailed code for that email (no password to
+  share). See "Google sign-in and email codes" below.
 - Resumes: upload PDFs, parse emails and names with AI (in parallel), fix an email
   by hand, assign colleges.
 - Question bank: add, bulk-import (JSON), edit marks, enable/disable, soft delete
@@ -42,7 +48,7 @@ The two sites never share data. What differs between them is set by
   test.
 - Candidates dashboard: status, scores, **tab-switch counts**, filters and sorting;
   Resume (same questions and answers, fresh clock), Retake (new questions), Force
-  submit, **Revoke access** (optionally also marking the candidate Rejected),
+  submit, **Revoke access** (which also marks the candidate Rejected),
   Restore access, Shortlist, Reject, Delete.
 - Grading: AI marks each answer as a whole with reasons and deductions (writers:
   against the author's model answer and marking guidance; copied question text
@@ -68,26 +74,26 @@ The two sites never share data. What differs between them is set by
 
 ## How it is built
 
-One Cloudflare Worker per site:
+One Cloudflare Worker for both teams:
 
 - **Workers**: all API logic and every OpenAI call (the key never reaches a browser).
 - **D1** (SQLite): candidates, questions, answers, sessions, settings, audit log.
 - **R2**: resume PDFs.
 - **Static assets** served by the same Worker (plain HTML, CSS and JS, no framework).
-  The writers site's files are built into `dist-docs/` by
-  `scripts/build-writers-assets.mjs`.
+  The Writers candidate page is `public/writers/index.html`; it calls
+  `/api/writers/candidate/*`, which runs the same candidate routes on the Writers
+  database.
 
 ```
 src/index.ts                 entry: security headers, Origin guard, rate limits, routing, cron
-src/routes/admin.ts          /api/admin/* (shared by both sites)
+src/routes/admin.ts          /api/admin/* (both teams; the session says which team)
 src/routes/admin-docs.ts     writers-only admin routes (two-part test, grading, export)
 src/routes/candidate.ts      /api/candidate/* for the support test
-src/routes/candidate-docs.ts /api/candidate/* for the writers test
+src/routes/candidate-docs.ts the writers test (/api/writers/candidate/*)
 src/lib/                     auth, sessions, roles, timer, randomization, scoring,
-                             OpenAI calls, resume parsing, rate limits, site config
-public/                      candidate page and admin dashboard (support)
-writers/index.html           the writers' candidate page
-migrations/, migrations-docs/  D1 migrations for each site's database
+                             OpenAI calls, resume parsing, rate limits, teams
+public/                      Support candidate page, Writers page (writers/), admin
+migrations/, migrations-docs/  D1 migrations for the Support and Writers databases
 test/, test-limits/          Worker tests (vitest + @cloudflare/vitest-pool-workers)
 scripts/                     browser smoke tests, schema checks, question-bank tools
 docs/                        site guide, version control, data design, security audit
@@ -105,17 +111,16 @@ docs/                        site guide, version control, data design, security 
 
 ```bash
 npm ci --legacy-peer-deps                 # see "Known limitations" for the flag
-cp .env.example .dev.vars                 # support site: local secrets
-cp .env.example .dev.vars.docs            # writers site: local secrets
-npm run db:migrate:local                  # support database (local)
-npm run db:migrate:local:docs             # writers database (local)
+cp .env.example .dev.vars                 # local secrets
+npm run db:migrate:local                  # Support database (local)
+npm run db:migrate:local:writers          # Writers database (local)
 ```
 
 ## Environment variables
 
 Secrets are never stored in the repository. Locally they go in the git-ignored
-`.dev.vars` (support) and `.dev.vars.docs` (writers); in production they are set
-with `npx wrangler secret put <NAME>` (add `--env docs` for the writers site).
+`.dev.vars`; in production they are set with `npx wrangler secret put <NAME>`.
+Both teams use the same secrets.
 `.env.example` lists them with placeholder values:
 
 | Name | Required | Purpose |
@@ -125,20 +130,58 @@ with `npx wrangler secret put <NAME>` (add `--env docs` for the writers site).
 | `ADMIN_PASSWORD` | yes | With `ADMIN_EMAIL`, creates the first manager account and stays its recovery password. |
 | `PANEL_PASSWORD` | no | With `PANEL_EMAIL`, a shared panel-member sign-in (support). Empty = named accounts only. |
 | `OPENAI_BASE_URL` | no | Local testing only: send OpenAI calls to a local stand-in. Unset in production and when running tests. |
+| `GOOGLE_CLIENT_ID` | no | Google sign-in for staff: the OAuth client id. With `GOOGLE_CLIENT_SECRET`, shows "Continue with Google". |
+| `GOOGLE_CLIENT_SECRET` | no | Google sign-in for staff: the OAuth client secret. |
+| `EMAIL_PROVIDER` | no | `resend` or `sendgrid`, to email invite links. Unset = copy the link and send it yourself. |
+| `EMAIL_FROM` | no | Sender for those emails, on a domain verified with the provider, e.g. `Talo by Hevo <talo@yourcompany.com>`. |
+| `EMAIL_API_KEY` | no | The email provider's API key. |
 
 Non-secret settings live in `wrangler.toml` (`[vars]` for support, `[env.docs.vars]`
 for writers): `ADMIN_EMAIL`, `PANEL_EMAIL`, `OPENAI_MODEL`, default question counts,
 marks and durations, data retention days, grading and parsing concurrency. Most of
 the assessment settings can also be changed by a manager in the admin.
 
+## Google sign-in and email codes for staff (optional)
+
+1. In Google Cloud Console, create an OAuth client of type **Web application**.
+   Authorised redirect URI: `https://talo.hevo-talo.workers.dev/api/admin/auth/google/callback`
+   (and `http://localhost:8787/...` for local testing if you want it). One URI covers
+   both teams.
+2. Set the secrets: `npx wrangler secret put GOOGLE_CLIENT_ID` and
+   `npx wrangler secret put GOOGLE_CLIENT_SECRET`.
+3. In **Access**, use **Invite someone**. The link works once, for 7 days, and only
+   for the invited email. Existing accounts with a Gmail address, or a Google
+   Workspace account on their own domain, can also just press "Continue with
+   Google": the account is linked on first use.
+
+**Email codes.** With an email provider set (`EMAIL_PROVIDER`, `EMAIL_FROM`,
+`EMAIL_API_KEY`), staff can also sign in with a 6-digit code sent to their email,
+and invite links are emailed for you. A code works once, for 10 minutes; 5 wrong
+tries end it; one email gets at most 3 codes per 15 minutes, and one network 30
+code requests (or 30 wrong codes) per 15 minutes. The page answers the same way
+whether or not an email has access. A manager can switch codes off in **Access →
+Sign-in options**.
+
+**Join by email domain.** In **Access → Sign-in options**, a manager can list the
+company's own email domains (public services like gmail.com are refused). Anyone on
+those domains can then join as a **panel member** without an invite: with Google,
+only a Google Workspace account on that domain; with an emailed code, the inbox is
+the proof. To keep someone out later, disable their account (deleting it lets them
+join again).
+
+Once an account signs in with Google, its old password stops working (removing
+someone from your Google accounts ends their access too); **Use a password** in
+the Members list switches it back. `ADMIN_EMAIL` with `ADMIN_PASSWORD` always works
+as the recovery login. The shared panel login (`PANEL_EMAIL`) never links to Google.
+
 ## Run it locally
 
 ```bash
-npm run dev                                               # support site: http://127.0.0.1:8787
-npm run dev:docs -- --port 8788 --inspector-port 9331     # writers site, alongside it
+npm run dev            # both teams: http://127.0.0.1:8787
 ```
 
-Open `/` for the candidate page and `/admin/` for the admin. Sign in with
+Open `/` for the Support candidate page, `/writers/` for the Writers one, and
+`/admin/` for the admin (switch team at the top of the sidebar). Sign in with
 `ADMIN_EMAIL` from `wrangler.toml` and the `ADMIN_PASSWORD` from your `.dev.vars`.
 Candidates can sign in only after their resume is uploaded (or a candidate row is
 added to the local database). For local grading without an OpenAI key, point
@@ -156,36 +199,34 @@ npm run e2e            # Playwright, support site (starts its own local server; 
 ```
 
 Browser checks against a running local site: `scripts/support-smoke.mjs` (support)
-and `scripts/writers-parity-check.mjs` (writers). Each file's header says how to run it.
+and `scripts/writers-parity-check.mjs` (Writers page at `/writers/`). Each file's header says how to run it.
 There is no separate linter or formatter configured; the code follows the existing
 style (2-space indent, single quotes, semicolons).
 
 ## Build
 
-There is no separate build for the support site: `wrangler deploy` bundles the Worker
-and uploads `public/`. The writers site runs `scripts/build-writers-assets.mjs` first
-(configured in `wrangler.toml`), which copies `public/` into `dist-docs/` with the
-writers' candidate page. To check both builds without deploying:
+There is no separate build: `wrangler deploy` checks the security headers, bundles
+the Worker and uploads `public/` (both teams' pages). To check it without deploying:
 
 ```bash
 npx wrangler deploy --dry-run --outdir /tmp/talo-build
-npx wrangler deploy --env docs --dry-run --outdir /tmp/talo-build-docs
 ```
 
 ## Deploy
 
 Deploys run from `main` in your own terminal, logged in with `npx wrangler login`.
-First time only: create each site's D1 database and R2 bucket (`npx wrangler d1 create`,
+First time only: create both teams' D1 databases and R2 buckets (`npx wrangler d1 create`,
 `npx wrangler r2 bucket create`), put the database ids in `wrangler.toml`, and set the
-secrets with `npx wrangler secret put <NAME>` (plus `--env docs` for the writers site).
-Then, for each release:
+secrets with `npx wrangler secret put <NAME>`. Then, for each release:
 
 ```bash
-npx wrangler d1 migrations apply campus-hiring-assessment-db --remote   # support
-npx wrangler d1 migrations apply talo-docs-db --remote --env docs        # writers
-npx wrangler deploy                 # support site
-npx wrangler deploy --env docs      # writers site
+npx wrangler d1 migrations apply campus-hiring-assessment-db --remote   # Support database
+npx wrangler d1 migrations apply talo-docs-db --remote                  # Writers database
+npx wrangler deploy                                                     # Talo (both teams)
 ```
+
+The first deploy after the merge also has one-off steps (redirecting the old
+talo-docs site, then deleting it): `docs/WRITERS-MERGE.md`.
 
 Some columns are added at runtime by the Worker (never in a migration); see
 `docs/VERSION-CONTROL.md` for the list and for branches, tags and rollback.
@@ -211,7 +252,8 @@ Some columns are added at runtime by the Worker (never in a migration); see
 
 ## Documentation
 
-- `docs/WRITERS-SITE.md`: the writers site, question bank format, local testing.
+- `docs/WRITERS-MERGE.md`: moving the Writers team into Talo, and retiring talo-docs.
+- `docs/WRITERS-SITE.md`: the Writers test, question bank format, local testing.
 - `docs/VERSION-CONTROL.md`: branches, releases, migrations, deploying.
 - `docs/WRITERS-DATA-DESIGN.md`: data model of the writers site.
 - `docs/security-audit/`: security audit reports and fixes (run 1, and run 2 covering release 1.5).

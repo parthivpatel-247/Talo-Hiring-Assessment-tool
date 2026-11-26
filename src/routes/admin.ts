@@ -1,6 +1,6 @@
 import type { Env, Candidate, QuestionBankRow, ParsedResume } from '../types';
-import { adminWho, configCredentialTag, createAdminSession, getAdminRole, hashPassword, verifyPassword, clearAdminSession, json, withCookie, secretEqual, revokeUserSessions, type AdminRole } from '../lib/auth';
-import { newId, nowIso, ensureQuestionHintCol, ensureQuestionDeletedCol, ensureGradingClaimCols, ensureParseClaimCols, ensureQuestionCheckpointsCol, ensureOnce, ensurePerfSchema, addColumn, ensureRequiredCol, ensureManagerEditCols } from '../lib/db';
+import { adminWho, configCredentialTag, createAdminSession, getAdminContext, setSessionTeam, type AdminContext, hashPassword, verifyPassword, clearAdminSession, json, withCookie, secretEqual, revokeUserSessions, type AdminRole } from '../lib/auth';
+import { newId, nowIso, ensureQuestionHintCol, ensureQuestionDeletedCol, ensureGradingClaimCols, ensureParseClaimCols, ensureQuestionCheckpointsCol, ensureOnce, ensurePerfSchema, addColumn, ensureRequiredCol, ensureManagerEditCols, authDb, addColumnTo } from '../lib/db';
 import { extractResumeText, emailsInText } from '../lib/resume';
 import {
   parseResume,
@@ -14,9 +14,14 @@ import { ensurePart3Schema, seedDefaultPart3 } from '../lib/part3bank';
 import { getAssessmentMinutes } from '../lib/timer';
 import { isDocs } from '../lib/team';
 import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
+import { handleAdminAuthRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
+import { ensureSigninSchema } from '../lib/signin';
+import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
+import { ensureTeams, membershipsOf, roleIn, setMembership, removeMembership } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
 import { pinnedLimitError } from '../lib/pinned';
-import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, totalQuestions, type SupportCounts } from '../lib/supportconfig';
+import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
+import { getFeatures, saveFeatures, ensureFeatureCols, FEATURE_LIMITS, type Features } from '../lib/features';
 import { handleDocsAdminRoute, docsAdminConfig, gradeDocsCandidate, closeTimedOutDocs } from './admin-docs';
 import { ensureDocsAttemptCols, testIsOpen, openSetting } from './candidate-docs';
 import { adminSigninBegin, adminSigninFailed, adminSigninSucceeded, unlockAdminAccount, liftAllPauses, activePauses } from '../lib/ratelimit';
@@ -101,7 +106,7 @@ function defaultColleges(env: Env): string[] {
  */
 async function ensureCollegeSchema(env: Env): Promise<void> {
   try {
-    await ensureOnce('college', async () => {
+    await ensureOnce(env.DB, 'college', async () => {
       await env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();
       const cols = await env.DB.prepare('PRAGMA table_info(candidates)').all<{ name: string }>();
       const hasCollege = (cols.results ?? []).some((c) => c.name === 'college');
@@ -115,17 +120,17 @@ async function ensureCollegeSchema(env: Env): Promise<void> {
 /** Ensure the named-admin-accounts table exists (self-heal if migration 0007 wasn't run). */
 async function ensureAuthSchema(env: Env): Promise<void> {
   try {
-    await ensureOnce('auth', async () => {
-      await env.DB.prepare(
+    await ensureOnce(authDb(env), 'auth', async () => {
+      await authDb(env).prepare(
         `CREATE TABLE IF NOT EXISTS admin_users (
           id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, pass_salt TEXT NOT NULL,
           pass_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member',
           active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')))`
       ).run();
       // Self-heal: panel members are identified by a real email (added later).
-      const cols = await env.DB.prepare('PRAGMA table_info(admin_users)').all<{ name: string }>();
+      const cols = await authDb(env).prepare('PRAGMA table_info(admin_users)').all<{ name: string }>();
       if (!(cols.results ?? []).some((c) => c.name === 'email')) {
-        await addColumn(env, 'ALTER TABLE admin_users ADD COLUMN email TEXT');
+        await addColumnTo(authDb(env), 'ALTER TABLE admin_users ADD COLUMN email TEXT');
       }
     });
   } catch { /* best effort */ }
@@ -152,27 +157,44 @@ function nameFromEmail(email: string): string {
  * until PANEL_PASSWORD is rotated.
  */
 async function ensureConfigAccount(env: Env, email: string, role: AdminRole): Promise<{ id: string; role: AdminRole }> {
-  const existing = await env.DB.prepare('SELECT id, role, active FROM admin_users WHERE email = ?').bind(email).first<{ id: string; role: string; active: number }>();
+  const acct = await ensureConfigAccountRow(env, email, role);
+  // Two teams: the main manager (ADMIN_EMAIL) manages every team; the shared panel
+  // login is a Support panel member.
+  if (isMultiTeam(env)) {
+    if (role === 'manager') { for (const t of TEAM_IDS) await setMembership(env, acct.id, t, 'manager'); }
+    else if (!(await roleIn(env, acct.id, 'support'))) await setMembership(env, acct.id, 'support', 'member');
+  }
+  return acct;
+}
+async function ensureConfigAccountRow(env: Env, email: string, role: AdminRole): Promise<{ id: string; role: AdminRole }> {
+  const existing = await authDb(env).prepare('SELECT id, role, active FROM admin_users WHERE email = ?').bind(email).first<{ id: string; role: string; active: number }>();
   if (existing) {
     if (role === 'manager' && (existing.role !== 'manager' || !existing.active)) {
-      await env.DB.prepare("UPDATE admin_users SET role = 'manager', active = 1 WHERE id = ?").bind(existing.id).run();
+      await authDb(env).prepare("UPDATE admin_users SET role = 'manager', active = 1 WHERE id = ?").bind(existing.id).run();
       return { id: existing.id, role: 'manager' };
     }
-    if (!existing.active) await env.DB.prepare('UPDATE admin_users SET active = 1 WHERE id = ?').bind(existing.id).run();
+    if (!existing.active) await authDb(env).prepare('UPDATE admin_users SET active = 1 WHERE id = ?').bind(existing.id).run();
     return { id: existing.id, role: existing.role === 'manager' ? 'manager' : 'member' };
   }
   const id = newId('usr');
   const { salt, hash } = await hashPassword(crypto.randomUUID() + crypto.randomUUID()); // unusable
   let name = nameFromEmail(email);
-  if (await env.DB.prepare('SELECT 1 FROM admin_users WHERE username = ?').bind(name).first()) name = `${name} (${email})`.slice(0, 64);
-  if (await env.DB.prepare('SELECT 1 FROM admin_users WHERE username = ?').bind(name).first()) name = `${name.slice(0, 55)} ${id.slice(-8)}`;
-  await env.DB.prepare('INSERT OR IGNORE INTO admin_users (id, username, email, pass_salt, pass_hash, role, active) VALUES (?,?,?,?,?,?,1)')
+  if (await authDb(env).prepare('SELECT 1 FROM admin_users WHERE username = ?').bind(name).first()) name = `${name} (${email})`.slice(0, 64);
+  if (await authDb(env).prepare('SELECT 1 FROM admin_users WHERE username = ?').bind(name).first()) name = `${name.slice(0, 55)} ${id.slice(-8)}`;
+  await authDb(env).prepare('INSERT OR IGNORE INTO admin_users (id, username, email, pass_salt, pass_hash, role, active) VALUES (?,?,?,?,?,?,1)')
     .bind(id, name, email, salt, hash, role).run();
-  const row = await env.DB.prepare('SELECT id, role FROM admin_users WHERE email = ?').bind(email).first<{ id: string; role: string }>();
+  const row = await authDb(env).prepare('SELECT id, role FROM admin_users WHERE email = ?').bind(email).first<{ id: string; role: string }>();
   if (!row) throw new Error('Could not create the account for the config sign-in.');
   await audit(env, 'member_add', null, `${name} <${email}> (${role}) — created at first sign-in with the config password`);
   return { id: row.id, role: row.role === 'manager' ? 'manager' : 'member' };
 }
+
+/** The account helpers the staff sign-in routes (admin-auth.ts) use. */
+const AUTH_DEPS: AuthDeps = {
+  ensureAuthSchema: (env) => ensureAuthSchema(env),
+  ensureConfigAccount: (env, email, role) => ensureConfigAccount(env, email, role),
+  audit: (env, action, candidateId, detail) => audit(env, action, candidateId, detail),
+};
 
 /**
  * Retiring the shared panel password: a manager who disables, deletes or sets a new
@@ -183,18 +205,18 @@ async function ensureConfigAccount(env: Env, email: string, role: AdminRole): Pr
 const PANEL_RETIRED_KEY = 'panel_config_retired';
 async function panelCredentialRetired(env: Env): Promise<boolean> {
   try {
-    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(PANEL_RETIRED_KEY).first<{ value: string }>();
+    const row = await authDb(env).prepare('SELECT value FROM settings WHERE key = ?').bind(PANEL_RETIRED_KEY).first<{ value: string }>();
     if (!row?.value) return false;
     const tag = await configCredentialTag(env, 'member');
     return !!tag && (await secretEqual(tag, row.value));
   } catch { return false; }
 }
 async function retirePanelCredential(env: Env, retire: boolean): Promise<void> {
-  await ensureCollegeSchema(env); // guarantees the settings table exists
-  if (!retire) { await env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(PANEL_RETIRED_KEY).run(); return; }
+  await authDb(env).prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();
+  if (!retire) { await authDb(env).prepare('DELETE FROM settings WHERE key = ?').bind(PANEL_RETIRED_KEY).run(); return; }
   const tag = await configCredentialTag(env, 'member');
   if (!tag) return;
-  await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(PANEL_RETIRED_KEY, tag).run();
+  await authDb(env).prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(PANEL_RETIRED_KEY, tag).run();
 }
 /** Is this admin_users row the shared panel login (PANEL_EMAIL)? */
 function isPanelConfigRow(env: Env, row: { email?: string | null } | null): boolean {
@@ -212,7 +234,7 @@ function configEmailOf(env: Env, row: { email?: string | null } | null): string 
 /** Self-heal the Part 2 AI-content column (migration 0009) so grading can store it. */
 async function ensurePart2AiCol(env: Env): Promise<void> {
   try {
-    await ensureOnce('part2.ai', async () => {
+    await ensureOnce(env.DB, 'part2.ai', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(part2_answers)').all<{ name: string }>();
       if (!(cols.results ?? []).some((c) => c.name === 'ai_content_pct')) {
         await addColumn(env, 'ALTER TABLE part2_answers ADD COLUMN ai_content_pct REAL');
@@ -224,7 +246,7 @@ async function ensurePart2AiCol(env: Env): Promise<void> {
 /** Self-heal: interview_questions gained a model_answer column (migration 0011). */
 async function ensureInterviewAnswerCol(env: Env): Promise<void> {
   try {
-    await ensureOnce('interview.model_answer', async () => {
+    await ensureOnce(env.DB, 'interview.model_answer', async () => {
       const cols = await env.DB.prepare('PRAGMA table_info(interview_questions)').all<{ name: string }>();
       if (!(cols.results ?? []).some((c) => c.name === 'model_answer')) {
         await addColumn(env, 'ALTER TABLE interview_questions ADD COLUMN model_answer TEXT');
@@ -243,7 +265,80 @@ async function assessmentQAForInterview(env: Env, candidateId: string) {
      LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
      WHERE pa.candidate_id = ? ORDER BY pa.position`
   ).bind(candidateId).all<{ question: string; category: string | null; answer: string | null; score: number | null }>();
-  return (rows.results ?? []).map((r) => ({ question: r.question, category: r.category, answer: r.answer ?? '', score: r.score }));
+  // Part 2 (open book) answers too, on either site.
+  const p2 = await env.DB.prepare(
+    `SELECT pq.prompt AS question, 'part2' AS category, a.answer_text AS answer, COALESCE(a.manual_score, a.ai_score) AS score
+     FROM part2_questions pq LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
+     WHERE pq.candidate_id = ? ORDER BY pq.position`
+  ).bind(candidateId).all<{ question: string; category: string | null; answer: string | null; score: number | null }>().catch(() => ({ results: [] as { question: string; category: string | null; answer: string | null; score: number | null }[] }));
+  return [...(rows.results ?? []), ...(p2.results ?? [])].map((r) => ({ question: r.question, category: r.category, answer: r.answer ?? '', score: r.score }));
+}
+
+/** Support question part: 1 (closed book, the default) or 2 (open book); null if invalid. */
+function supportPartOf(v: unknown): 1 | 2 | null {
+  if (v === undefined || v === null || v === '') return 1;
+  const t = String(v).trim().toLowerCase().replace(/\s+/g, '');
+  if (t === '1' || t === 'part1' || t === 'p1') return 1;
+  if (t === '2' || t === 'part2' || t === 'p2') return 2;
+  return null;
+}
+/** A per-question word limit: undefined = invalid, null = use the default, else the limit. */
+function wordLimitValue(v: unknown): number | null | undefined {
+  if (v === null || v === '') return null;
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= FEATURE_LIMITS.minWords && n <= FEATURE_LIMITS.maxWords ? n : undefined;
+}
+
+/**
+ * Resume for a two-part support attempt (Assessment settings → Two parts), with the
+ * same rules as the writers' site: reopen the part that was cut off, keep the same
+ * questions and saved answers, and drop the old marks. Returns null for a single-part
+ * attempt or one that never started (the usual Resume handles those).
+ */
+async function resumeTwoPartSupport(env: Env, id: string): Promise<Response | null> {
+  if (isDocs(env)) return null;
+  const at = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first<Record<string, string | number | null>>();
+  if (!at || Number(at.two_part) !== 1 || !at.part1_started_at) return null;
+  const now = nowIso();
+  const reopenUntil = new Date(Date.now() + 3 * 3600 * 1000).toISOString();
+  const ms = (t: unknown) => (t ? Date.parse(String(t).includes('T') ? String(t) : String(t).replace(' ', 'T') + 'Z') : NaN);
+  const restore = (status: string) => env.DB.prepare(
+    "UPDATE candidates SET status = ?, retake_granted = 1, access_revoked = 0, grading_claim = NULL, manual_total = NULL, manual_total_reason = NULL, manual_total_by = NULL, manual_total_at = NULL, status_before_revoke = NULL WHERE id = ?"
+  ).bind(status, id);
+  const unscore1 = env.DB.prepare('UPDATE part1_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, ai_content_pct = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id);
+  const unscore2 = env.DB.prepare('UPDATE part2_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, ai_content_pct = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id);
+  const dropGuide = env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id);
+  const p1Closed = ms(at.part1_submitted_at), allClosed = ms(at.part2_submitted_at), p1Deadline = ms(at.part1_deadline_at);
+  const p1TimedOut = Number.isFinite(p1Closed) && Number.isFinite(p1Deadline) && p1Closed + 1000 >= p1Deadline;
+  const closedBetween = !!at.part1_submitted_at && !at.part2_started_at && !p1TimedOut
+    && (!at.part2_submitted_at || (Number.isFinite(p1Closed) && Number.isFinite(allClosed) && allClosed - p1Closed >= 1000));
+  let message: string;
+  if (at.part2_started_at) {
+    // Cut off in Part 2: reopen Part 2 only; Part 1 (and any marks a manager set there) stays.
+    await env.DB.batch([
+      env.DB.prepare('UPDATE attempts SET part2_started_at = NULL, part2_remaining_seconds = NULL, part2_last_heartbeat_at = NULL, part2_submitted_at = NULL, part2_deadline_at = NULL, resumed_at = ?, login_count = 0, part2_sid = NULL, sessions_valid_after = ? WHERE candidate_id = ?').bind(now, now, id),
+      restore('in_progress'), unscore2, dropGuide,
+    ]);
+    await audit(env, 'resume', id, 'reopened Part 2');
+    message = 'Part 2 reopened with the same questions and saved answers. The candidate signs in again to continue.';
+  } else if (closedBetween) {
+    await env.DB.batch([
+      env.DB.prepare('UPDATE attempts SET part2_submitted_at = NULL, resumed_at = ?, login_count = 0, part2_sid = NULL, sessions_valid_after = ? WHERE candidate_id = ?').bind(now, now, id),
+      restore('in_progress'), unscore1, unscore2, dropGuide,
+    ]);
+    await audit(env, 'resume', id, 'between parts — can sign in again');
+    message = 'Part 1 is already closed and Part 2 has not started. The candidate can sign in again and start Part 2.';
+  } else {
+    // Cut off during Part 1: reopen Part 1 (startable for 3 hours even while closed).
+    await env.DB.batch([
+      env.DB.prepare('UPDATE attempts SET part1_started_at = NULL, part1_remaining_seconds = NULL, part1_last_heartbeat_at = NULL, part1_submitted_at = NULL, part1_deadline_at = NULL, part2_submitted_at = NULL, part1_reopen_until = ?, resumed_at = ?, login_count = 0, part1_sid = NULL, part2_sid = NULL, sessions_valid_after = ? WHERE candidate_id = ?').bind(reopenUntil, now, now, id),
+      restore('part2_ready'), unscore1, unscore2, dropGuide,
+    ]);
+    await audit(env, 'resume', id, 'reopened Part 1');
+    message = 'Part 1 reopened with the same questions and saved answers. The candidate signs in again to continue.';
+  }
+  return json({ ok: true, message });
 }
 
 /** JSON.parse that falls back instead of throwing on malformed stored data. */
@@ -267,7 +362,7 @@ async function generateAndStoreInterview(env: Env, candidate: Candidate): Promis
   const at = await env.DB.prepare('SELECT resumed_at FROM attempts WHERE candidate_id = ?').bind(candidate.id).first<{ resumed_at: string | null }>();
   const attemptMark = at?.resumed_at ?? null;
   const qa = await assessmentQAForInterview(env, candidate.id);
-  const generated = await generateInterviewQuestions(env, parsed, qa);
+  const generated = await generateInterviewQuestions(env, parsed, qa, isDocs(env) ? 'writer' : 'support');
   const same = 'EXISTS (SELECT 1 FROM attempts WHERE candidate_id = ? AND resumed_at IS ?) OR NOT EXISTS (SELECT 1 FROM attempts WHERE candidate_id = ?)';
   const stmts = [env.DB.prepare(`DELETE FROM interview_questions WHERE candidate_id = ? AND (${same})`).bind(candidate.id, candidate.id, attemptMark, candidate.id)];
   const ins = env.DB.prepare(
@@ -314,6 +409,10 @@ export async function handleAdminRoute(
   _ctx: ExecutionContext,
   path: string
 ): Promise<Response> {
+  // Staff sign-in with Google and invite links (signed out; see admin-auth.ts).
+  const authRes = await handleAdminAuthRoute(request, env, path, AUTH_DEPS, _ctx);
+  if (authRes) return authRes;
+
   if (path === '/api/admin/login' && request.method === 'POST') {
     const body = await request.json<{ email?: string; username?: string; password?: string }>().catch(() => ({} as { email?: string; username?: string; password?: string }));
     // BOTH email and password are required — there is no password-only login.
@@ -325,8 +424,11 @@ export async function handleAdminRoute(
     let loginRole: AdminRole | null = null;
     let loginUserId: string | null = null;
     await ensureAuthSchema(env);
+    // Two teams: bring the old writers site's accounts over before looking anyone up,
+    // so a writer's first sign-in on Talo finds their account.
+    await ensureTeams(env);
     // 1) Named account created in the Access section (keyed by email).
-    const row = await env.DB.prepare('SELECT * FROM admin_users WHERE (email = ? OR username = ?) AND active = 1').bind(loginEmail, loginEmail).first<any>();
+    const row = await authDb(env).prepare('SELECT * FROM admin_users WHERE (email = ? OR username = ?) AND active = 1').bind(loginEmail, loginEmail).first<any>();
 
     // Sign-in limits (src/lib/ratelimit.ts). This attempt is counted, and a paused
     // account or network refused, BEFORE the password is checked, so guessing can't
@@ -346,6 +448,10 @@ export async function handleAdminRoute(
 
     let viaConfig: AdminRole | null = null;
     if (row && (await verifyPassword(pass, row.pass_salt, row.pass_hash))) {
+      // An account linked to Google signs in with Google only, so removing someone
+      // from the company's Google accounts also ends their Talo access. (The main
+      // manager's config password below still works: it is the recovery login.)
+      if (row.google_sub) return json({ error: 'This account signs in with Google. Use "Continue with Google".', google: true }, { status: 401 });
       loginRole = row.role === 'manager' ? 'manager' : 'member';
       loginUserId = row.id;
     } else {
@@ -368,6 +474,10 @@ export async function handleAdminRoute(
       }
     }
     if (!loginRole) return adminSigninFailed(env, begun.state, loginEmail, newId);
+    // Two teams: a right password for an account in no team gets in nowhere.
+    if (isMultiTeam(env) && loginUserId && !(await membershipsOf(env, loginUserId)).length) {
+      return json({ error: 'This account is not in any team yet. Ask a manager to add you.' }, { status: 403 });
+    }
     // A good sign-in gives its count back and marks this browser as trusted for the
     // account (see adminSigninSucceeded).
     const deviceCookie = await adminSigninSucceeded(env, request, begun.state, account ?? `u:${loginUserId}`);
@@ -385,20 +495,173 @@ export async function handleAdminRoute(
     return withCookie(json({ ok: true }), cookie);
   }
 
-  const role = await getAdminRole(env, request);
-  if (!role) return json({ error: 'Not authenticated as admin' }, { status: 401 });
-  // Indexes + rotation tables (runs once per Worker instance, then is a no-op).
-  await ensurePerfSchema(env);
-  await ensureManagerEditCols(env); // manual marks + revoke status (once per instance)
+  const actx = await getAdminContext(env, request);
+  if (!actx) return json({ error: 'Not authenticated as admin' }, { status: 401 });
+  const role = actx.role;
+  // Two teams on one site (src/lib/teams.ts): staff, sessions and invites live in the
+  // main database (env); everything about the team's test runs with tenv, whose
+  // database is the team's own.
+  const team = actx.team;
+  const multi = isMultiTeam(env);
+  const tenv = teamEnv(env, team);
+  const mainEnv = env;
+  // For the admin page: the team in use and every team this person can switch to.
+  const teamInfo = async (c: AdminContext) => {
+    const mine = multi && c.userId ? await membershipsOf(mainEnv, c.userId) : [{ team: c.team, role: c.role }];
+    return { teamId: c.team, teamName: TEAM_NAMES[c.team], teams: mine.map((m) => ({ id: m.team, name: TEAM_NAMES[m.team], role: m.role })) };
+  };
+
+  // Switch the team this browser works in (any team the person belongs to).
+  if (path === '/api/admin/team' && request.method === 'POST') {
+    const b = await request.json<{ team?: unknown }>().catch(() => ({} as { team?: unknown }));
+    if (!multi) return json({ error: 'This site has one team.' }, { status: 400 });
+    if (!isTeamId(b.team)) return json({ error: 'Choose a team.' }, { status: 400 });
+    if (!actx.userId || !(await roleIn(env, actx.userId, b.team))) return json({ error: 'You are not in that team. Ask its manager to add you.' }, { status: 403 });
+    await setSessionTeam(env, request, b.team);
+    return json({ ok: true, team: b.team });
+  }
 
   // Lift every sign-in pause (both sites, manager only): for when a pause on the
   // campus network, or on an account, is getting in the way during a drive.
   if (path === '/api/admin/signin-pauses/clear' && request.method === 'POST') {
     if (role !== 'manager') return json({ error: MANAGER_ONLY_MESSAGE }, { status: 403 });
     const cleared = await liftAllPauses(env);
-    await audit(env, 'signin_pauses_lifted', null, `${cleared} sign-in counter(s) cleared`);
+    await audit(tenv, 'signin_pauses_lifted', null, `${cleared} sign-in counter(s) cleared`);
     return json({ ok: true, cleared });
   }
+
+  // Invite links and sign-in options (both sites, manager only): see admin-auth.ts.
+  const signinRes = await handleSigninManagerRoute(request, env, path, role, AUTH_DEPS, team, tenv);
+  if (signinRes) return signinRes;
+
+  // ---- Staff accounts (manager only). On a two-team site: the members of the team
+  // being worked in; accounts themselves (name, email, password, on/off) are shared. ----
+  if (path === '/api/admin/members' && request.method === 'GET') {
+    if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
+    await ensureAuthSchema(env);
+    await ensureSigninSchema(env);
+    // "google" says whether the account signs in with Google; the Google id itself never leaves the server.
+    if (multi) {
+      await ensureTeams(env);
+      const rows = await authDb(env).prepare(
+        `SELECT u.id, u.username, u.email, tm.role AS role, u.active, u.created_at, (u.google_sub IS NOT NULL) AS google,
+                u.last_signin_at, u.last_signin_method,
+                (SELECT GROUP_CONCAT(t2.team) FROM team_members t2 WHERE t2.user_id = u.id) AS teams
+         FROM team_members tm JOIN admin_users u ON u.id = tm.user_id WHERE tm.team = ? ORDER BY u.created_at`
+      ).bind(team).all();
+      return json({ members: rows.results ?? [], team });
+    }
+    const rows = await authDb(env).prepare('SELECT id, username, email, role, active, created_at, (google_sub IS NOT NULL) AS google, last_signin_at, last_signin_method FROM admin_users ORDER BY created_at').all();
+    return json({ members: rows.results ?? [] });
+  }
+  if (path === '/api/admin/members' && request.method === 'POST') {
+    if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
+    await ensureAuthSchema(env);
+    const b = await request.json<{ name?: string; username?: string; email?: string; password?: string; role?: string }>().catch(() => ({} as any));
+    // "username" column stores the display NAME; panel members sign in with EMAIL.
+    const name = (b.name || b.username || '').trim();
+    const email = (b.email || '').trim().toLowerCase();
+    const password = b.password || '';
+    const r: AdminRole = b.role === 'manager' ? 'manager' : 'member';
+    if (!name || name.length > 64) return json({ error: 'A name (up to 64 characters) is required.' }, { status: 400 });
+    if (!email || !EMAIL_RE.test(email) || email.length > 200) return json({ error: 'A valid email address is required.' }, { status: 400 });
+    if (multi) {
+      // Already has a Talo account (in another team): add them to this team, no new password.
+      const existing = await authDb(env).prepare('SELECT id, username FROM admin_users WHERE email = ?').bind(email).first<{ id: string; username: string }>();
+      if (existing) {
+        if (await roleIn(env, existing.id, team)) return json({ error: 'This person is already in this team.' }, { status: 409 });
+        await setMembership(env, existing.id, team, r);
+        await audit(tenv, 'member_add', null, `${existing.username} <${email}> (${r}) — existing account added to ${TEAM_NAMES[team]}`);
+        return json({ ok: true, added: true });
+      }
+    }
+    if (password.length < 10 || password.length > 256) return json({ error: 'Password must be 10 to 256 characters.' }, { status: 400 });
+    const exists = await authDb(env).prepare('SELECT 1 FROM admin_users WHERE email = ? OR username = ?').bind(email, name).first();
+    if (exists) return json({ error: 'A member with that email or name already exists.' }, { status: 409 });
+    const { salt, hash } = await hashPassword(password);
+    const newUserId = newId('usr');
+    // admin_users.role is the Support role; someone added only to Writers is not a Support manager.
+    await authDb(env).prepare('INSERT INTO admin_users (id, username, email, pass_salt, pass_hash, role, active) VALUES (?,?,?,?,?,?,1)')
+      .bind(newUserId, name, email, salt, hash, multi && team !== 'support' ? 'member' : r).run();
+    if (multi) await setMembership(env, newUserId, team, r);
+    await audit(tenv, 'member_add', null, `${name} <${email}> (${r})`);
+    return json({ ok: true });
+  }
+  const memberMatch = path.match(/^\/api\/admin\/members\/([^/]+)$/);
+  if (memberMatch && (request.method === 'POST' || request.method === 'DELETE')) {
+    if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
+    await ensureAuthSchema(env);
+    const id = memberMatch[1];
+    const target = await authDb(env).prepare('SELECT email FROM admin_users WHERE id = ?').bind(id).first<{ email: string | null }>();
+    // On a two-team site a manager acts on the members of their own team only.
+    if (multi && !(await roleIn(env, id, team))) return json({ error: 'This person is not in this team.' }, { status: 404 });
+    if (request.method === 'DELETE') {
+      // Two teams: take them out of this team; the account goes only when they are in no team.
+      if (multi && (await removeMembership(env, id, team)) > 0) {
+        await audit(tenv, 'member_delete', null, `${id} removed from ${TEAM_NAMES[team]}`);
+        return json({ ok: true, removedFromTeam: true });
+      }
+      if (isPanelConfigRow(env, target)) await retirePanelCredential(env, true);
+      await authDb(env).prepare('DELETE FROM admin_users WHERE id = ?').bind(id).run();
+      await revokeUserSessions(env, id); // signed-in sessions of a deleted account end now
+      await audit(tenv, 'member_delete', null, id);
+      return json({ ok: true });
+    }
+    const b = await request.json<{ role?: string; active?: boolean; password?: string }>().catch(() => ({} as any));
+    // Two teams: switching an account off, or setting its password, affects every team
+    // it is in, so only a manager of all of those teams may do it. Otherwise the
+    // manager can take the person out of their own team.
+    if (multi && (typeof b.active === 'boolean' || (typeof b.password === 'string' && b.password))) {
+      for (const m of await membershipsOf(env, id)) {
+        if (!actx.userId || (await roleIn(env, actx.userId, m.team)) !== 'manager') {
+          return json({ error: `This person is also in ${TEAM_NAMES[m.team]}, where you are not a manager. Remove them from this team instead, or ask a manager of ${TEAM_NAMES[m.team]}.` }, { status: 403 });
+        }
+      }
+    }
+    const sets: string[] = [];
+    const binds: unknown[] = [];
+    const newRole: AdminRole | null = b.role === 'manager' || b.role === 'member' ? b.role : null;
+    if (newRole && !multi) { sets.push('role = ?'); binds.push(newRole); }
+    if (typeof b.active === 'boolean') { sets.push('active = ?'); binds.push(b.active ? 1 : 0); }
+    if (typeof b.password === 'string' && b.password) {
+      if (b.password.length < 10 || b.password.length > 256) return json({ error: 'Password must be 10 to 256 characters.' }, { status: 400 });
+      const { salt, hash } = await hashPassword(b.password);
+      // A new password switches the account to password sign-in (unlinks Google).
+      await ensureSigninSchema(env);
+      sets.push('pass_salt = ?', 'pass_hash = ?', 'google_sub = NULL'); binds.push(salt, hash);
+    }
+    if (!sets.length && !(newRole && multi)) return json({ error: 'Nothing to update.' }, { status: 400 });
+    // Two teams: the role is this team's role only.
+    if (newRole && multi) await setMembership(env, id, team, newRole);
+    if (sets.length) {
+      binds.push(id);
+      await authDb(env).prepare(`UPDATE admin_users SET ${sets.join(', ')} WHERE id = ?`).bind(...binds).run();
+    }
+    // A new password or deactivation signs the account out everywhere. (Role changes
+    // apply on the next request anyway, because the session reads the current role.)
+    if (b.password || b.active === false) await revokeUserSessions(env, id);
+    // The shared panel account: disabling it or giving it its own password retires the
+    // panel password in force now; enabling it again lifts that.
+    if (isPanelConfigRow(env, target)) {
+      if (b.password || b.active === false) await retirePanelCredential(env, true);
+      else if (b.active === true) await retirePanelCredential(env, false);
+    }
+    // A manager setting a new password also lifts any sign-in pause on the account
+    // (a config login's pauses are counted under its email).
+    if (b.password) {
+      await unlockAdminAccount(env, `u:${id}`).catch(() => {});
+      const cfgEmail = configEmailOf(env, target);
+      if (cfgEmail) await unlockAdminAccount(env, `e:${cfgEmail}`).catch(() => {});
+    }
+    await audit(tenv, 'member_update', null, id);
+    return json({ ok: true });
+  }
+
+  // From here on every route is about the team's own test: its database and bucket.
+  env = tenv;
+  // Indexes + rotation tables (runs once per Worker instance, then is a no-op).
+  await ensurePerfSchema(env);
+  await ensureManagerEditCols(env); // manual marks + revoke status (once per instance)
 
   // Open / close the test (both sites, manager only). Closed = nobody NEW can start;
   // candidates already in the test carry on. Writers starts closed, support open.
@@ -411,6 +674,31 @@ export async function handleAdminRoute(
       .bind(openSetting(env).key, b.open ? '1' : '0').run();
     await audit(env, b.open ? 'test_opened' : 'test_closed', null, b.open ? 'Candidates can start the test' : 'Starting the test is closed');
     return json({ ok: true, startOpen: b.open });
+  }
+
+  // Assessment settings (both sites, manager only): the feature switches that give
+  // both sites the same features. See src/lib/features.ts.
+  if (path === '/api/admin/features' && request.method === 'POST') {
+    if (role !== 'manager') return json({ error: MANAGER_ONLY_MESSAGE }, { status: 403 });
+    const b = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+    if (!b || typeof b !== 'object' || Array.isArray(b)) return json({ error: 'Send the settings as a JSON object.' }, { status: 400 });
+    await ensureCollegeSchema(env); // guarantees the settings table exists
+    await ensureFeatureCols(env);
+    const before = await getFeatures(env);
+    // Part 2 must be able to give every candidate their "every candidate" questions.
+    if (!isDocs(env)) {
+      const p2q = b.part2Questions !== undefined ? Number(b.part2Questions) : before.part2Questions;
+      const pool2 = await supportPart2Pool(env);
+      if (Number.isInteger(p2q) && pool2.required > p2q) {
+        return json({ error: `Part 2 has ${pool2.required} questions every candidate must get, so it needs at least ${pool2.required} questions.` }, { status: 400 });
+      }
+    }
+    const err = await saveFeatures(env, b);
+    if (err) return json({ error: err }, { status: 400 });
+    const after = await getFeatures(env);
+    const changed = (Object.keys(after) as (keyof Features)[]).filter((k) => after[k] !== before[k]).map((k) => `${k}: ${before[k]} → ${after[k]}`);
+    await audit(env, 'edit_features', null, changed.join(' · ') || 'no change');
+    return json({ ok: true, features: after, ...(isDocs(env) ? {} : { part2Pool: await supportPart2Pool(env) }) });
   }
 
   // Writers site (TEAM = "docs"): the routes that differ for its two-part writing
@@ -427,7 +715,7 @@ export async function handleAdminRoute(
   // Who am I + college list — used by the frontend to tailor the UI (both roles).
   if (path === '/api/admin/config' && request.method === 'GET') {
     if (isDocs(env)) {
-      return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), ...(await docsAdminConfig(env)) });
+      return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), features: await getFeatures(env), featureLimits: FEATURE_LIMITS, signin: signinInfo(env), ...(await teamInfo(actx)), ...(await docsAdminConfig(env)) });
     }
     return json({
       role,
@@ -438,6 +726,11 @@ export async function handleAdminRoute(
       assessmentMinutes: await getAssessmentMinutes(env),
       questionCounts: await getSupportCounts(env),
       pool: await supportPoolCounts(env),
+      features: await getFeatures(env),
+      featureLimits: FEATURE_LIMITS,
+      part2Pool: await supportPart2Pool(env),
+      signin: signinInfo(env),
+      ...(await teamInfo(actx)),
     });
   }
 
@@ -579,79 +872,6 @@ export async function handleAdminRoute(
       .run();
     await audit(env, 'edit_colleges', null, names.join(', ').slice(0, 200) + (unassigned ? ` (unassigned ${unassigned})` : ''));
     return json({ ok: true, colleges: names, unassigned });
-  }
-
-  // ---- Panel member accounts (manager only) ----
-  if (path === '/api/admin/members' && request.method === 'GET') {
-    if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
-    await ensureAuthSchema(env);
-    const rows = await env.DB.prepare('SELECT id, username, email, role, active, created_at FROM admin_users ORDER BY created_at').all();
-    return json({ members: rows.results ?? [] });
-  }
-  if (path === '/api/admin/members' && request.method === 'POST') {
-    if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
-    await ensureAuthSchema(env);
-    const b = await request.json<{ name?: string; username?: string; email?: string; password?: string; role?: string }>().catch(() => ({} as any));
-    // "username" column stores the display NAME; panel members sign in with EMAIL.
-    const name = (b.name || b.username || '').trim();
-    const email = (b.email || '').trim().toLowerCase();
-    const password = b.password || '';
-    const r: AdminRole = b.role === 'manager' ? 'manager' : 'member';
-    if (!name || name.length > 64) return json({ error: 'A name (up to 64 characters) is required.' }, { status: 400 });
-    if (!email || !EMAIL_RE.test(email) || email.length > 200) return json({ error: 'A valid email address is required.' }, { status: 400 });
-    if (password.length < 10 || password.length > 256) return json({ error: 'Password must be 10 to 256 characters.' }, { status: 400 });
-    const exists = await env.DB.prepare('SELECT 1 FROM admin_users WHERE email = ? OR username = ?').bind(email, name).first();
-    if (exists) return json({ error: 'A member with that email or name already exists.' }, { status: 409 });
-    const { salt, hash } = await hashPassword(password);
-    await env.DB.prepare('INSERT INTO admin_users (id, username, email, pass_salt, pass_hash, role, active) VALUES (?,?,?,?,?,?,1)')
-      .bind(newId('usr'), name, email, salt, hash, r).run();
-    await audit(env, 'member_add', null, `${name} <${email}> (${r})`);
-    return json({ ok: true });
-  }
-  const memberMatch = path.match(/^\/api\/admin\/members\/([^/]+)$/);
-  if (memberMatch && (request.method === 'POST' || request.method === 'DELETE')) {
-    if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
-    await ensureAuthSchema(env);
-    const id = memberMatch[1];
-    const target = await env.DB.prepare('SELECT email FROM admin_users WHERE id = ?').bind(id).first<{ email: string | null }>();
-    if (request.method === 'DELETE') {
-      if (isPanelConfigRow(env, target)) await retirePanelCredential(env, true);
-      await env.DB.prepare('DELETE FROM admin_users WHERE id = ?').bind(id).run();
-      await revokeUserSessions(env, id); // signed-in sessions of a deleted account end now
-      await audit(env, 'member_delete', null, id);
-      return json({ ok: true });
-    }
-    const b = await request.json<{ role?: string; active?: boolean; password?: string }>().catch(() => ({} as any));
-    const sets: string[] = [];
-    const binds: unknown[] = [];
-    if (b.role === 'manager' || b.role === 'member') { sets.push('role = ?'); binds.push(b.role); }
-    if (typeof b.active === 'boolean') { sets.push('active = ?'); binds.push(b.active ? 1 : 0); }
-    if (typeof b.password === 'string' && b.password) {
-      if (b.password.length < 10 || b.password.length > 256) return json({ error: 'Password must be 10 to 256 characters.' }, { status: 400 });
-      const { salt, hash } = await hashPassword(b.password);
-      sets.push('pass_salt = ?', 'pass_hash = ?'); binds.push(salt, hash);
-    }
-    if (!sets.length) return json({ error: 'Nothing to update.' }, { status: 400 });
-    binds.push(id);
-    await env.DB.prepare(`UPDATE admin_users SET ${sets.join(', ')} WHERE id = ?`).bind(...binds).run();
-    // A new password or deactivation signs the account out everywhere. (Role changes
-    // apply on the next request anyway, because the session reads the current role.)
-    if (b.password || b.active === false) await revokeUserSessions(env, id);
-    // The shared panel account: disabling it or giving it its own password retires the
-    // panel password in force now; enabling it again lifts that.
-    if (isPanelConfigRow(env, target)) {
-      if (b.password || b.active === false) await retirePanelCredential(env, true);
-      else if (b.active === true) await retirePanelCredential(env, false);
-    }
-    // A manager setting a new password also lifts any sign-in pause on the account
-    // (a config login's pauses are counted under its email).
-    if (b.password) {
-      await unlockAdminAccount(env, `u:${id}`).catch(() => {});
-      const cfgEmail = configEmailOf(env, target);
-      if (cfgEmail) await unlockAdminAccount(env, `e:${cfgEmail}`).catch(() => {});
-    }
-    await audit(env, 'member_update', null, id);
-    return json({ ok: true });
   }
 
   // ---- Role gate: setup/config/destructive actions are manager-only. ----
@@ -865,6 +1085,7 @@ export async function handleAdminRoute(
     await ensureQuestionDeletedCol(env);
     await ensureQuestionCheckpointsCol(env);
     await ensureRequiredCol(env);
+    await ensureFeatureCols(env); // part (1/2) and word_limit
     // ?deleted=1 returns the soft-deleted bin (for restore); otherwise only live rows.
     const qUrl = new URL(request.url);
     const wantDeleted = qUrl.searchParams.get('deleted') === '1';
@@ -902,6 +1123,8 @@ export async function handleAdminRoute(
       difficulty?: string;
       enrich?: boolean;
       required?: boolean;
+      part?: unknown;
+      wordLimit?: unknown;
     }>().catch(() => ({} as any));
     if (typeof body.prompt !== 'string' || !body.prompt.trim() || typeof body.category !== 'string') return json({ error: 'category and prompt are required' }, { status: 400 });
     if (body.prompt.length > 20000 || (body.referenceAnswer != null && (typeof body.referenceAnswer !== 'string' || body.referenceAnswer.length > 20000))) {
@@ -913,8 +1136,13 @@ export async function handleAdminRoute(
       return json({ error: `Unknown question type "${body.category}".` }, { status: 400 });
     }
     const marks = body.marks != null ? (marksValue(body.marks) as number) : defaultMarks(env, body.category);
+    const qPart = supportPartOf(body.part);
+    if (qPart == null) return json({ error: 'Part must be 1 (closed book) or 2 (open book).' }, { status: 400 });
+    const wl = wordLimitValue(body.wordLimit);
+    if (wl === undefined && body.wordLimit !== undefined) return json({ error: `Word limit must be a whole number from ${FEATURE_LIMITS.minWords} to ${FEATURE_LIMITS.maxWords}, or empty for the default.` }, { status: 400 });
+    await ensureFeatureCols(env);
     if (body.required === true) {
-      const tooMany = await pinnedLimitError(env, body.category, null);
+      const tooMany = await pinnedLimitError(env, body.category, null, qPart);
       if (tooMany) return json({ error: tooMany }, { status: 409 });
     }
     const id = newId('q');
@@ -942,12 +1170,12 @@ export async function handleAdminRoute(
 
     await ensureRequiredCol(env);
     await env.DB.prepare(
-      `INSERT INTO question_bank (id, category, prompt, reference_answer, sample_data, expected_output, rubric, hint, checkpoints, marks, difficulty, status, active, required)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?)`
+      `INSERT INTO question_bank (id, category, prompt, reference_answer, sample_data, expected_output, rubric, hint, checkpoints, marks, difficulty, status, active, required, part, word_limit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)`
     )
-      .bind(id, body.category, body.prompt, body.referenceAnswer ?? null, sampleData, expectedOutput, rubric, hint, checkpoints, marks, body.difficulty ?? 'medium', body.required === true ? 1 : 0)
+      .bind(id, body.category, body.prompt, body.referenceAnswer ?? null, sampleData, expectedOutput, rubric, hint, checkpoints, marks, body.difficulty ?? 'medium', body.required === true ? 1 : 0, qPart, wl ?? null)
       .run();
-    await audit(env, 'add_question', null, `${body.category.toUpperCase()} · ${body.prompt.slice(0, 120)}`);
+    await audit(env, 'add_question', null, `${body.category.toUpperCase()}${qPart === 2 ? ' · Part 2' : ''} · ${body.prompt.slice(0, 120)}`);
     return json({ ok: true, id, enrichError });
   }
 
@@ -1006,7 +1234,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1017,16 +1245,22 @@ export async function handleAdminRoute(
     if (b.active != null && b.active !== 0 && b.active !== 1) return json({ error: 'active must be 0 or 1.' }, { status: 400 });
     if (b.required != null && typeof b.required !== 'boolean') return json({ error: 'required must be true or false.' }, { status: 400 });
     await ensureRequiredCol(env);
+    await ensureFeatureCols(env);
+    const qRow = q as QuestionBankRow & { part?: number | null; word_limit?: number | null };
+    const newPart = b.part === undefined ? (Number(qRow.part) === 2 ? 2 : 1) : supportPartOf(b.part);
+    if (newPart == null) return json({ error: 'Part must be 1 (closed book) or 2 (open book).' }, { status: 400 });
+    const newWl = b.wordLimit === undefined ? (qRow.word_limit ?? null) : wordLimitValue(b.wordLimit);
+    if (newWl === undefined) return json({ error: `Word limit must be a whole number from ${FEATURE_LIMITS.minWords} to ${FEATURE_LIMITS.maxWords}, or empty for the default.` }, { status: 400 });
     {
       const willPin = b.required == null ? !!(q as { required?: number }).required : b.required;
       const willBeActive = (b.active ?? q.active) === 1 && !(q as { deleted_at?: string | null }).deleted_at;
       if (willPin && willBeActive) {
-        const tooMany = await pinnedLimitError(env, q.category, q.id);
+        const tooMany = await pinnedLimitError(env, q.category, q.id, newPart);
         if (tooMany) return json({ error: tooMany }, { status: 409 });
       }
     }
     await env.DB.prepare(
-      'UPDATE question_bank SET prompt = ?, reference_answer = ?, sample_data = ?, rubric = ?, marks = ?, difficulty = ?, active = ?, required = ? WHERE id = ?'
+      'UPDATE question_bank SET prompt = ?, reference_answer = ?, sample_data = ?, rubric = ?, marks = ?, difficulty = ?, active = ?, required = ?, part = ?, word_limit = ? WHERE id = ?'
     )
       .bind(
         b.prompt ?? q.prompt,
@@ -1037,10 +1271,12 @@ export async function handleAdminRoute(
         b.difficulty ?? q.difficulty,
         b.active ?? q.active,
         b.required == null ? ((q as { required?: number }).required ? 1 : 0) : (b.required ? 1 : 0),
+        newPart,
+        newWl,
         q.id
       )
       .run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required'] as const).filter((k) => b[k] != null);
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }
@@ -1048,10 +1284,11 @@ export async function handleAdminRoute(
   const toggleMatch = path.match(/^\/api\/admin\/questions\/([^/]+)\/toggle-active$/);
   if (toggleMatch && request.method === 'POST') {
     await ensureRequiredCol(env);
-    const tq = await env.DB.prepare('SELECT id, category, active, required, deleted_at FROM question_bank WHERE id = ?').bind(toggleMatch[1]).first<{ id: string; category: string; active: number; required: number; deleted_at: string | null }>();
+    await ensureFeatureCols(env);
+    const tq = await env.DB.prepare(`SELECT id, category, active, required, deleted_at, ${isDocs(env) ? '1' : 'COALESCE(part, 1)'} AS part FROM question_bank WHERE id = ?`).bind(toggleMatch[1]).first<{ id: string; category: string; active: number; required: number; deleted_at: string | null; part: number }>();
     if (!tq) return json({ error: 'Not found' }, { status: 404 });
     if (!tq.active && tq.required && !tq.deleted_at) {
-      const tooMany = await pinnedLimitError(env, tq.category, tq.id);
+      const tooMany = await pinnedLimitError(env, tq.category, tq.id, Number(tq.part) === 2 ? 2 : 1);
       if (tooMany) return json({ error: tooMany }, { status: 409 });
     }
     await env.DB.prepare('UPDATE question_bank SET active = 1 - active WHERE id = ?').bind(tq.id).run();
@@ -1064,10 +1301,11 @@ export async function handleAdminRoute(
     await ensureQuestionDeletedCol(env);
     const qid = qRestoreMatch[1];
     await ensureRequiredCol(env);
-    const q = await env.DB.prepare('SELECT id, category, required FROM question_bank WHERE id = ?').bind(qid).first<{ id: string; category: string; required: number }>();
+    await ensureFeatureCols(env);
+    const q = await env.DB.prepare(`SELECT id, category, required, ${isDocs(env) ? '1' : 'COALESCE(part, 1)'} AS part FROM question_bank WHERE id = ?`).bind(qid).first<{ id: string; category: string; required: number; part: number }>();
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     if (q.required) {
-      const tooMany = await pinnedLimitError(env, q.category, q.id);
+      const tooMany = await pinnedLimitError(env, q.category, q.id, Number(q.part) === 2 ? 2 : 1);
       if (tooMany) return json({ error: tooMany }, { status: 409 });
     }
     // Deleting also switched it off; restoring puts it back in rotation.
@@ -1096,7 +1334,7 @@ export async function handleAdminRoute(
 
   // Bulk import (used for seeding). Accepts written questions with reference answers.
   if (path === '/api/admin/questions/bulk-import' && request.method === 'POST') {
-    const body = await request.json<{ questions?: { category?: string; prompt?: string; referenceAnswer?: string; marks?: number; difficulty?: string; required?: boolean }[] }>().catch(() => ({} as { questions?: unknown }));
+    const body = await request.json<{ questions?: { category?: string; prompt?: string; referenceAnswer?: string; marks?: number; difficulty?: string; required?: boolean; part?: unknown; wordLimit?: unknown }[] }>().catch(() => ({} as { questions?: unknown }));
     const list = Array.isArray(body.questions) ? body.questions : [];
     // Keep only well-formed entries: a valid category and a non-empty prompt.
     const allowed = new Set(QUESTION_CATEGORIES.map((c) => c.value));
@@ -1104,7 +1342,9 @@ export async function handleAdminRoute(
       && q.prompt.length <= 20000
       && (q.referenceAnswer == null || (typeof q.referenceAnswer === 'string' && q.referenceAnswer.length <= 20000))
       && (q.marks == null || marksValue(q.marks) != null)
-      && (q.difficulty == null || DIFFICULTIES.has(String(q.difficulty))));
+      && (q.difficulty == null || DIFFICULTIES.has(String(q.difficulty)))
+      && supportPartOf(q.part) != null
+      && (q.wordLimit === undefined || wordLimitValue(q.wordLimit) !== undefined));
     if (!valid.length) {
       return json({ error: `No valid questions to import. Each needs a category (${QUESTION_CATEGORIES.map((c) => `"${c.value}"`).join(', ')}) and a non-empty prompt.` }, { status: 400 });
     }
@@ -1125,12 +1365,13 @@ export async function handleAdminRoute(
       return json({ ok: true, imported: 0, duplicates, skipped: list.length - valid.length });
     }
     await ensureRequiredCol(env);
+    await ensureFeatureCols(env);
     const stmt = env.DB.prepare(
-      `INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active, required) VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?)`
+      `INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active, required, part, word_limit) VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)`
     );
     await env.DB.batch(
       fresh.map((q) =>
-        stmt.bind(newId('q'), q.category, q.prompt, q.referenceAnswer ?? null, q.marks != null ? marksValue(q.marks) : defaultMarks(env, q.category as string), q.difficulty ?? 'medium', q.required === true ? 1 : 0)
+        stmt.bind(newId('q'), q.category, q.prompt, q.referenceAnswer ?? null, q.marks != null ? marksValue(q.marks) : defaultMarks(env, q.category as string), q.difficulty ?? 'medium', q.required === true ? 1 : 0, supportPartOf(q.part) ?? 1, wordLimitValue(q.wordLimit) ?? null)
       )
     );
     await audit(env, 'bulk_import', null, `${fresh.length} question(s)`);
@@ -1230,9 +1471,10 @@ export async function handleAdminRoute(
     const candidate = (await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first()) as Candidate | null;
     if (!candidate) return json({ error: 'Not found' }, { status: 404 });
 
+    await ensureFeatureCols(env);
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
     const part1Answers = await env.DB.prepare(
-      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
        FROM part1_assignments pa
        JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
@@ -1243,8 +1485,9 @@ export async function handleAdminRoute(
     await ensurePart2AiCol(env);
     await ensureInterviewAnswerCol(env);
     const part2Answers = await env.DB.prepare(
-      `SELECT pq.id AS question_id, pq.prompt, pq.based_on_skill, pq.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+      `SELECT pq.id AS question_id, pq.prompt, pq.based_on_skill, pq.word_limit, pq.marks AS question_marks, qb.reference_answer, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
        FROM part2_questions pq
+       LEFT JOIN question_bank qb ON qb.id = pq.source_question_id
        LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
        WHERE pq.candidate_id = ? ORDER BY pq.position`
     )
@@ -1274,6 +1517,7 @@ export async function handleAdminRoute(
       part2Answers: part2Answers.results ?? [],
       part3Answers: part3Answers.results ?? [],
       interviewQuestions: interviewQuestions.results ?? [],
+      interviewGuide: (await getFeatures(env)).interviewGuide,
     });
   }
 
@@ -1330,13 +1574,14 @@ export async function handleAdminRoute(
         // Score = the manager's manual mark when there is one, else the AI's.
         const sc = (q: any) => (q.manual_score ?? q.ai_score ?? '');
         const manualCols = (q: any) => [q.ai_score ?? '', q.manual_score != null ? esc(`changed by manager${q.manual_reason ? `: ${q.manual_reason}` : ''}`) : ''];
+        await ensureFeatureCols(env);
         const p1rows = (await env.DB.prepare(
-          `SELECT qb.category, qb.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.manual_score, a.manual_reason
+          `SELECT qb.category, qb.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
            FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
            LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
            WHERE pa.candidate_id = ? ORDER BY pa.position`
         ).bind(c.id).all<any>()).results ?? [];
-        p1rows.forEach((q, i) => lines.push([...base, 'Part 1', i + 1, esc(q.category), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc(q.ai_reasoning || ''), ...manualCols(q)].join(',')));
+        p1rows.forEach((q, i) => lines.push([...base, 'Part 1', i + 1, esc(q.category), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc((q.ai_content_pct != null ? `[AI-likelihood ~${Math.round(q.ai_content_pct)}%] ` : '') + (q.ai_reasoning || '')), ...manualCols(q)].join(',')));
         const p2rows = (await env.DB.prepare(
           `SELECT pq.based_on_skill, pq.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
            FROM part2_questions pq LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
@@ -1443,23 +1688,28 @@ export async function handleAdminRoute(
     const id = gradeOneMatch[1];
     await ensureGradingClaimCols(env);
     // Only a finished test is graded (the writers site checks both parts before this).
+    await ensureFeatureCols(env);
     if (!isDocs(env)) {
-      const at = await env.DB.prepare('SELECT part1_submitted_at FROM attempts WHERE candidate_id = ?').bind(id).first<{ part1_submitted_at: string | null }>();
-      if (!at?.part1_submitted_at) return json({ error: "This candidate hasn't finished the test yet, so there is nothing final to grade." }, { status: 409 });
+      const at = await env.DB.prepare('SELECT part1_submitted_at, part2_submitted_at, two_part FROM attempts WHERE candidate_id = ?').bind(id).first<{ part1_submitted_at: string | null; part2_submitted_at: string | null; two_part: number | null }>();
+      if (!at?.part1_submitted_at || (Number(at.two_part) === 1 && !at.part2_submitted_at)) return json({ error: "This candidate hasn't finished the test yet, so there is nothing final to grade." }, { status: 409 });
     }
     // Claim the candidate, as Analyze does, so a double-click or a running Analyze
     // can't grade (and pay for) the same candidate twice.
     const token = newId('grade');
     // The finished-test check is repeated inside the claim, so a Resume landing
     // between the check above and this claim can't let a reopened attempt be graded.
-    const doneCol = isDocs(env) ? 'part2_submitted_at' : 'part1_submitted_at';
+    // Finished = the last part closed: Part 2 on the writers' site and on a two-part
+    // support attempt, else Part 1.
+    const doneExpr = isDocs(env)
+      ? 'part2_submitted_at'
+      : 'CASE WHEN two_part = 1 THEN part2_submitted_at ELSE part1_submitted_at END';
     const claim = await env.DB.prepare(
       `UPDATE candidates SET grading_claim = ?, grading_claimed_at = datetime('now')
        WHERE id = ? AND (grading_claim IS NULL OR grading_claimed_at IS NULL OR grading_claimed_at < datetime('now','-3 minutes'))
-         AND EXISTS (SELECT 1 FROM attempts WHERE candidate_id = ? AND ${doneCol} IS NOT NULL)`
+         AND EXISTS (SELECT 1 FROM attempts WHERE candidate_id = ? AND (${doneExpr}) IS NOT NULL)`
     ).bind(token, id, id).run();
     if (!claim.meta?.changes) {
-      const still = await env.DB.prepare(`SELECT ${doneCol} AS done FROM attempts WHERE candidate_id = ?`).bind(id).first<{ done: string | null }>();
+      const still = await env.DB.prepare(`SELECT (${doneExpr}) AS done FROM attempts WHERE candidate_id = ?`).bind(id).first<{ done: string | null }>();
       if (!still?.done) return json({ error: "This candidate hasn't finished the test yet, so there is nothing final to grade." }, { status: 409 });
       return json({ error: 'This candidate is being graded right now. Try again in a minute.' }, { status: 409 });
     }
@@ -1518,10 +1768,11 @@ export async function handleAdminRoute(
     await ensurePart3Schema(env);
     await ensureDocsAttemptCols(env);
     await ensureGradingClaimCols(env);
+    await ensureFeatureCols(env);
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE attempts SET part1_started_at=NULL, part1_remaining_seconds=NULL, part1_last_heartbeat_at=NULL, part1_submitted_at=NULL, part1_tab_switch_count=0, part2_started_at=NULL, part2_remaining_seconds=NULL, part2_last_heartbeat_at=NULL, part2_submitted_at=NULL, part2_tab_switch_count=0, part2_tab_switch_log=NULL, part3_started_at=NULL, part3_remaining_seconds=NULL, part3_last_heartbeat_at=NULL, part3_submitted_at=NULL, part3_tab_switch_count=0, part3_tab_switch_log=NULL,
-         part1_deadline_at=NULL, part1_reopen_until=?, resumed_at=?, login_count=0, part1_sid=NULL, part2_sid=NULL, sessions_valid_after=? WHERE candidate_id = ?`
+         part1_deadline_at=NULL, part2_deadline_at=NULL, two_part=NULL, part1_reopen_until=?, resumed_at=?, login_count=0, part1_sid=NULL, part2_sid=NULL, sessions_valid_after=? WHERE candidate_id = ?`
       ).bind(new Date(Date.now() + 3 * 3600 * 1000).toISOString(), new Date().toISOString(), new Date().toISOString(), id),
       env.DB.prepare('DELETE FROM part1_assignments WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM part1_answers WHERE candidate_id = ?').bind(id),
@@ -1550,6 +1801,10 @@ export async function handleAdminRoute(
     const id = resumeAttemptMatch[1];
     await ensureDocsAttemptCols(env);
     await ensureGradingClaimCols(env);
+    await ensureFeatureCols(env);
+    // A two-part attempt follows the writers' rules: reopen the part that was cut off.
+    const two = await resumeTwoPartSupport(env, id);
+    if (two) return two;
     await env.DB.batch([
       // Re-open part 1: un-submit and reset the clock (and its hard end time) so
       // startPart gives a fresh timer. part1_assignments and part1_answers are
@@ -1560,7 +1815,7 @@ export async function handleAdminRoute(
       ).bind(new Date(Date.now() + 3 * 3600 * 1000).toISOString(), new Date().toISOString(), new Date().toISOString(), id),
       // The answers will be edited and graded again: drop the old marks so nothing
       // shows them as current, and the old interview guide with them.
-      env.DB.prepare('UPDATE part1_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id),
+      env.DB.prepare('UPDATE part1_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, ai_content_pct = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),
       // Allow login again and restore access; drop any grading claim in flight.
       env.DB.prepare("UPDATE candidates SET status = 'part2_ready', retake_granted = 1, access_revoked = 0, grading_claim = NULL, manual_total = NULL, manual_total_reason = NULL, manual_total_by = NULL, manual_total_at = NULL, status_before_revoke = NULL WHERE id = ?").bind(id),
@@ -1654,8 +1909,9 @@ export async function handleAdminRoute(
   const revokeMatch = path.match(/^\/api\/admin\/candidates\/([^/]+)\/(revoke|unrevoke)$/);
   if (revokeMatch && request.method === 'POST') {
     const [, cid, action] = revokeMatch;
-    const rb = await request.json<{ reject?: unknown }>().catch(() => ({} as { reject?: unknown }));
-    const alsoReject = action === 'revoke' && rb.reject === true;
+    // Revoking access always ends in Rejected (both sites): the status it replaces is
+    // kept in status_before_revoke, so Restore access puts it back.
+    const alsoReject = action === 'revoke';
     if (action === 'revoke') {
       const now = nowIso();
       // Revoking access finalizes the assessment: stop both timers, mark each
@@ -1675,8 +1931,7 @@ export async function handleAdminRoute(
         env.DB.prepare(
           "UPDATE candidates SET status = 'submitted' WHERE id = ? AND status IN ('part2_ready','in_progress') AND EXISTS (SELECT 1 FROM attempts WHERE candidate_id = ? AND part1_submitted_at IS NOT NULL)"
         ).bind(cid, cid),
-        // "Also mark as Rejected": remember the status it replaces, so Restore access
-        // can put it back.
+        // Rejected: remember the status it replaces, so Restore access can put it back.
         ...(alsoReject ? [env.DB.prepare(
           "UPDATE candidates SET status_before_revoke = status, status = 'rejected' WHERE id = ? AND status != 'rejected'"
         ).bind(cid)] : []),
@@ -1701,7 +1956,7 @@ export async function handleAdminRoute(
         env.DB.prepare('UPDATE candidates SET access_revoked = 0 WHERE id = ?').bind(cid),
       ]);
     }
-    await audit(env, action, cid, alsoReject ? 'also marked as Rejected' : '');
+    await audit(env, action, cid, alsoReject ? 'marked as Rejected' : '');
     return json({ ok: true });
   }
 
@@ -1726,7 +1981,8 @@ export async function handleAdminRoute(
     // flip a candidate who is testing again (after Resume) or being graded.
     const decided = await decideCandidate(env, id, action === 'shortlist' ? 'shortlisted' : 'rejected');
     if (decided) return decided;
-    if (action === 'shortlist') {
+    // AI interview guide (Assessment settings): written when a candidate is shortlisted.
+    if (action === 'shortlist' && (await getFeatures(env)).interviewGuide) {
       const candidate = (await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first()) as Candidate | null;
       if (candidate) {
         try {
@@ -1745,6 +2001,7 @@ export async function handleAdminRoute(
   const interviewMatch = path.match(/^\/api\/admin\/candidates\/([^/]+)\/interview$/);
   if (interviewMatch && request.method === 'POST') {
     const id = interviewMatch[1];
+    if (!(await getFeatures(env)).interviewGuide) return json({ error: 'The AI interview guide is switched off. A manager can switch it on in Resumes → Assessment settings.' }, { status: 409 });
     const candidate = (await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first()) as Candidate | null;
     if (!candidate) return json({ error: 'Not found' }, { status: 404 });
     try {
@@ -1774,6 +2031,8 @@ async function closeTimedOut(env: Env): Promise<number> {
 /** Grade all of one candidate's Part 1 and Part 2 answers with partial credit + deduction reasons. */
 async function gradeCandidate(env: Env, candidateId: string, claim: string): Promise<void> {
   await ensurePart2AiCol(env); // Part 2 stores an AI-content estimate
+  await ensureFeatureCols(env);
+  const features = await getFeatures(env);
   // Part 1
   await ensureQuestionCheckpointsCol(env);
   const p1 = await env.DB.prepare(
@@ -1799,14 +2058,17 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
       checkpoints: q.checkpoints, // DSA/scenario grace-mark grading
       maxMarks: q.marks,
       answerText: q.answer_text ?? '',
+      estimateAi: features.aiLikelihoodAll,
     });
+    // AI-likelihood is kept for the panel only when "AI-likelihood on every answer" is on.
+    const aiPct = features.aiLikelihoodAll ? g.aiContentPercent ?? null : null;
     await env.DB.prepare(
-      `INSERT INTO part1_answers (candidate_id, question_id, answer_text, ai_score, ai_reasoning, deductions, max_marks, scored_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND grading_claim = ?)
+      `INSERT INTO part1_answers (candidate_id, question_id, answer_text, ai_score, ai_reasoning, deductions, max_marks, ai_content_pct, scored_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND grading_claim = ?)
        ON CONFLICT (candidate_id, question_id)
-       DO UPDATE SET ai_score = excluded.ai_score, ai_reasoning = excluded.ai_reasoning, deductions = excluded.deductions, max_marks = excluded.max_marks, scored_at = excluded.scored_at`
+       DO UPDATE SET ai_score = excluded.ai_score, ai_reasoning = excluded.ai_reasoning, deductions = excluded.deductions, max_marks = excluded.max_marks, ai_content_pct = excluded.ai_content_pct, scored_at = excluded.scored_at`
     )
-      .bind(candidateId, q.question_id, q.answer_text ?? '', g.score, g.reasoning, JSON.stringify(g.deductions), q.marks, nowIso(), candidateId, claim)
+      .bind(candidateId, q.question_id, q.answer_text ?? '', g.score, g.reasoning, JSON.stringify(g.deductions), q.marks, aiPct, nowIso(), candidateId, claim)
       .run();
   }));
 
@@ -1839,15 +2101,43 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
 
   // Part 2
   const p2 = await env.DB.prepare(
-    `SELECT pq.id as question_id, pq.prompt, pq.rubric, pq.marks, a.answer_text
+    `SELECT pq.id as question_id, pq.prompt, pq.rubric, pq.marks, pq.source_question_id, a.answer_text,
+            qb.category AS src_category, qb.reference_answer, qb.sample_data, qb.expected_output, qb.rubric AS src_rubric, qb.checkpoints
      FROM part2_questions pq
+     LEFT JOIN question_bank qb ON qb.id = pq.source_question_id
      LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
      WHERE pq.candidate_id = ?`
   )
     .bind(candidateId)
-    .all<{ question_id: string; prompt: string; rubric: string | null; marks: number; answer_text: string | null }>();
+    .all<{ question_id: string; prompt: string; rubric: string | null; marks: number; source_question_id: string | null; answer_text: string | null;
+      src_category: string | null; reference_answer: string | null; sample_data: string | null; expected_output: string | null; src_rubric: string | null; checkpoints: string | null }>();
 
   await Promise.all((p2.results ?? []).map(async (q) => {
+    // Open-book Part 2 (Assessment settings → Two parts): a copy of a bank question,
+    // graded like its type with the bank's reference material; AI-likeness and pasting
+    // are reported to the panel and never cost marks.
+    if (q.source_question_id && q.src_category && (SUPPORT_CATEGORIES as readonly string[]).includes(q.src_category)) {
+      const g = await gradeWrittenAnswer(env, {
+        kind: q.src_category as 'sql' | 'python' | 'dsa' | 'scenario',
+        prompt: q.prompt,
+        referenceAnswer: q.reference_answer,
+        sampleData: q.sample_data,
+        expectedOutput: q.expected_output,
+        rubric: q.src_rubric,
+        checkpoints: q.checkpoints,
+        maxMarks: q.marks,
+        answerText: q.answer_text ?? '',
+        authSignals: signalsByQuestion[q.question_id],
+        openBook: true,
+      });
+      await env.DB.prepare(
+        `INSERT INTO part2_answers (candidate_id, question_id, answer_text, ai_score, ai_reasoning, deductions, max_marks, ai_content_pct, scored_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND grading_claim = ?)
+         ON CONFLICT (candidate_id, question_id)
+         DO UPDATE SET ai_score = excluded.ai_score, ai_reasoning = excluded.ai_reasoning, deductions = excluded.deductions, max_marks = excluded.max_marks, ai_content_pct = excluded.ai_content_pct, scored_at = excluded.scored_at`
+      ).bind(candidateId, q.question_id, q.answer_text ?? '', g.score, g.reasoning, JSON.stringify(g.deductions), q.marks, g.aiContentPercent ?? null, nowIso(), candidateId, claim).run();
+      return;
+    }
     let rubricText: string | null = q.rubric;
     try {
       const r = q.rubric ? JSON.parse(q.rubric) : null;
@@ -1930,21 +2220,24 @@ async function audit(env: Env, action: string, candidateId: string | null, detai
 async function closeTimedOutAttempts(env: Env): Promise<number> {
   await ensurePart3Schema(env);
   await ensureDocsAttemptCols(env);
+  await ensureFeatureCols(env);
   const grace = Number(env.STALE_GRACE_MINUTES ?? 30) * 60;
   const p1Cutoff = (await getAssessmentMinutes(env)) * 60 + grace;
-  const p2Cutoff = Number(env.PART2_DURATION_MINUTES) * 60 + grace;
+  const p2Cutoff = (await getFeatures(env)).part2Minutes * 60 + grace;
   const p3Cutoff = Number(env.PART3_DURATION_MINUTES ?? 15) * 60 + grace;
   const now = Date.now();
-  // A Part 2 that finished but never advanced to Part 3, left idle past a Part 3
-  // duration + grace, is also stale (the candidate walked away between parts).
+  // A two-part attempt (Assessment settings → Two parts) whose Part 1 closed but whose
+  // Part 2 never started, left idle past Part 2's time + grace, is also stale (the
+  // candidate walked away between the parts). Part 3 is retired.
   const rows = await env.DB.prepare(
-    `SELECT candidate_id, part1_started_at, part1_submitted_at, part1_deadline_at, part2_started_at, part2_submitted_at, part3_started_at, part3_submitted_at
+    `SELECT candidate_id, part1_started_at, part1_submitted_at, part1_deadline_at, part2_started_at, part2_submitted_at, part2_deadline_at, part3_started_at, part3_submitted_at, two_part, resumed_at
      FROM attempts
      WHERE (part1_started_at IS NOT NULL AND part1_submitted_at IS NULL)
         OR (part2_started_at IS NOT NULL AND part2_submitted_at IS NULL)
         OR (part3_started_at IS NOT NULL AND part3_submitted_at IS NULL)
-        OR (part2_submitted_at IS NOT NULL AND part3_submitted_at IS NULL)`
+        OR (two_part = 1 AND part1_submitted_at IS NOT NULL AND part2_submitted_at IS NULL)`
   ).all<Record<string, string | null>>();
+  const age = (t: string | null) => (t ? (now - Date.parse(t.includes('T') ? t : t.replace(' ', 'T') + 'Z')) / 1000 : 0);
 
   let closed = 0;
   for (const a of rows.results ?? []) {
@@ -1956,16 +2249,20 @@ async function closeTimedOutAttempts(env: Env): Promise<number> {
     const p1Stale = a.part1_started_at && !a.part1_submitted_at && (Number.isFinite(p1Deadline)
       ? (now - p1Deadline) / 1000 > grace
       : (now - new Date(a.part1_started_at).getTime()) / 1000 > p1Cutoff);
-    const p2Stale = a.part2_started_at && !a.part2_submitted_at && (now - new Date(a.part2_started_at).getTime()) / 1000 > p2Cutoff;
+    const p2Stale = a.part2_started_at && !a.part2_submitted_at && (a.part2_deadline_at
+      ? age(a.part2_deadline_at) > grace
+      : age(a.part2_started_at) > p2Cutoff);
     const p3Stale = a.part3_started_at && !a.part3_submitted_at && (now - new Date(a.part3_started_at).getTime()) / 1000 > p3Cutoff;
-    // Between Part 2 and Part 3: finished Part 2, never started Part 3, idle too long.
-    const betweenStale = a.part2_submitted_at && !a.part3_submitted_at && !a.part3_started_at && (now - new Date(a.part2_submitted_at).getTime()) / 1000 > p3Cutoff;
+    // Between the parts, measured from Part 1's close or an admin Resume, whichever is
+    // later, so a Resume isn't undone by this sweep a minute later.
+    const betweenStale = Number(a.two_part) === 1 && a.part1_submitted_at && !a.part2_started_at && !a.part2_submitted_at
+      && Math.min(age(a.part1_submitted_at), a.resumed_at ? age(a.resumed_at) : Infinity) > p2Cutoff;
     if (!p1Stale && !p2Stale && !p3Stale && !betweenStale) continue;
     await env.DB.batch([
       env.DB.prepare("UPDATE attempts SET part1_submitted_at = COALESCE(part1_submitted_at, datetime('now')), part2_submitted_at = COALESCE(part2_submitted_at, datetime('now')), part3_submitted_at = COALESCE(part3_submitted_at, datetime('now')) WHERE candidate_id = ?").bind(cid),
       env.DB.prepare("UPDATE candidates SET status = 'submitted' WHERE id = ? AND status IN ('part2_ready','in_progress')").bind(cid),
     ]);
-    await audit(env, 'auto_close_timed_out', cid, 'attempt exceeded allotted time + grace');
+    await audit(env, 'auto_close_timed_out', cid, betweenStale ? 'never started Part 2' : 'attempt exceeded allotted time + grace');
     closed++;
   }
   return closed;

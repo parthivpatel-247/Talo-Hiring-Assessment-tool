@@ -9,10 +9,12 @@
 | `v1-production-2026-10-20` (tag) | Production when version control started. | Rollback point for the support site. |
 | `v2` | An earlier full rebuild of the support site only (new screens and database layout). **Not deployed.** It has none of the writers site and none of the work since 20 Oct 2026. Kept for reference. | No. |
 
-`main` deploys **two separate sites**; each command deploys only its own site:
+`main` deploys **one site for both teams** (from the Writers merge, 26 Nov 2026):
 
-- `npx wrangler deploy`: support (`talo`, database `campus-hiring-assessment-db`).
-- `npx wrangler deploy --env docs`: writers (`talo-docs`, database `talo-docs-db`, see `docs/WRITERS-SITE.md`).
+- `npx wrangler deploy`: Talo, with the Support database (`campus-hiring-assessment-db`) and the Writers database (`talo-docs-db`).
+- `npx wrangler deploy --env docs`: only the redirect that sends the old `talo-docs` address to Talo (see `docs/WRITERS-MERGE.md`).
+
+Releases before the merge deployed two separate sites (`--env docs` was the writers site).
 
 ## Day to day
 
@@ -26,8 +28,8 @@
 ```bash
 npx wrangler d1 migrations list  campus-hiring-assessment-db --remote          # support: what is pending
 npx wrangler d1 migrations apply campus-hiring-assessment-db --remote
-npx wrangler d1 migrations list  talo-docs-db --remote --env docs                # writers
-npx wrangler d1 migrations apply talo-docs-db --remote --env docs
+npx wrangler d1 migrations list  talo-docs-db --remote                # writers
+npx wrangler d1 migrations apply talo-docs-db --remote
 ```
 
 Support `0017_assignment_position_unique.sql` adds a unique index: run the duplicate
@@ -51,7 +53,7 @@ Deploy an earlier tag from a clean checkout, for one site at a time:
 
 ```bash
 git switch --detach v1.5.1    # or v1.5, writers-v1.4, v1-production-2026-10-20
-npx wrangler deploy           # or: npx wrangler deploy --env docs
+npx wrangler deploy           # tags before the merge: also npx wrangler deploy --env docs (writers site)
 git switch main
 ```
 
@@ -61,7 +63,7 @@ a point in time (`npx wrangler d1 time-travel info|restore …`); export a backu
 
 ## Kept out of the repository
 
-- `.dev.vars*` (local secrets), `dist-docs/` (build output).
+- `.dev.vars*` (local secrets), `dist-docs/` (build output of releases before the merge).
 - Real candidate data, e.g. SQL files with student emails, and the teams' question
   banks with model answers (`question_bank*.csv/sql`, `writers-question-bank.json`).
   These stay on the hiring team's machines; listed in `.gitignore` / `.git/info/exclude`.

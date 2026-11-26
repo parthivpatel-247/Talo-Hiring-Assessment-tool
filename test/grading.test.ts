@@ -160,7 +160,7 @@ describe('AI grading (OpenAI mocked)', () => {
     // Each graded candidate has exactly 5 scored answers (graded once, not twice).
     const scored = await env.DB.prepare("SELECT candidate_id, COUNT(*) n FROM part1_answers WHERE scored_at IS NOT NULL GROUP BY candidate_id").all<any>();
     for (const row of scored.results) expect(row.n).toBe(5);
-  });
+  }, 20_000); // six candidates graded by parallel requests: ~5 s on its own, slower when the whole suite runs at once
 
   it('admin detail shows scores/deductions, but candidate endpoints still never do', async () => {
     await candidateWithAnswers();

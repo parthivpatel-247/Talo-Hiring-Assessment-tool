@@ -11,7 +11,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const headers = readFileSync(join(root, 'public', '_headers'), 'utf8');
 const allowed = new Set([...headers.matchAll(/'(sha256-[A-Za-z0-9+/=]+)'/g)].map((m) => m[1]));
 const problems = [];
-for (const rel of ['public/index.html', 'writers/index.html', 'public/admin/index.html']) {
+for (const rel of ['public/index.html', 'public/writers/index.html', 'public/admin/index.html']) {
   const page = readFileSync(join(root, rel), 'utf8');
   for (const m of page.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
     const h = 'sha256-' + createHash('sha256').update(m[1], 'utf8').digest('base64');

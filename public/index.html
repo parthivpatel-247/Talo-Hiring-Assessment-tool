@@ -80,6 +80,7 @@
           <li><strong>Your work is saved automatically</strong> as you go, so you will not lose your progress when moving between questions.</li>
         </ul>
       </div>
+      <div class="notice ok hidden" id="two-part-note">This assessment has <strong>two parts</strong>. The rules above are for <strong>Part 1</strong> (closed book). When you submit Part 1, <strong>Part 2</strong> opens: <span class="js-p2q">2</span> question<span class="js-p2q-s">s</span> in <span class="js-p2min">30</span> minutes, <strong>open book</strong> — you may look things up and copy or paste, and tab switches and pastes are recorded. Part 2 has its own timer, which starts when you select <em>Start Part 2</em>.</div>
       <div class="notice">Once you begin, the <span class="js-min">60</span>-minute timer starts and will pause only if your connection drops. Please make sure you are ready before you continue.</div>
       <label class="consent" for="consent-chk">
         <input type="checkbox" id="consent-chk" />
@@ -119,6 +120,56 @@
       </div>
     </section>
 
+    <!-- Between the parts (Assessment settings → Two parts) -->
+    <section id="between-section" class="card hidden">
+      <div class="steps">
+        <div class="step done">Part 1 · submitted</div>
+        <div class="step active">Part 2 · open book · <span class="js-p2min">30</span> min</div>
+      </div>
+      <h1 id="between-title">Part 1 submitted</h1>
+      <p class="muted" id="between-note">Your Part 1 answers are saved and can no longer be changed.</p>
+      <div class="detail-block" style="border:0;padding:0;margin:16px 0 0">
+        <h3>Part 2: <span class="js-p2q">2</span> question<span class="js-p2q-s">s</span>, <span class="js-p2min">30</span> minutes</h3>
+        <ul style="margin:8px 0 0;padding-left:20px;line-height:1.75">
+          <li>Open book: you may switch tabs to look things up, and you may copy and paste.</li>
+          <li>Tab switches and pastes are recorded. The solution must be your own work.</li>
+          <li>Do not refresh or close this page once Part 2 starts.</li>
+        </ul>
+      </div>
+      <div class="notice">The <span class="js-p2min">30</span>-minute timer starts when you select <em>Start Part 2</em>.</div>
+      <button id="start-part2-btn" class="block">Start Part 2</button>
+      <div class="error" id="between-error"></div>
+    </section>
+
+    <!-- Part 2: open book -->
+    <section id="part2-section" class="card hidden">
+      <div class="steps">
+        <div class="step done">Part 1 · submitted</div>
+        <div class="step active">Part 2 · open book · <span class="js-p2min">30</span> min</div>
+      </div>
+      <div id="part2-work">
+        <div class="notice ok" style="margin-top:0">Open book: you may look things up and copy or paste. Tab switches and pastes are recorded.</div>
+        <div class="qnav" id="part2-qnav"></div>
+        <div class="split">
+          <div class="qpanel" id="part2-qpanel"></div>
+          <div class="apanel">
+            <label class="field" for="part2-answer">Your answer</label>
+            <textarea id="part2-answer" class="answerbox" placeholder="Write your answer here…" spellcheck="false"></textarea>
+            <div class="apanel-foot">
+              <span class="wordcount" id="part2-wc">0 / 1000 words</span>
+              <span class="saved-tag" id="part2-saved">✓ saved</span>
+            </div>
+            <div class="qnav-btns">
+              <button id="part2-prev" class="secondary">&larr; Previous</button>
+              <button id="part2-next" class="secondary">Next &rarr;</button>
+              <button id="part2-save" class="save-btn secondary">Save answer</button>
+              <button id="part2-submit-btn" class="hidden">Submit assessment</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Done -->
     <section id="done-section" class="card hero hidden">
       <div class="icon" style="background:var(--ok-soft);color:var(--ok)">✓</div>
@@ -130,6 +181,6 @@
     <p class="footnote">Talo by Hevo · Your responses are confidential and used only for this hiring process.</p>
   </div>
 
-  <script src="/app.js?v=33"></script>
+  <script src="/app.js?v=35"></script>
 </body>
 </html>

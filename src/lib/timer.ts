@@ -1,6 +1,7 @@
 import type { Env } from '../types';
 import { getAttempt, nowIso } from './db';
 import { isDocs, getDocsConfig } from './team';
+import { getFeatures } from './features';
 
 /**
  * Server-truth timer with pause-on-disconnect / resume-on-reconnect.
@@ -53,8 +54,9 @@ export async function durationSeconds(env: Env, part: Part): Promise<number> {
     return (await getDocsConfig(env))[part].minutes * 60;
   }
   if (part === 'part1') return (await getAssessmentMinutes(env)) * 60;
-  const minutes = part === 'part2' ? Number(env.PART2_DURATION_MINUTES) : Number(env.PART3_DURATION_MINUTES ?? 15);
-  return minutes * 60;
+  // Support Part 2 (open book): its own clock, set in Assessment settings.
+  if (part === 'part2') return (await getFeatures(env)).part2Minutes * 60;
+  return Number(env.PART3_DURATION_MINUTES ?? 15) * 60;
 }
 
 export async function startPart(env: Env, candidateId: string, part: Part) {
@@ -143,6 +145,8 @@ export async function logTabSwitch(
   if (meta?.pasted != null) entry.pasted = meta.pasted;
   if (meta?.pastes != null) entry.pastes = meta.pastes;
   if (meta?.ms != null) entry.ms = meta.ms;
+  // At most 300 events per attempt (caps the row size and the database writes).
+  if (log.length >= 300) return;
   log.push(entry);
   // 'paste', 'paste_blocked' and 'metrics' are authenticity/behavioral signals,
   // not tab switches — they must not inflate the tab-switch count the admin sees.

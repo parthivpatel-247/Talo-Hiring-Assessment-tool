@@ -5,8 +5,8 @@ import { newId, nowIso, ensureGradingClaimCols, ensureRequiredCol, ensureDocsQue
 import { gradeWritingAnswer } from '../lib/openai';
 import { getDocsConfig, docsPoolCounts, defaultWordLimit, DOCS_LIMITS, partLabel, type DocsPart } from '../lib/team';
 import { ensureDocsAttemptCols, docsStartOpen, REOPEN_SECONDS } from './candidate-docs';
-import { decideCandidate } from '../lib/decisions';
 import { pinnedLimitError } from '../lib/pinned';
+import { getFeatures, ensureFeatureCols } from '../lib/features';
 
 /**
  * ADMIN API overrides for the writers site (TEAM = "docs").
@@ -18,7 +18,10 @@ import { pinnedLimitError } from '../lib/pinned';
  *     no AI enrichment (there is no rubric or sample data for writing).
  *   - Grading: AI marks each answer as a whole, with 2-3 lines of reasoning.
  *   - Export: Part 1 / Part 2 / total, answers, word counts, reasoning, paste activity.
- *   - Retake / Resume follow the two-part flow; no AI interview questions.
+ *   - Retake / Resume follow the two-part flow.
+ * The AI interview guide on shortlist and the AI-likelihood estimate on every answer
+ * are switches in Assessment settings (shared with support, see lib/features.ts);
+ * shortlist and the interview guide are handled by the shared routes in admin.ts.
  * Returns null for any route it doesn't handle, so admin.ts carries on as usual.
  */
 
@@ -243,6 +246,7 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
       env.DB.prepare('DELETE FROM part2_answers WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM part2_questions WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM attempt_events WHERE candidate_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),
       env.DB.prepare("UPDATE candidates SET status = 'part2_ready', retake_granted = 1, access_revoked = 0, grading_claim = NULL, manual_total = NULL, manual_total_reason = NULL, manual_total_by = NULL, manual_total_at = NULL, status_before_revoke = NULL WHERE id = ?").bind(id),
     ]);
     await audit(env, 'retake', id);
@@ -253,6 +257,7 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
   const resumeMatch = path.match(/^\/api\/admin\/candidates\/([^/]+)\/resume$/);
   if (resumeMatch && request.method === 'POST') {
     const denied = managerOnly(role); if (denied) return denied;
+    await ensureFeatureCols(env); // part1_answers.ai_content_pct
     const id = resumeMatch[1];
     const at = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first<any>();
     const nowIsoStr = new Date().toISOString();
@@ -285,8 +290,10 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
     const closedBetween = !!at.part1_submitted_at && !at.part2_started_at && !p1TimedOut && (!at.part2_submitted_at || (Number.isFinite(p1Closed) && Number.isFinite(allClosed) && allClosed - p1Closed >= 1000));
     // Every branch below reopens something to be graded again: drop the old marks.
     const unscore = [
-      env.DB.prepare('UPDATE part1_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id),
+      env.DB.prepare('UPDATE part1_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, ai_content_pct = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id),
       env.DB.prepare('UPDATE part2_answers SET ai_score = NULL, ai_reasoning = NULL, deductions = NULL, ai_content_pct = NULL, scored_at = NULL, manual_score = NULL, manual_reason = NULL, manual_by = NULL, manual_at = NULL WHERE candidate_id = ?').bind(id),
+      // The interview guide was built from the old answers.
+      env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),
     ];
     if (at.part2_started_at) {
       // Part 2 was cut off: reopen Part 2 only. Part 1 stays closed, so its marks
@@ -296,6 +303,7 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
         env.DB.prepare('UPDATE attempts SET part2_started_at = NULL, part2_remaining_seconds = NULL, part2_last_heartbeat_at = NULL, part2_submitted_at = NULL, part2_deadline_at = NULL, resumed_at = ?, login_count = 0, part2_sid = NULL, sessions_valid_after = ? WHERE candidate_id = ?').bind(nowIsoStr, nowIsoStr, id),
         restore('in_progress'),
         unscore[1],
+        unscore[2],
       ]);
     } else if (closedBetween) {
       // Between the parts: nothing to reopen except the final close, if one happened.
@@ -324,31 +332,21 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
     });
   }
 
-  // ---- Shortlist / reject: no AI interview questions on the writers site ----
-  const shortlistMatch = path.match(/^\/api\/admin\/candidates\/([^/]+)\/(shortlist|reject)$/);
-  if (shortlistMatch && request.method === 'POST') {
-    const [, id, action] = shortlistMatch;
-    // Only a graded candidate can be shortlisted or rejected (see the support route).
-    const decided = await decideCandidate(env, id, action === 'shortlist' ? 'shortlisted' : 'rejected');
-    if (decided) return decided;
-    await audit(env, action, id);
-    return json({ ok: true });
-  }
-  if (/^\/api\/admin\/candidates\/[^/]+\/interview$/.test(path)) {
-    return json({ error: 'Interview questions are not used on the writers site.' }, { status: 404 });
-  }
+  // Shortlist / reject and the AI interview guide: the shared routes in admin.ts
+  // (the guide follows the switch in Assessment settings; off by default here).
   if (path.startsWith('/api/admin/part3/')) return json({ error: 'Not found' }, { status: 404 });
 
   // ---- Candidate detail: both parts' answers plus the integrity events ----
   const detailMatch = path.match(/^\/api\/admin\/candidates\/([^/]+)$/);
   if (detailMatch && request.method === 'GET') {
     const id = detailMatch[1];
+    await ensureFeatureCols(env); // part1_answers.ai_content_pct
     const candidate = await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first<Candidate>();
     if (!candidate) return json({ error: 'Not found' }, { status: 404 });
-    const [attempt, p1, p2, ev] = await Promise.all([
+    const [attempt, p1, p2, ev, iq] = await Promise.all([
       env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first(),
       env.DB.prepare(
-        `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.word_limit, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+        `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.word_limit, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
          FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
          LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
          WHERE pa.candidate_id = ? ORDER BY pa.position`
@@ -360,6 +358,7 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
       ).bind(id).all(),
       env.DB.prepare('SELECT part, type, COUNT(*) AS n, MAX(chars) AS max_chars FROM attempt_events WHERE candidate_id = ? GROUP BY part, type')
         .bind(id).all<{ part: number; type: string; n: number; max_chars: number | null }>(),
+      env.DB.prepare('SELECT * FROM interview_questions WHERE candidate_id = ? ORDER BY position').bind(id).all<Record<string, unknown>>(),
     ]);
     const events = ev.results ?? [];
     const paste = events.find((e) => e.part === 2 && e.type === 'paste');
@@ -370,7 +369,8 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
       part1Answers: p1.results ?? [],
       part2Answers: p2.results ?? [],
       part3Answers: [],
-      interviewQuestions: [],
+      interviewQuestions: (iq.results ?? []).map((q) => ({ question: q.question, model_answer: q.model_answer ?? null, follow_up: q.follow_up ?? null, based_on: q.based_on ?? null })),
+      interviewGuide: (await getFeatures(env)).interviewGuide,
       integrity: { events, pastes: paste?.n ?? 0, maxPaste: paste?.max_chars ?? 0 },
     });
   }
@@ -414,6 +414,9 @@ async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>
 /** Grade every answer of one writers' candidate (both parts) and store marks + reasoning. */
 export async function gradeDocsCandidate(env: Env, candidateId: string, claim: string): Promise<void> {
   const cfg = await getDocsConfig(env);
+  await ensureFeatureCols(env);
+  // Assessment settings → AI-likelihood on every answer: Part 1 gets the estimate too.
+  const estimateP1 = (await getFeatures(env)).aiLikelihoodAll;
   const p1 = await env.DB.prepare(
     `SELECT qb.id AS question_id, qb.prompt, qb.marks, qb.word_limit, qb.reference_answer, qb.rubric, a.answer_text
      FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
@@ -424,13 +427,13 @@ export async function gradeDocsCandidate(env: Env, candidateId: string, claim: s
   // At most 6 answers are graded at once: a Part 1 can hold 20+ short items, and this
   // keeps one request well inside the per-request limits.
   await pool(p1.results ?? [], 6, async (q) => {
-    const g = await gradeWritingAnswer(env, { part: 'part1', prompt: q.prompt, maxMarks: q.marks, answerText: q.answer_text ?? '', wordLimit: q.word_limit || cfg.part1WordLimit, referenceAnswer: q.reference_answer, guidance: q.rubric });
+    const g = await gradeWritingAnswer(env, { part: 'part1', prompt: q.prompt, maxMarks: q.marks, answerText: q.answer_text ?? '', wordLimit: q.word_limit || cfg.part1WordLimit, referenceAnswer: q.reference_answer, guidance: q.rubric, estimateAi: estimateP1 });
     await env.DB.prepare(
-      `INSERT INTO part1_answers (candidate_id, question_id, answer_text, ai_score, ai_reasoning, deductions, max_marks, scored_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND grading_claim = ?)
+      `INSERT INTO part1_answers (candidate_id, question_id, answer_text, ai_score, ai_reasoning, deductions, max_marks, ai_content_pct, scored_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM candidates WHERE id = ? AND grading_claim = ?)
        ON CONFLICT (candidate_id, question_id)
-       DO UPDATE SET ai_score = excluded.ai_score, ai_reasoning = excluded.ai_reasoning, deductions = excluded.deductions, max_marks = excluded.max_marks, scored_at = excluded.scored_at`
-    ).bind(candidateId, q.question_id, q.answer_text ?? '', g.score, g.reasoning, JSON.stringify(g.deductions), q.marks, nowIso(), candidateId, claim).run();
+       DO UPDATE SET ai_score = excluded.ai_score, ai_reasoning = excluded.ai_reasoning, deductions = excluded.deductions, max_marks = excluded.max_marks, ai_content_pct = excluded.ai_content_pct, scored_at = excluded.scored_at`
+    ).bind(candidateId, q.question_id, q.answer_text ?? '', g.score, g.reasoning, JSON.stringify(g.deductions), q.marks, estimateP1 ? g.aiContentPercent ?? null : null, nowIso(), candidateId, claim).run();
   });
 
   const signals = await pasteSignals(env, candidateId);
@@ -516,6 +519,7 @@ const fmtDed = (raw: unknown) => {
 };
 
 async function exportDocsCsv(env: Env, url: URL): Promise<Response> {
+  await ensureFeatureCols(env);
   const fmt = url.searchParams.get('format') === 'full' ? 'full' : 'summary';
   const collegeFilter = url.searchParams.get('college') || 'all';
   const statusFilter = url.searchParams.get('status') || 'all';
@@ -529,7 +533,7 @@ async function exportDocsCsv(env: Env, url: URL): Promise<Response> {
 
   // Whole-cohort reads, grouped in memory (one query per table, not per candidate).
   const p1 = (await env.DB.prepare(
-    `SELECT pa.candidate_id AS cid, pa.position, qb.prompt, qb.word_limit, a.answer_text, a.ai_score, a.max_marks, qb.marks, a.ai_reasoning, a.deductions, a.manual_score, a.manual_reason
+    `SELECT pa.candidate_id AS cid, pa.position, qb.prompt, qb.word_limit, a.answer_text, a.ai_score, a.max_marks, qb.marks, a.ai_reasoning, a.deductions, a.ai_content_pct, a.manual_score, a.manual_reason
      FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
      LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
      ORDER BY pa.candidate_id, pa.position`
@@ -573,7 +577,7 @@ async function exportDocsCsv(env: Env, url: URL): Promise<Response> {
       ].join(','));
     }
   } else {
-    lines.push(['College', 'Name', 'Email', 'Status', 'Total score', 'Total max', 'Part', 'Q#', 'Question', 'Candidate answer', 'Words', 'Word limit', 'Score', 'Q max', 'AI reasoning', 'Deductions', 'AI-likelihood % (Part 2, estimate)', 'AI score', 'Manual mark reason'].join(','));
+    lines.push(['College', 'Name', 'Email', 'Status', 'Total score', 'Total max', 'Part', 'Q#', 'Question', 'Candidate answer', 'Words', 'Word limit', 'Score', 'Q max', 'AI reasoning', 'Deductions', 'AI-likelihood % (estimate)', 'AI score', 'Manual mark reason'].join(','));
     for (const c of cands) {
       const r1 = g1.get(c.id) || [], r2 = g2.get(c.id) || [];
       const s1 = sum(r1), s2 = sum(r2);

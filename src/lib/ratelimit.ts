@@ -1,5 +1,5 @@
 import type { Env } from '../types';
-import { ensureOnce } from './db';
+import { ensureOnce, authDb } from './db';
 import { adminDeviceFor, adminDeviceId, createAdminDeviceCookie, json } from './auth';
 
 /**
@@ -48,8 +48,8 @@ export const CANDIDATE_UNKNOWN_PER_IP = 200;
 export const CANDIDATE_LOCK_SECONDS = 10 * 60;
 
 export async function ensureRateLimitTable(env: Env): Promise<void> {
-  await ensureOnce('rate_limits', async () => {
-    await env.DB.prepare(
+  await ensureOnce(authDb(env), 'rate_limits', async () => {
+    await authDb(env).prepare(
       `CREATE TABLE IF NOT EXISTS rate_limits (
          bucket        TEXT PRIMARY KEY CHECK (length(bucket) BETWEEN 1 AND 80),
          count         INTEGER NOT NULL DEFAULT 0 CHECK (count >= 0),
@@ -88,7 +88,7 @@ const nowSec = () => Math.floor(Date.now() / 1000);
 /** Seconds left on the longest pause among the buckets, or 0. One read. */
 export async function longestBlock(env: Env, buckets: string[]): Promise<number> {
   if (!buckets.length) return 0;
-  const row = await env.DB.prepare(
+  const row = await authDb(env).prepare(
     `SELECT MAX(blocked_until) AS until FROM rate_limits WHERE bucket IN (${buckets.map(() => '?').join(',')})`
   ).bind(...buckets).first<{ until: number | null }>();
   const left = Number(row?.until ?? 0) - nowSec();
@@ -98,7 +98,7 @@ export async function longestBlock(env: Env, buckets: string[]): Promise<number>
 /** Count one event in a fixed window (the window restarts once it has passed, and an
  *  expired pause is cleared with it). Returns the new count. */
 function countStmt(env: Env, b: string, windowSeconds: number) {
-  return env.DB.prepare(
+  return authDb(env).prepare(
     `INSERT INTO rate_limits (bucket, count, window_start) VALUES (?1, 1, ?2)
      ON CONFLICT(bucket) DO UPDATE SET
        count = CASE WHEN rate_limits.window_start <= ?2 - ?3 THEN 1 ELSE rate_limits.count + 1 END,
@@ -111,7 +111,7 @@ function countStmt(env: Env, b: string, windowSeconds: number) {
 async function pause(env: Env, buckets: string[], seconds: number): Promise<void> {
   if (!buckets.length) return;
   const until = nowSec() + seconds;
-  await env.DB.prepare(
+  await authDb(env).prepare(
     `UPDATE rate_limits SET blocked_until = MAX(COALESCE(blocked_until, 0), ?) WHERE bucket IN (${buckets.map(() => '?').join(',')})`
   ).bind(until, ...buckets).run();
 }
@@ -127,7 +127,7 @@ export async function recordFailure(env: Env, b: string, limit: number, windowSe
 /** Manager action: lift every sign-in pause and reset every counter (both kinds). */
 export async function liftAllPauses(env: Env): Promise<number> {
   await ensureRateLimitTable(env);
-  const r = await env.DB.prepare('DELETE FROM rate_limits').run();
+  const r = await authDb(env).prepare('DELETE FROM rate_limits').run();
   return Number(r.meta?.changes ?? 0);
 }
 
@@ -135,7 +135,7 @@ export async function liftAllPauses(env: Env): Promise<number> {
 export async function activePauses(env: Env): Promise<number> {
   try {
     await ensureRateLimitTable(env);
-    const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM rate_limits WHERE blocked_until > ?').bind(nowSec()).first<{ n: number }>();
+    const r = await authDb(env).prepare('SELECT COUNT(*) AS n FROM rate_limits WHERE blocked_until > ?').bind(nowSec()).first<{ n: number }>();
     return Number(r?.n ?? 0);
   } catch { return 0; }
 }
@@ -144,14 +144,14 @@ export async function activePauses(env: Env): Promise<number> {
 export async function unlockAdminAccount(env: Env, account: string): Promise<void> {
   await ensureRateLimitTable(env);
   const h = (await bucket(env, 'x', account)).slice(2);
-  await env.DB.prepare('DELETE FROM rate_limits WHERE bucket = ? OR bucket LIKE ?').bind(`adm-acct:${h}`, `adm-ipacct:${h}:%`).run();
+  await authDb(env).prepare('DELETE FROM rate_limits WHERE bucket = ? OR bucket LIKE ?').bind(`adm-acct:${h}`, `adm-ipacct:${h}:%`).run();
 }
 
 /** Daily cleanup: counters whose window and pause both ended more than a day ago. */
 export async function purgeRateLimits(env: Env): Promise<void> {
   await ensureRateLimitTable(env);
   const cutoff = nowSec() - 86_400;
-  await env.DB.prepare('DELETE FROM rate_limits WHERE window_start < ? AND (blocked_until IS NULL OR blocked_until < ?)').bind(cutoff, cutoff).run();
+  await authDb(env).prepare('DELETE FROM rate_limits WHERE window_start < ? AND (blocked_until IS NULL OR blocked_until < ?)').bind(cutoff, cutoff).run();
 }
 
 // ---------------------------------------------------------------------------
@@ -247,7 +247,7 @@ export async function adminSigninBegin(env: Env, request: Request, account: stri
       ];
   const paused = await longestBlock(env, buckets.map((x) => x.b));
   if (paused > 0) return { refused: tooMany(ADMIN_PAUSED(paused), paused) };
-  const res = await env.DB.batch(buckets.map((x) => countStmt(env, x.b, x.window)));
+  const res = await authDb(env).batch(buckets.map((x) => countStmt(env, x.b, x.window)));
   const counts = res.map((r) => Number((r.results?.[0] as { count?: number } | undefined)?.count ?? 1));
   // This attempt is number `count`; refuse if the earlier ones already reached the limit.
   const over = buckets.filter((x, i) => counts[i] - 1 >= x.limit).map((x) => x.b);
@@ -264,7 +264,7 @@ export async function adminSigninFailed(env: Env, s: AdminSigninState, loginEmai
   if (reached.length) {
     await pause(env, reached, ADMIN_LOCK_SECONDS);
     try {
-      await env.DB.prepare("INSERT INTO admin_audit (id, action, candidate_id, detail) VALUES (?, 'admin_signin_paused', NULL, ?)")
+      await authDb(env).prepare("INSERT INTO admin_audit (id, action, candidate_id, detail) VALUES (?, 'admin_signin_paused', NULL, ?)")
         .bind(newId('aud'), `Sign-in paused for 15 minutes after repeated wrong passwords for ${loginEmail.slice(0, 120)}.`).run();
     } catch { /* best effort */ }
     return tooMany(ADMIN_PAUSED(ADMIN_LOCK_SECONDS), ADMIN_LOCK_SECONDS);
@@ -282,9 +282,9 @@ export async function adminSigninSucceeded(env: Env, request: Request, s: AdminS
   const reset = s.buckets.filter((x) => x.resetOnSuccess).map((x) => x.b);
   const giveBack = s.buckets.filter((x) => !x.resetOnSuccess).map((x) => x.b);
   const stmts = [];
-  if (reset.length) stmts.push(env.DB.prepare(`DELETE FROM rate_limits WHERE bucket IN (${reset.map(() => '?').join(',')})`).bind(...reset));
-  if (giveBack.length) stmts.push(env.DB.prepare(`UPDATE rate_limits SET count = MAX(count - 1, 0) WHERE bucket IN (${giveBack.map(() => '?').join(',')})`).bind(...giveBack));
-  if (stmts.length) await env.DB.batch(stmts).catch(() => {});
+  if (reset.length) stmts.push(authDb(env).prepare(`DELETE FROM rate_limits WHERE bucket IN (${reset.map(() => '?').join(',')})`).bind(...reset));
+  if (giveBack.length) stmts.push(authDb(env).prepare(`UPDATE rate_limits SET count = MAX(count - 1, 0) WHERE bucket IN (${giveBack.map(() => '?').join(',')})`).bind(...giveBack));
+  if (stmts.length) await authDb(env).batch(stmts).catch(() => {});
   const deviceId = s.deviceId || (await adminDeviceId(env, request)) || crypto.randomUUID();
   return createAdminDeviceCookie(env, account, deviceId);
 }
@@ -355,7 +355,8 @@ export async function requestGuard(request: Request, env: Env): Promise<Response
   if (!(await allowed(env.RL_IP, `ip:${clientNetwork(request)}`))) {
     return tooMany('Too many requests from this network. Please wait a few seconds and try again.', 10, 'ceiling');
   }
-  const cand = cookieValue(request, 'chs_candidate');
+  // Support and Writers candidates have their own sign-in cookies (src/lib/teams.ts).
+  const cand = cookieValue(request, 'chs_candidate') || cookieValue(request, 'chs_candidate_w');
   if (cand && !(await allowed(env.RL_CANDIDATE, `c:${await plainHash(cand)}`))) {
     return tooMany('Too many requests. Please wait a few seconds; your answers and time are safe.', 10, 'ceiling');
   }

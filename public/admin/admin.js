@@ -206,6 +206,8 @@ let IS_DOCS = false;
 let SUP_COUNTS = null, SUP_POOL = null; // support: questions per type + bank counts
 const SUP_CATS = ['sql', 'python', 'dsa', 'scenario'];
 let DOCS = null; // { part1: {questions, minutes, marks}, part2: {...}, wordLimit, pool: {part1, part2}, limits }
+// Assessment settings (both sites): the feature switches, see src/lib/features.ts.
+let FEATURES = null, FEATURE_LIMITS = null, PART2_POOL = null;
 const PART_LABELS = { part1: 'Part 1', part2: 'Part 2' };
 function categoryLabel(cat) { return IS_DOCS ? (PART_LABELS[cat] || cat) : String(cat || '').toUpperCase(); }
 
@@ -235,6 +237,9 @@ async function loadConfig({ preserveEdits = false } = {}) {
     DOCS = IS_DOCS ? cfg.docs : null;
     SIGNIN_PAUSES = Number(cfg.signinPauses) || 0;
     START_OPEN = !!cfg.startOpen;
+    FEATURES = cfg.features || null; FEATURE_LIMITS = cfg.featureLimits || null; PART2_POOL = cfg.part2Pool || null;
+    renderTeamSwitch(cfg);
+    CURRENT_TEAM = cfg.teamId || (cfg.team === 'docs' ? 'writers' : 'support');
   } catch { ROLE = 'manager'; COLLEGES = []; }
   IS_MANAGER = ROLE === 'manager';
   document.body.classList.toggle('member', !IS_MANAGER);
@@ -266,7 +271,55 @@ async function loadConfig({ preserveEdits = false } = {}) {
     if (!userBusy) durInput.value = ASSESSMENT_MINUTES;
   }
   if (!IS_DOCS) renderSupportLength(preserveEdits);
+  renderFeatures(preserveEdits);
 }
+
+// ---- Assessment settings (both sites, manager only) ----
+// Support: every switch. Writers: two parts, word limits and the question order are
+// built in, so only AI-likelihood on every answer and the interview guide switch.
+function renderFeatures(preserveEdits) {
+  const card = $('features-card'); if (!card || !FEATURES) return;
+  const box = $('features-form');
+  if (preserveEdits && box && box.contains(document.activeElement)) return;
+  const f = FEATURES;
+  const set = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.disabled = !IS_MANAGER; };
+  set('feat-two-part', f.twoPart); set('feat-p2-q', f.part2Questions); set('feat-p2-min', f.part2Minutes);
+  set('feat-pinned-last', f.pinnedLast); set('feat-word-limit', f.wordLimit);
+  set('feat-ai-all', f.aiLikelihoodAll); set('feat-interview', f.interviewGuide);
+  const p2 = $('feat-p2-pool');
+  if (p2 && PART2_POOL) {
+    const have = PART2_POOL.active || 0, need = f.part2Questions, req = PART2_POOL.required || 0;
+    p2.innerHTML = have >= need
+      ? `<span class="pool-ok">${have} Part 2 question${have === 1 ? '' : 's'} active${req ? ` · ${req} for every candidate` : ''}</span>`
+      : `<span class="pool-low">${have} Part 2 question${have === 1 ? '' : 's'} active · needs at least ${need}${f.twoPart ? ' — candidates can\'t start Part 2 until the bank has enough' : ''}</span>`;
+  }
+  const p2Rows = document.querySelectorAll('.feat-p2-only');
+  p2Rows.forEach((r) => r.classList.toggle('feat-dim', !f.twoPart));
+  const btn = $('features-save-btn'); if (btn) btn.disabled = !IS_MANAGER;
+}
+if ($('feat-two-part')) $('feat-two-part').addEventListener('change', () => {
+  document.querySelectorAll('.feat-p2-only').forEach((r) => r.classList.toggle('feat-dim', !$('feat-two-part').checked));
+});
+if ($('features-save-btn')) $('features-save-btn').addEventListener('click', async () => {
+  const body = { aiLikelihoodAll: $('feat-ai-all').checked, interviewGuide: $('feat-interview').checked };
+  if (!IS_DOCS) {
+    Object.assign(body, {
+      twoPart: $('feat-two-part').checked,
+      part2Questions: Math.round(Number($('feat-p2-q').value)),
+      part2Minutes: Math.round(Number($('feat-p2-min').value)),
+      pinnedLast: $('feat-pinned-last').checked,
+      wordLimit: Math.round(Number($('feat-word-limit').value)),
+    });
+  }
+  const btn = $('features-save-btn'); btn.disabled = true;
+  try {
+    const r = await api('/api/admin/features', { method: 'POST', body: JSON.stringify(body) });
+    FEATURES = r.features; if (r.part2Pool) PART2_POOL = r.part2Pool;
+    renderFeatures(false);
+    setNotice('features-status', 'Saved. Candidates who start from now get these settings; tests already running keep theirs.', 'ok');
+  } catch (e) { setNotice('features-status', e.message, 'warn'); }
+  finally { btn.disabled = !IS_MANAGER; }
+});
 
 // ---- Support: questions of each type per candidate (Assessment length) ----
 function renderSupportLength(preserveEdits) {
@@ -496,37 +549,157 @@ if ($('docs-length-save-btn')) $('docs-length-save-btn').addEventListener('click
 /* ---- Members / access (manager) ---- */
 async function loadMembers() {
   const tb = document.querySelector('#member-table tbody');
+  loadInvites();
+  loadSigninSettings();
   try {
     const { members } = await api('/api/admin/members');
     renderMembers(members || []);
-  } catch (e) { if (tb) tb.innerHTML = `<tr><td colspan="6" class="empty">Could not load members: ${escapeHtml(e.message)}</td></tr>`; }
+  } catch (e) { if (tb) tb.innerHTML = `<tr><td colspan="7" class="empty">Could not load members: ${escapeHtml(e.message)}</td></tr>`; }
 }
+// "2026-11-25 14:05" in this browser's time zone.
+function shortWhen(iso) {
+  const d = iso ? new Date(iso) : null;
+  if (!d || isNaN(d)) return '—';
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+
+/* ---- Sign-in options (manager) ---- */
+async function loadSigninSettings() {
+  const box = $('ss-email-code');
+  if (!box) return;
+  try {
+    const r = await api('/api/admin/signin-settings');
+    box.checked = !!r.settings.emailCode;
+    if ($('ss-domains') && document.activeElement !== $('ss-domains')) $('ss-domains').value = (r.settings.domains || []).join(', ');
+    box.disabled = !r.email;
+    $('ss-email-note').textContent = r.email
+      ? 'Staff can sign in with a one-time code sent to their email: for people without Google, or without a password.'
+      : 'Needs an email provider (EMAIL_PROVIDER, EMAIL_FROM and EMAIL_API_KEY; see the README). Until then this option is not offered.';
+  } catch (e) { setNotice('ss-status', e.message, 'warn'); }
+}
+if ($('ss-email-code')) $('ss-email-code').addEventListener('change', async (ev) => {
+  const on = ev.target.checked;
+  try {
+    await api('/api/admin/signin-settings', { method: 'POST', body: JSON.stringify({ emailCode: on }) });
+    setNotice('ss-status', on ? 'Email codes are on.' : 'Email codes are off: staff sign in with Google or a password.', 'ok');
+    loadInvites();
+  } catch (e) { ev.target.checked = !on; setNotice('ss-status', e.message, 'warn'); }
+});
+
+if ($('ss-domains-save')) $('ss-domains-save').addEventListener('click', async () => {
+  const domains = $('ss-domains').value.split(/[\s,;]+/).map((d) => d.trim()).filter(Boolean);
+  try {
+    const r = await api('/api/admin/signin-settings', { method: 'POST', body: JSON.stringify({ domains }) });
+    const list = r.settings.domains || [];
+    $('ss-domains').value = list.join(', ');
+    setNotice('ss-status', list.length ? `Saved. People at ${list.join(', ')} can join as panel members.` : 'Saved. Everyone new needs an invite.', 'ok');
+  } catch (e) { setNotice('ss-status', e.message, 'warn'); }
+});
+
+/* ---- Invite links (manager): a one-use link, accepted by signing in with Google ---- */
+async function loadInvites() {
+  const tb = document.querySelector('#invite-table tbody');
+  if (!tb) return;
+  try {
+    const { invites, methods } = await api('/api/admin/invites');
+    const canAccept = !!(methods && (methods.google || methods.emailCode));
+    $('invite-setup').classList.toggle('hidden', canAccept);
+    $('inv-btn').disabled = !canAccept;
+    // Without Google, the password form is the way to add people: open it.
+    if (!canAccept && $('password-create')) $('password-create').open = true;
+    renderInvites(invites || []);
+  } catch (e) { tb.innerHTML = `<tr><td colspan="6" class="empty">Could not load invites: ${escapeHtml(e.message)}</td></tr>`; }
+}
+const INVITE_PILL = { pending: 'info', used: 'ok', revoked: 'muted', expired: 'muted' };
+function renderInvites(invites) {
+  const tb = document.querySelector('#invite-table tbody');
+  if (!invites.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No invites in the last 30 days.</td></tr>'; return; }
+  tb.innerHTML = invites.map((i) => `<tr>
+      <td style="font-size:12.5px">${escapeHtml(i.email)}</td>
+      <td><span class="pill ${i.role === 'manager' ? 'ok' : 'info'}">${i.role === 'manager' ? 'manager' : 'member'}</span></td>
+      <td><span class="pill ${INVITE_PILL[i.status] || 'muted'}">${escapeHtml(i.status)}</span>${i.emailed ? ' <span class="muted" style="font-size:11.5px">emailed</span>' : ''}</td>
+      <td style="font-size:12.5px;color:var(--faint)">${escapeHtml(i.invitedBy || '—')}</td>
+      <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml(i.status === 'used' ? 'joined ' + shortWhen(i.usedAt) : shortWhen(i.expiresAt))}</td>
+      <td><div class="rowmenu">
+        ${i.status === 'used' ? '' : `<button class="secondary sm" data-iresend="${escapeHtml(i.id)}">New link</button>`}
+        ${i.status === 'pending' ? `<button class="danger sm" data-irevoke="${escapeHtml(i.id)}" data-email="${escapeHtml(i.email)}">Withdraw</button>` : ''}
+      </div></td>
+    </tr>`).join('');
+  tb.querySelectorAll('[data-iresend]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      const r = await api(`/api/admin/invites/${b.dataset.iresend}/resend`, { method: 'POST', body: '{}' });
+      showInviteLink(r, 'New link made: the old one no longer works.');
+      await loadInvites();
+    } catch (e) { setNotice('inv-status', e.message, 'warn'); }
+  }));
+  tb.querySelectorAll('[data-irevoke]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(`Withdraw the invite for ${b.dataset.email}? The link stops working.`)) return;
+    try { await api(`/api/admin/invites/${b.dataset.irevoke}/revoke`, { method: 'POST', body: '{}' }); setNotice('inv-status', 'Invite withdrawn.', 'ok'); $('inv-link-row').classList.add('hidden'); await loadInvites(); }
+    catch (e) { setNotice('inv-status', e.message, 'warn'); }
+  }));
+}
+function showInviteLink(r, lead) {
+  $('inv-link').value = r.link;
+  $('inv-link-row').classList.remove('hidden');
+  const who = r.invite ? r.invite.email : '';
+  setNotice('inv-status', `${lead} ${r.emailed ? `It was emailed to ${who}. You can also copy it.` : `Copy it and send it to ${who} yourself. It works once, for 7 days.`}`, 'ok');
+}
+if ($('inv-btn')) $('inv-btn').addEventListener('click', async () => {
+  const email = $('inv-email').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setNotice('inv-status', 'Enter a valid email address.', 'warn'); return; }
+  const btn = $('inv-btn'); btn.disabled = true;
+  try {
+    const r = await api('/api/admin/invites', { method: 'POST', body: JSON.stringify({ email, role: $('inv-role').value }) });
+    showInviteLink(r, 'Invite link ready.');
+    $('inv-email').value = '';
+    await loadInvites();
+  } catch (e) { setNotice('inv-status', e.message, 'warn'); $('inv-link-row').classList.add('hidden'); }
+  finally { btn.disabled = false; }
+});
+if ($('inv-copy')) $('inv-copy').addEventListener('click', async () => {
+  const el = $('inv-link');
+  try { await navigator.clipboard.writeText(el.value); } catch (e) { el.select(); try { document.execCommand('copy'); } catch (e2) {} }
+  $('inv-copy').textContent = 'Copied';
+  setTimeout(() => { if ($('inv-copy')) $('inv-copy').textContent = 'Copy link'; }, 1500);
+});
+// "also in Writers hiring" under a name, for someone in more than one team.
+const TEAM_LABEL = { support: 'Support hiring', writers: 'Writers hiring' };
+function otherTeams(m) {
+  if (!m.teams) return '';
+  const others = String(m.teams).split(',').filter((t) => t && t !== CURRENT_TEAM).map((t) => TEAM_LABEL[t] || t);
+  return others.length ? `<div class="muted" style="font-size:11.5px">also in ${escapeHtml(others.join(', '))}</div>` : '';
+}
+let CURRENT_TEAM = 'support';
 function renderMembers(members) {
   const tb = document.querySelector('#member-table tbody');
   if (!tb) return;
-  if (!members.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No members yet — add one above.</td></tr>'; return; }
+  if (!members.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">No members yet — invite someone above.</td></tr>'; return; }
   tb.innerHTML = members.map((m) => `<tr>
-      <td><strong>${escapeHtml(m.username)}</strong></td>
+      <td><strong>${escapeHtml(m.username)}</strong>${otherTeams(m)}</td>
       <td style="font-size:12.5px;color:var(--faint)">${escapeHtml(m.email || '—')}</td>
       <td><span class="pill ${m.role === 'manager' ? 'ok' : 'info'}">${escapeHtml(m.role)}</span></td>
+      <td style="font-size:12.5px">${m.google ? 'Google' : 'Password'}</td>
       <td>${m.active ? '<span class="pill ok">active</span>' : '<span class="pill muted">disabled</span>'}</td>
-      <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml((m.created_at || '').replace('T', ' ').slice(0, 10))}</td>
+      <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml(m.last_signin_at ? shortWhen(m.last_signin_at) : 'never')}</td>
       <td><div class="rowmenu">
         <button class="secondary sm" data-mrole="${m.id}" data-cur="${escapeHtml(m.role)}">${m.role === 'manager' ? 'Make member' : 'Make manager'}</button>
         <button class="secondary sm" data-mtoggle="${m.id}" data-active="${m.active ? 1 : 0}">${m.active ? 'Disable' : 'Enable'}</button>
-        <button class="secondary sm" data-mpass="${m.id}">Reset password</button>
+        <button class="secondary sm" data-mpass="${m.id}" data-google="${m.google ? 1 : 0}">${m.google ? 'Use a password' : 'Reset password'}</button>
         <button class="danger sm" data-mdel="${m.id}" data-user="${escapeHtml(m.username)}">Delete</button>
       </div></td>
     </tr>`).join('');
   tb.querySelectorAll('[data-mrole]').forEach((b) => b.addEventListener('click', () => memberUpdate(b.dataset.mrole, { role: b.dataset.cur === 'manager' ? 'member' : 'manager' })));
   tb.querySelectorAll('[data-mtoggle]').forEach((b) => b.addEventListener('click', () => memberUpdate(b.dataset.mtoggle, { active: b.dataset.active !== '1' })));
   tb.querySelectorAll('[data-mpass]').forEach((b) => b.addEventListener('click', () => {
-    const pw = prompt('New password for this member (at least 10 characters):');
+    const lead = b.dataset.google === '1' ? 'This account signs in with Google. Setting a password switches it to password sign-in instead.\n\n' : '';
+    const pw = prompt(lead + 'New password for this member (at least 10 characters):');
     if (!pw) return;
     memberUpdate(b.dataset.mpass, { password: pw });
   }));
   tb.querySelectorAll('[data-mdel]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm(`Delete member "${b.dataset.user}"? They will no longer be able to log in.`)) return;
+    const multi = $('team-switch') && !$('team-switch').classList.contains('hidden');
+    if (!confirm(multi ? `Remove "${b.dataset.user}" from this team? If they are in no other team, their account is deleted.` : `Delete member "${b.dataset.user}"? They will no longer be able to log in.`)) return;
     try { await api(`/api/admin/members/${b.dataset.mdel}`, { method: 'DELETE' }); await loadMembers(); }
     catch (e) { alert(e.message); }
   }));
@@ -542,10 +715,11 @@ if ($('m-add-btn')) $('m-add-btn').addEventListener('click', async () => {
   const role = $('m-role').value;
   if (!name) { setNotice('m-status', 'Enter a name.', 'warn'); return; }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setNotice('m-status', 'Enter a valid email address.', 'warn'); return; }
-  if (password.length < 6) { setNotice('m-status', 'Password must be at least 6 characters.', 'warn'); return; }
+  // Someone who already has a Talo account (in the other team) is added without a new password.
+  if (password && password.length < 10) { setNotice('m-status', 'Password must be at least 10 characters.', 'warn'); return; }
   try {
-    await api('/api/admin/members', { method: 'POST', body: JSON.stringify({ name, email, password, role }) });
-    setNotice('m-status', `Created "${name}" <${email}> (${role}). They can log in with this email + password.`, 'ok');
+    const r = await api('/api/admin/members', { method: 'POST', body: JSON.stringify({ name, email, password, role }) });
+    setNotice('m-status', r.added ? `${email} already had a Talo account: added to this team as ${role}. They sign in as before.` : `Created "${name}" <${email}> (${role}). They can log in with this email + password.`, 'ok');
     $('m-name').value = ''; $('m-email').value = ''; $('m-password').value = '';
     await loadMembers();
   } catch (e) { setNotice('m-status', e.message, 'warn'); }
@@ -570,10 +744,165 @@ function populateCollegeControls() {
   }
 }
 
+/* ---- Team switcher: one Talo, two teams (Support, Writers) ---- */
+function renderTeamSwitch(cfg) {
+  const box = $('team-switch'), sel = $('team-select');
+  if (!box || !sel) return;
+  const teams = Array.isArray(cfg.teams) ? cfg.teams : [];
+  box.classList.toggle('hidden', teams.length < 2);
+  if (teams.length < 2) return;
+  sel.innerHTML = teams.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}${t.role === 'manager' ? '' : ' (panel)'}</option>`).join('');
+  sel.value = cfg.teamId;
+  if (!sel._wired) {
+    sel._wired = true;
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      try {
+        await api('/api/admin/team', { method: 'POST', body: JSON.stringify({ team: sel.value }) });
+        // Reload so no candidate, question or setting of the other team stays on the page.
+        location.replace('/admin/');
+      } catch (e) { alert(e.message); sel.disabled = false; sel.value = cfg.teamId; }
+    });
+  }
+}
+
 /* ---- Login ---- */
+// Messages for ?signin_error=<code> (the same text as SIGNIN_ERRORS in src/routes/admin-auth.ts).
+const SIGNIN_ERRORS = {
+  google_failed: 'Google sign-in did not complete. Please try again.',
+  google_cancelled: 'Google sign-in was cancelled.',
+  email_unverified: 'Google has not verified this email address.',
+  expired_attempt: 'That sign-in took too long or was started in another tab. Please try again.',
+  no_access: 'This account has no access to Talo admin. Ask a manager to send you an invite.',
+  disabled: 'This account is disabled. Ask a manager to enable it.',
+  invite_invalid: 'This invite link has expired, been used or been withdrawn. Ask a manager for a new one.',
+  invite_email_mismatch: 'This invite is for a different email address. Sign in with the account for the invited email.',
+  account_mismatch: 'This email is already linked to a different Google account.',
+  google_in_use: 'This Google account is already linked to another Talo account.',
+  shared_account: 'The shared panel login cannot sign in this way. Ask a manager for your own invite.',
+  not_authoritative: 'Google cannot confirm this address belongs to you (it is not a Gmail or Google Workspace address). Ask a manager to send you an invite.',
+  not_configured: 'Google sign-in is not set up on this site.',
+  code_off: 'Sign-in with an emailed code is not available on this site.',
+  code_wrong: 'That code is wrong or has expired. Use the code in the latest email, or send a new one.',
+};
+let INVITE_TOKEN = '';
+let SIGNIN_OPTS = { google: false, emailCode: false };
+// The invite link is /admin/#invite=<token>: the token stays in the fragment, so it
+// is never sent to the server in a URL or a Referer.
+function readInviteFromUrl() {
+  const m = /(?:^#|&)invite=([A-Za-z0-9_-]{20,100})/.exec(location.hash || '');
+  return m ? m[1] : '';
+}
+function readSigninError() {
+  const p = new URLSearchParams(location.search);
+  const code = p.get('signin_error');
+  if (!code) return '';
+  p.delete('signin_error');
+  const q = p.toString();
+  try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch (e) {}
+  return SIGNIN_ERRORS[code] || SIGNIN_ERRORS.google_failed;
+}
+async function setupSignin() {
+  const err = readSigninError();
+  if (err) $('login-error').textContent = err;
+  INVITE_TOKEN = readInviteFromUrl();
+  let opts = { google: false, emailCode: false };
+  try { opts = await api('/api/admin/auth/options'); } catch (e) {}
+  SIGNIN_OPTS = opts;
+  $('google-block').classList.toggle('hidden', !opts.google);
+  $('mode-toggle').classList.toggle('hidden', !opts.emailCode);
+  if (!INVITE_TOKEN) return;
+  const banner = $('invite-banner');
+  try {
+    const inv = await api('/api/admin/auth/invite/lookup', { method: 'POST', body: JSON.stringify({ token: INVITE_TOKEN }) });
+    const roleText = inv.role === 'manager' ? 'a manager' : 'a panel member';
+    const how = inv.google && inv.emailCode ? `Continue with Google using the account for ${inv.email}, or get a code emailed to it.`
+      : inv.google ? `Continue with Google using the account for ${inv.email}.`
+      : inv.emailCode ? `Get a sign-in code emailed to ${inv.email}.` : '';
+    banner.textContent = how
+      ? `You're invited to Talo admin (${inv.siteName}) as ${roleText}. ${how}`
+      : `You're invited as ${roleText}, but this site has no way to accept invites yet. Ask the manager who invited you.`;
+    banner.className = how ? 'notice ok' : 'notice warn';
+    document.body.classList.add('signin-invite');
+    if (inv.emailCode) {
+      $('login-email').value = inv.email;
+      $('login-email').readOnly = true;
+      setCodeMode(true);
+    } else {
+      document.body.classList.add('signin-invite-nocode');
+    }
+  } catch (e) {
+    banner.textContent = e.message;
+    banner.className = 'notice warn';
+    INVITE_TOKEN = '';
+  }
+}
+/* Email-code sign-in: ask for a code, then type it. */
+function setCodeMode(on) {
+  document.body.classList.toggle('signin-code', on);
+  $('mode-toggle').textContent = on ? 'Use my password instead' : 'Email me a sign-in code instead';
+  $('login-error').textContent = '';
+  if (on) setTimeout(() => ($('login-email').value ? $('code-send') : $('login-email')).focus(), 0);
+}
+async function sendCode() {
+  const email = $('login-email').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('login-error').textContent = 'Enter your email address first.'; return; }
+  $('code-send').disabled = true; $('code-resend').disabled = true;
+  $('login-error').textContent = '';
+  try {
+    const r = await api('/api/admin/auth/email/start', { method: 'POST', body: JSON.stringify(INVITE_TOKEN ? { email, invite: INVITE_TOKEN } : { email }) });
+    // Same answer whether or not the email has access, so this can't be used to probe emails.
+    $('code-note').textContent = `If ${email} can sign in here, a 6-digit code is on its way. It works once, for ${r.minutes || 10} minutes. Check spam if it doesn't arrive.`;
+    $('code-send').classList.add('hidden');
+    $('code-entry').classList.remove('hidden');
+    $('login-code').value = '';
+    $('login-code').focus();
+  } catch (e) { $('login-error').textContent = e.message; }
+  finally {
+    $('code-send').disabled = false;
+    // A new code only after a short wait, so a double click doesn't use up the email's codes.
+    setTimeout(() => { $('code-resend').disabled = false; }, 20000);
+  }
+}
+async function verifyCode() {
+  const email = $('login-email').value.trim();
+  const code = $('login-code').value.replace(/\D/g, '');
+  if (code.length !== 6) { $('login-error').textContent = 'Enter the 6-digit code from the email.'; return; }
+  $('code-verify').disabled = true;
+  try {
+    await api('/api/admin/auth/email/verify', { method: 'POST', body: JSON.stringify(INVITE_TOKEN ? { email, code, invite: INVITE_TOKEN } : { email, code }) });
+    if (INVITE_TOKEN) { try { history.replaceState(null, '', location.pathname); } catch (e) {} INVITE_TOKEN = ''; }
+    document.body.classList.remove('signin-code', 'signin-invite', 'signin-invite-nocode');
+    await enterDashboard();
+  } catch (e) { $('login-error').textContent = e.message; }
+  finally { $('code-verify').disabled = false; }
+}
+$('mode-toggle').addEventListener('click', () => setCodeMode(!document.body.classList.contains('signin-code')));
+$('code-send').addEventListener('click', sendCode);
+$('code-resend').addEventListener('click', sendCode);
+$('code-verify').addEventListener('click', verifyCode);
+$('login-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCode(); });
+
+async function startGoogle() {
+  const btn = $('google-btn');
+  btn.disabled = true;
+  $('login-error').textContent = '';
+  try {
+    const { url } = await api('/api/admin/auth/google/start', { method: 'POST', body: JSON.stringify(INVITE_TOKEN ? { invite: INVITE_TOKEN } : {}) });
+    location.assign(url);
+  } catch (e) { $('login-error').textContent = e.message; btn.disabled = false; }
+}
+if ($('google-btn')) {
+  $('google-btn').insertAdjacentHTML('afterbegin', svg('users', 17));
+  $('google-btn').addEventListener('click', startGoogle);
+}
 $('login-btn').addEventListener('click', doLogin);
 $('login-password').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-if ($('login-email')) $('login-email').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+if ($('login-email')) $('login-email').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (!document.body.classList.contains('signin-code')) doLogin();
+  else if ($('code-entry').classList.contains('hidden')) sendCode();
+});
 
 // Logout — clears the session and returns to the login screen, so you can sign
 // back in with a different role (manager <-> panel member).
@@ -746,12 +1075,13 @@ $('q-add-btn').addEventListener('click', async () => {
   if (!prompt) { setNotice('qform-status', 'Enter the question text.', 'warn'); return; }
   const btn = $('q-add-btn'); btn.disabled = true; btn.innerHTML = IS_DOCS ? '<span class="spinner"></span> Adding…' : '<span class="spinner"></span> Enriching…';
   try {
-    const body = IS_DOCS ? { category, prompt } : { category, prompt, referenceAnswer, difficulty: $('q-difficulty').value };
+    const body = IS_DOCS ? { category, prompt } : { category, prompt, referenceAnswer, difficulty: $('q-difficulty').value, part: Number(($('q-part') && $('q-part').value) || 1) };
     if (marksRaw) body.marks = Number(marksRaw);
-    if (IS_DOCS && $('q-wordlimit').value.trim()) body.wordLimit = Number($('q-wordlimit').value.trim());
+    if ($('q-wordlimit') && $('q-wordlimit').value.trim()) body.wordLimit = Number($('q-wordlimit').value.trim());
     if ($('q-required')) body.required = $('q-required').checked;
     const r = await api('/api/admin/questions', { method: 'POST', body: JSON.stringify(body) });
     if (IS_DOCS) setNotice('qform-status', `Added to ${categoryLabel(category)}.`, 'ok');
+    else if (body.part === 2 && !r.enrichError) setNotice('qform-status', 'Added to Part 2 (open book) and enriched.', 'ok');
     else setNotice('qform-status', r.enrichError ? `Added, but AI enrichment failed (${r.enrichError}).` : 'Added and enriched.', r.enrichError ? 'warn' : 'ok');
     $('q-prompt').value = ''; $('q-answer').value = ''; $('q-marks').value = '';
     if ($('q-wordlimit')) $('q-wordlimit').value = '';
@@ -903,7 +1233,7 @@ async function refreshQuestions() {
   }
 
   tbody.innerHTML = questions.map((q) => `<tr>
-      <td><span class="badge muted">${escapeHtml(categoryLabel(q.category))}</span>${q.required ? ' <span class="badge">Every candidate</span>' : ''}</td>
+      <td><span class="badge muted">${escapeHtml(categoryLabel(q.category))}</span>${!IS_DOCS && Number(q.part) === 2 ? ' <span class="badge">Part 2 · open book</span>' : ''}${q.required ? ' <span class="badge">Every candidate</span>' : ''}</td>
       <td>${escapeHtml(q.prompt.slice(0, 96))}${q.prompt.length > 96 ? '…' : ''}</td>
       <td class="tnum">${num(q.marks)}</td>
       <td>${questionExtraCell(q)}</td>
@@ -953,6 +1283,7 @@ function wireQuestionDetail(tbody, questions) {
       const body = {};
       if (marks) body.marks = Number(marks);
       if (wlEl) body.wordLimit = wlEl.value.trim() ? Number(wlEl.value.trim()) : '';
+      const partEl = $(`qe-part-${id}`); if (partEl) body.part = Number(partEl.value);
       save.disabled = true; st.textContent = 'Saving…';
       try {
         await api(`/api/admin/questions/${id}`, { method: 'PUT', body: JSON.stringify(body) });
@@ -1044,7 +1375,7 @@ function questionDetailHtml(q) {
   </div>`;
   }
   return `<div class="qdetail">
-    <h3 style="font-family:'Fraunces';font-size:15px;margin:0 0 8px">${escapeHtml(q.category.toUpperCase())} · ${num(q.marks)} marks · ${q.required ? 'every candidate gets it' : 'drawn at random'}</h3>
+    <h3 style="font-family:'Fraunces';font-size:15px;margin:0 0 8px">${escapeHtml(q.category.toUpperCase())} · ${Number(q.part) === 2 ? 'Part 2 (open book)' : 'Part 1 (closed book)'} · ${num(q.marks)} marks · word limit ${q.word_limit ? num(q.word_limit) : `${num((FEATURES && FEATURES.wordLimit) || 1000)} (default)`} · ${q.required ? 'every candidate gets it' : 'drawn at random'}</h3>
     <div class="detail-block" style="border:0;margin:0;padding:0"><h3>Question <span class="muted" style="font-weight:400;font-size:12px">— exactly as the candidate sees it</span></h3><div class="cand-preview">${renderRich(q.prompt)}</div></div>
     <div class="detail-block"><h3>Hint (shown to candidate on demand)</h3><pre class="softpre">${escapeHtml(q.hint || '(none — click Enrich all to generate)')}</pre></div>
     <div class="detail-block"><h3>Sample data (shown to candidate)</h3><div class="cand-preview">${q.sample_data ? renderRich(q.sample_data) : '<span class="muted">(none — click Enrich all to generate)</span>'}</div></div>
@@ -1052,9 +1383,11 @@ function questionDetailHtml(q) {
     <div class="detail-block"><h3>Reference answer (admin only)</h3><pre class="softpre">${escapeHtml(q.reference_answer || '(none)')}</pre></div>
     <div class="detail-block"><h3>Grading rubric (admin only)</h3><pre class="softpre">${escapeHtml(q.rubric || '(none)')}</pre></div>
     ${(q.category === 'dsa' || q.category === 'scenario') ? `<div class="detail-block"><h3>Marking checkpoints (admin only · used for grace-mark grading)</h3><pre class="softpre">${escapeHtml(q.checkpoints || '(none — click "Enrich all with AI" to generate)')}</pre></div>` : ''}
-    ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change marks</h3>
+    ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change marks, word limit or part</h3>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div><label class="field" for="qe-marks-${q.id}">Marks</label><input type="number" id="qe-marks-${q.id}" min="1" max="100" step="1" value="${num(q.marks)}" style="width:110px" /></div>
+        <div><label class="field" for="qe-wl-${q.id}">Word limit</label><input type="number" id="qe-wl-${q.id}" min="50" max="10000" step="10" value="${q.word_limit ? num(q.word_limit) : ''}" placeholder="default" style="width:130px" /></div>
+        <div><label class="field" for="qe-part-${q.id}">Part</label><select id="qe-part-${q.id}"><option value="1"${Number(q.part) === 2 ? '' : ' selected'}>Part 1 · closed book</option><option value="2"${Number(q.part) === 2 ? ' selected' : ''}>Part 2 · open book</option></select></div>
         <button class="primary sm" data-qsave="${q.id}">Save</button>
         <span class="muted" id="qe-status-${q.id}" style="font-size:12.5px"></span>
       </div>
@@ -1072,31 +1405,25 @@ function initials(name, email) {
 }
 function avColor(seed) { let h = 0; for (const c of seed || '') h = (h * 31 + c.charCodeAt(0)) % AV_GRADS.length; return AV_GRADS[h]; }
 
-/* ---- Revoke access: asks each time whether to also mark the candidate Rejected ---- */
+/* ---- Revoke access: always marks the candidate Rejected; Restore puts the status back ---- */
 function revokeDialog(c) {
   return new Promise((resolve) => {
     const dlg = document.createElement('dialog');
     dlg.className = 'revoke-dialog';
     const who = escapeHtml(c.name || c.email || 'this candidate');
     dlg.innerHTML = `<form method="dialog">
-      <h3>Revoke access for ${who}?</h3>
-      <p class="muted">They can no longer sign in. If the test is running, it is submitted now with the answers saved so far.</p>
-      <label class="check-inline"><input type="checkbox" id="revoke-reject" ${c.status === 'rejected' ? 'checked disabled' : ''} /> <span>Also mark as <strong>Rejected</strong></span></label>
-      <p class="muted" style="font-size:12.5px;margin:6px 0 0">${c.status === 'rejected' ? 'Already rejected.' : 'Restore access later puts their status back.'}</p>
+      <h3>Revoke access and reject ${who}?</h3>
+      <p class="muted">They can no longer sign in and are marked <strong>Rejected</strong>. If the test is running, it is submitted now with the answers saved so far.</p>
+      <p class="muted" style="font-size:12.5px;margin:6px 0 0">Restore access later puts back the status they had before.</p>
       <div class="btn-row" style="justify-content:flex-end;margin-top:16px">
         <button value="cancel" class="secondary">Cancel</button>
-        <button value="ok" class="danger" id="revoke-ok">Revoke access</button>
+        <button value="ok" class="danger" id="revoke-ok">Revoke and reject</button>
       </div></form>`;
     document.body.appendChild(dlg);
-    const box = dlg.querySelector('#revoke-reject');
-    const okBtn = dlg.querySelector('#revoke-ok');
-    const label = () => { okBtn.textContent = box.checked && !box.disabled ? 'Revoke and reject' : 'Revoke access'; };
-    box.addEventListener('change', label); label();
     dlg.addEventListener('close', () => {
       const ok = dlg.returnValue === 'ok';
-      const reject = box.checked && !box.disabled;
       dlg.remove();
-      resolve(ok ? { reject } : null);
+      resolve(ok);
     });
     dlg.showModal();
   });
@@ -1113,7 +1440,7 @@ function tabBadge(n, label, title) {
 }
 function tabSwitchCell(c) {
   const t = c.tabSwitches || { part1: 0, part2: 0, part3: 0 };
-  if (IS_DOCS) {
+  if (IS_DOCS || (c.part2 && c.part2.max > 0)) {
     return tabBadge(t.part1, 'P1', `Part 1 (closed book): left the test ${t.part1} time(s)`) + ' ' +
       tabBadge(t.part2, 'P2', `Part 2 (open book, switching allowed): switched tab or window ${t.part2} time(s)`);
   }
@@ -1203,7 +1530,7 @@ function renderCandidateTable() {
               <button data-force="${c.id}">${svg('send', 15)} Force submit</button>
               <button data-resume="${c.id}">${svg('rotate', 15)} Resume (same Qs + answers)</button>
               <button data-retake="${c.id}">${svg('rotate', 15)} Retake (new questions)</button>
-              <button data-toggle-access="${c.id}">${svg('ban', 15)} ${c.accessRevoked ? 'Restore access' : 'Revoke access'}</button>
+              <button data-toggle-access="${c.id}">${svg('ban', 15)} ${c.accessRevoked ? 'Restore access' : 'Revoke and reject'}</button>
               ${fix}` : '';
     const delItem = IS_MANAGER ? `<button class="danger" data-delete="${c.id}">${svg('trash', 15)} Delete</button>` : '';
     return `<tr>
@@ -1211,10 +1538,10 @@ function renderCandidateTable() {
       <td>${collegeCell(c)}</td>
       <td><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span>${flags}</td>
       <td>${tabSwitchCell(c)}</td>
-      <td>${IS_DOCS
+      <td>${IS_DOCS || (c.part2 && c.part2.max > 0)
         ? (c.part1.graded || c.part2.graded ? `<span class="score" title="Part 1">${num(c.part1.awarded)}<small>/${num(c.part1.max)}</small></span> <span class="score" title="Part 2">${num(c.part2.awarded)}<small>/${num(c.part2.max)}</small></span>` : '<span class="muted">—</span>')
         : (c.part1.graded ? `<span class="score">${num(c.part1.awarded)}<small>/${num(c.part1.max)}</small></span>` : '<span class="muted">—</span>')}</td>
-      <td>${c.part1.graded || (IS_DOCS && c.part2.graded) || c.manualTotal != null ? `<span class="score"${c.manualTotal != null ? ` title="Set by a manager${c.manualTotalReason ? `: ${escapeHtml(c.manualTotalReason)}` : ''} (sum of answers ${num(c.aiTotal)})"` : ''}>${num(c.totalAwarded)}<small>/${num(c.totalMax)}</small>${c.manualTotal != null ? ' <span class="edited-mark">edited</span>' : ''}</span>` : '<span class="muted">—</span>'}</td>
+      <td>${c.part1.graded || c.part2.graded || c.manualTotal != null ? `<span class="score"${c.manualTotal != null ? ` title="Set by a manager${c.manualTotalReason ? `: ${escapeHtml(c.manualTotalReason)}` : ''} (sum of answers ${num(c.aiTotal)})"` : ''}>${num(c.totalAwarded)}<small>/${num(c.totalMax)}</small>${c.manualTotal != null ? ' <span class="edited-mark">edited</span>' : ''}</span>` : '<span class="muted">—</span>'}</td>
       <td>
         <div class="rowmenu">
           <button class="secondary sm" data-view="${c.id}">${svg('eye', 14)} View</button>
@@ -1283,9 +1610,9 @@ function wireCandidateRows(tb) {
       act('Restore access', () => api(`/api/admin/candidates/${b.dataset.toggleAccess}/unrevoke`, { method: 'POST' }));
       return;
     }
-    revokeDialog(c).then((choice) => {
-      if (!choice) return;
-      act('Revoke access', () => api(`/api/admin/candidates/${b.dataset.toggleAccess}/revoke`, { method: 'POST', body: JSON.stringify({ reject: choice.reject }) }));
+    revokeDialog(c).then((ok) => {
+      if (!ok) return;
+      act('Revoke and reject', () => api(`/api/admin/candidates/${b.dataset.toggleAccess}/revoke`, { method: 'POST' }));
     });
   }));
   tb.querySelectorAll('[data-shortlist]').forEach((b) => b.addEventListener('click', () => {
@@ -1525,9 +1852,9 @@ async function showDetail(id) {
         ${totalHtml}
         <div class="kv"><span class="k">Skills</span><span>${(c.skills || []).map(escapeHtml).join(', ') || '—'}</span></div>
         <div class="kv"><span class="k">Projects</span><span>${(c.projects || []).map((p) => escapeHtml(p.name)).join(', ') || '—'}</span></div>
-        ${IS_DOCS ? docsAnswerSections(data, answerBlockFor, pasteCount, pasteMax) : `<div class="detail-block"><h3>Assessment answers — closed book</h3>${data.part1Answers.map(answerBlockFor('part1')).join('') || '<p class="muted">No answers yet (latest attempt).</p>'}
+        ${IS_DOCS || Number(at0.two_part) === 1 || data.part2Answers.length ? docsAnswerSections(data, answerBlockFor, pasteCount, pasteMax) : `<div class="detail-block"><h3>Assessment answers — closed book</h3>${data.part1Answers.map(answerBlockFor('part1')).join('') || '<p class="muted">No answers yet (latest attempt).</p>'}
           <p class="muted" style="margin-top:4px">Left the test (full-screen exit / tab switch): <strong>${num(data.attempt?.part1_tab_switch_count ?? 0)}</strong></p></div>`}
-        <div class="detail-block support-only">
+        ${data.interviewGuide === false ? '' : `<div class="detail-block">
           <h3 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Interview guide <button class="secondary sm" id="gen-interview-btn">${data.interviewQuestions.length ? 'Regenerate' : 'Generate'}</button></h3>
           <p class="muted" style="margin:0 0 12px;font-size:12.5px">Personalised questions from this candidate's own projects &amp; skills — why they made a choice and what would work better — each with a model answer so the interviewer has clarity. Built from the latest attempt.</p>
           ${data.interviewQuestions.length ? data.interviewQuestions.map((q, i) => `
@@ -1536,7 +1863,7 @@ async function showDetail(id) {
               ${q.model_answer ? `<p style="margin:0 0 6px"><span class="pill ok">Model answer</span> ${escapeHtml(q.model_answer)}</p>` : ''}
               ${q.follow_up ? `<p class="muted" style="margin:0">Follow-up: ${escapeHtml(q.follow_up)}</p>` : ''}
             </div>`).join('') : '<p class="muted">No interview questions yet — click <strong>Generate</strong> to build them from the resume &amp; latest answers.</p>'}
-        </div>
+        </div>`}
       </div>
     </div>`;
   wireMarksEditors(id);
@@ -1687,4 +2014,8 @@ function exportCsv(format) {
 $('export-summary') && $('export-summary').addEventListener('click', () => exportCsv('summary'));
 $('export-full') && $('export-full').addEventListener('click', () => exportCsv('full'));
 
-(async () => { try { await api('/api/admin/candidates'); await enterDashboard(); } catch {} })();
+(async () => {
+  // Opening an invite link shows the invite, even in a browser already signed in.
+  if (readInviteFromUrl()) { await setupSignin(); return; }
+  try { await api('/api/admin/candidates'); await enterDashboard(); } catch { await setupSignin(); }
+})();

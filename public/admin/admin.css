@@ -364,3 +364,35 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; padding
 .revoke-dialog::backdrop{background:rgba(10,12,20,.45)}
 .revoke-dialog h3{margin:0 0 8px;font-size:16px}
 .revoke-dialog p{margin:0 0 12px}
+
+/* Assessment settings (feature switches) */
+.feat-list { display: grid; gap: 14px; }
+.feat-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.feat-row .check-inline { white-space: normal; min-height: 0; }
+.feat-help { margin: 4px 0 0 26px; font-size: 12.5px; }
+.feat-sub { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin: 10px 0 0 26px; }
+.feat-dim { opacity: .5; }
+
+/* Staff sign-in: Google button, divider, invite link row */
+.google-btn { gap: 10px; font-weight: 600; }
+.or-sep { display: flex; align-items: center; gap: 10px; margin: 16px 0 14px; color: var(--faint); font-size: 12px; }
+.or-sep::before, .or-sep::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.inv-link-row { display: flex; gap: 8px; margin-top: 12px; }
+.inv-link-row input { flex: 1; min-width: 0; font-family: 'IBM Plex Mono', monospace; font-size: 12px; }
+#password-create > summary { cursor: pointer; list-style: none; }
+#password-create > summary::-webkit-details-marker { display: none; }
+#password-create > summary h2::after { content: " ▸"; color: var(--faint); font-weight: 400; }
+#password-create[open] > summary h2::after { content: " ▾"; }
+body.signin-invite #pw-fields, body.signin-invite #mode-toggle { display: none; }
+body.signin-invite-nocode #password-block, body.signin-invite-nocode #or-sep { display: none; }
+.linkbtn { background: none; border: 0; box-shadow: none; color: var(--accent); padding: 8px 0 0; font-size: 12.5px; cursor: pointer; display: block; margin: 0 auto; }
+.linkbtn:hover { text-decoration: underline; filter: none; background: none; }
+body.signin-code #pw-fields { display: none; }
+body.signin-code #code-fields { display: block !important; }
+.switch-row { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.switch-row input { margin-top: 3px; width: auto; }
+
+/* Team switcher (two teams on one site) */
+.team-switch { margin: 0 8px 12px; }
+.team-switch .field { font-size: 11px; margin-bottom: 4px; }
+.team-switch select { width: 100%; padding: 7px 10px; font-size: 13px; }

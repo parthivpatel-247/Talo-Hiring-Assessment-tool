@@ -3,6 +3,25 @@ export interface Env {
   RESUMES: R2Bucket;
   ASSETS: Fetcher;
 
+  // Two teams on one site (src/lib/teams.ts): the Writers team's own database and
+  // file bucket (talo-docs-db, talo-docs-resumes). With these bound, Talo serves
+  // Support and Writers; without them it is a single-team site as before.
+  DB_WRITERS?: D1Database;
+  RESUMES_WRITERS?: R2Bucket;
+  // Set per request for a Writers request (never in wrangler.toml): the main database,
+  // where every staff account, session, invite and sign-in counter lives.
+  AUTH_DB?: D1Database;
+  // Set per request for a Writers request: the candidate cookie's name, so a student
+  // taking both tests in one browser keeps two separate sign-ins.
+  CANDIDATE_COOKIE?: string;
+  // Set per request: which team this request is for ("support" | "writers").
+  TEAM_ID?: string;
+  // The retired talo-docs site: every request is sent to this address instead.
+  REDIRECT_TO?: string;
+  // Writers-team settings in the main config: WRITERS_<NAME> overrides <NAME> for
+  // Writers requests (e.g. WRITERS_PART1_DURATION_MINUTES). See src/lib/teams.ts.
+  [key: `WRITERS_${string}`]: string | undefined;
+
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   OPENAI_BASE_URL?: string; // local testing only (a stand-in for api.openai.com)
@@ -11,6 +30,16 @@ export interface Env {
   PANEL_EMAIL?: string; // email the panel bootstrap signs in with (paired with PANEL_PASSWORD)
   PANEL_PASSWORD?: string; // panel member (limited access); optional
   SESSION_SECRET: string;
+  // Staff sign-in with Google (both sites; optional). A Google OAuth "Web application"
+  // client whose redirect URI is <site>/api/admin/auth/google/callback. Both are set
+  // with `wrangler secret put`; with either missing, the Google button is not shown.
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  // Email for invites and one-time sign-in codes (optional): "resend" or "sendgrid",
+  // a sender on a domain verified with that provider, and its API key (secret).
+  EMAIL_PROVIDER?: string;
+  EMAIL_FROM?: string;
+  EMAIL_API_KEY?: string;
   COLLEGES?: string; // comma-separated college names for segregation
 
   PART1_DURATION_MINUTES: string;

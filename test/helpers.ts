@@ -136,7 +136,7 @@ export function openAiReply(obj: unknown) {
 }
 
 /** Apply a SQL migration file statement by statement (keeps CREATE TRIGGER … END blocks whole). */
-export async function applySql(sql: string) {
+export async function applySql(sql: string, db: D1Database = env.DB) {
   const clean = sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
   const parts = clean.split(';');
   const stmts: string[] = [];
@@ -150,6 +150,6 @@ export async function applySql(sql: string) {
   }
   for (const stmt of stmts) {
     if (/^PRAGMA\s/i.test(stmt)) continue;
-    await env.DB.prepare(stmt).run();
+    await db.prepare(stmt).run();
   }
 }

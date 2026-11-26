@@ -82,7 +82,8 @@ describe('candidate Part 1 — privacy + flow', () => {
     expect(cats).toEqual(['dsa', 'python', 'scenario', 'sql', 'sql']);
     // each question carries only display fields
     for (const q of body.questions) {
-      expect(Object.keys(q).sort()).toEqual(['answer', 'category', 'hint', 'id', 'prompt', 'sampleData'].sort());
+      expect(Object.keys(q).sort()).toEqual(['answer', 'category', 'hint', 'id', 'prompt', 'sampleData', 'wordLimit'].sort());
+      expect(q.wordLimit).toBe(1000); // the default word limit (Assessment settings)
     }
   });
 

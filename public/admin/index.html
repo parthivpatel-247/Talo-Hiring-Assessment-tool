@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=16" />
+  <link rel="stylesheet" href="/admin/admin.css?v=20" />
 </head>
 <body>
   <!-- Login -->
@@ -21,15 +21,37 @@
       <h1>Talo Admin</h1>
       <p class="muted">Sign in to manage resumes, questions, and results.</p>
       <div style="text-align:left;margin-top:22px">
-        <label class="field" for="login-email">Email</label>
-        <input type="email" id="login-email" placeholder="name@company.com" autocomplete="username" />
-        <div style="height:12px"></div>
-        <label class="field" for="login-password">Password</label>
-        <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" />
-        <div style="height:10px"></div>
-        <p class="muted" style="font-size:12px;margin:0 0 12px">Sign in with your email and password (both required).</p>
-        <button id="login-btn" class="primary block">Log in</button>
-        <div class="error" id="login-error"></div>
+        <!-- Google sign-in, emailed codes and invite links: each shown only when the site has it set up. -->
+        <div id="invite-banner" class="notice hidden" style="margin:0 0 14px"></div>
+        <div id="google-block" class="hidden">
+          <button id="google-btn" class="secondary block google-btn" type="button">Continue with Google</button>
+          <div class="or-sep" id="or-sep"><span>or</span></div>
+        </div>
+        <div id="password-block">
+          <label class="field" for="login-email">Email</label>
+          <input type="email" id="login-email" placeholder="name@company.com" autocomplete="username" />
+          <div style="height:12px"></div>
+          <div id="pw-fields">
+            <label class="field" for="login-password">Password</label>
+            <input type="password" id="login-password" placeholder="Password" autocomplete="current-password" />
+            <div style="height:10px"></div>
+            <p class="muted" style="font-size:12px;margin:0 0 12px">Sign in with your email and password (both required).</p>
+            <button id="login-btn" class="primary block">Log in</button>
+          </div>
+          <div id="code-fields" class="hidden">
+            <p class="muted" id="code-note" style="font-size:12px;margin:0 0 12px">We'll email you a 6-digit code. It works once, for 10 minutes.</p>
+            <button id="code-send" class="primary block" type="button">Email me a code</button>
+            <div id="code-entry" class="hidden">
+              <label class="field" for="login-code">Code from the email</label>
+              <input type="text" id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" />
+              <div style="height:12px"></div>
+              <button id="code-verify" class="primary block" type="button">Sign in</button>
+              <button id="code-resend" class="linkbtn" type="button">Send a new code</button>
+            </div>
+          </div>
+          <button id="mode-toggle" class="linkbtn hidden" type="button">Email me a sign-in code instead</button>
+        </div>
+        <div class="error" id="login-error" role="alert"></div>
       </div>
     </section>
   </div>
@@ -43,6 +65,11 @@
         <div><div class="nm">Talo</div><div class="by">by Hevo</div></div>
       </div>
       <div class="team-tag docs-only">Writers hiring</div>
+      <!-- Two teams on one site: the team this page works in. Shown only to people in both teams. -->
+      <div class="team-switch hidden" id="team-switch">
+        <label class="field" for="team-select">Team</label>
+        <select id="team-select" aria-label="Team"></select>
+      </div>
       <div class="nav-label">Console</div>
       <button class="nav-item on" data-view="overview" data-icon="grid">Overview</button>
       <button class="nav-item" data-view="questions" data-icon="list">Question bank <span class="badge-n" id="nav-q">0</span></button>
@@ -142,12 +169,13 @@
           <section class="card mgr-only">
             <div class="card-head"><h2>Add a question</h2></div>
             <div class="card-body">
-              <p class="muted support-only" style="margin:0 0 14px">Write a question in plain language and paste the reference answer. On save, AI builds a sample-data table (for SQL) and a grading rubric — never shown to candidates. Tick <em>Every candidate</em> for a question everyone must get; it counts toward that type's questions in Assessment length, and the rest are drawn at random.</p>
+              <p class="muted support-only" style="margin:0 0 14px">Write a question in plain language and paste the reference answer. On save, AI builds a sample-data table (for SQL) and a grading rubric — never shown to candidates. Tick <em>Every candidate</em> for a question everyone must get; it counts toward that type's questions in Assessment length, and the rest are drawn at random. <em>Part 2</em> questions are used only when <em>Two parts</em> is on (Resumes → Assessment settings).</p>
               <p class="muted docs-only" style="margin:0 0 14px">Pick the part, write the question exactly as candidates should see it, and set its marks and word limit. AI reads each answer as a whole and gives marks with a short reason. A model answer and marking guidance can come with Bulk import; AI treats a model answer as one acceptable version. Tick <em>Every candidate</em> for a question everyone must get; the rest of the part is drawn at random. In Part 1 the random questions come first in a shuffled order and the <em>Every candidate</em> ones come last.</p>
               <div class="qform-row">
                 <div><label class="field" for="q-category">Type</label><select id="q-category"><option value="sql">SQL</option><option value="python">Python</option><option value="dsa">DSA</option><option value="scenario">Scenario</option></select></div>
                 <div><label class="field" for="q-marks">Marks</label><input type="text" id="q-marks" placeholder="auto by type" /></div>
-                <div class="docs-only"><label class="field" for="q-wordlimit">Word limit</label><input type="number" id="q-wordlimit" min="50" max="10000" step="50" placeholder="default" /></div>
+                <div class="support-only"><label class="field" for="q-part">Part</label><select id="q-part"><option value="1" selected>Part 1 · closed book</option><option value="2">Part 2 · open book</option></select></div>
+                <div><label class="field" for="q-wordlimit">Word limit</label><input type="number" id="q-wordlimit" min="50" max="10000" step="50" placeholder="default" /></div>
                 <div><label class="field" for="q-required">Every candidate</label><label class="check-inline"><input type="checkbox" id="q-required" /> <span>Always include</span></label></div>
                 <div class="support-only"><label class="field" for="q-difficulty">Difficulty</label><select id="q-difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></div>
               </div>
@@ -166,7 +194,7 @@
               <div id="enrich-all-status" class="notice hidden"></div>
               <details style="margin-top:16px">
                 <summary>Bulk import (JSON) — optional</summary>
-                <p class="muted support-only" style="margin:10px 0 6px;font-size:12.5px">Pick a .json file (easiest), or paste the JSON below. Then click "Enrich all with AI".</p>
+                <p class="muted support-only" style="margin:10px 0 6px;font-size:12.5px">Pick a .json file (easiest), or paste the JSON below. Then click "Enrich all with AI". Optional per question: <code>part</code> (1 = closed book, the default; 2 = open book Part 2) and <code>wordLimit</code> (empty = the default in Assessment settings).</p>
                 <p class="muted docs-only" style="margin:10px 0 6px;font-size:12.5px">Pick a .json file, or paste the JSON below. Each question needs <code>part</code> (1 or 2) and <code>prompt</code>; <code>marks</code>, <code>wordLimit</code>, <code>referenceAnswer</code> and <code>guidance</code> (for the grader only) and <code>required</code> (true = every candidate gets it) are optional. Questions already in the bank are skipped. Example: <code>{"questions":[{"part":1,"prompt":"Rewrite this error message…","marks":5,"wordLimit":150}]}</code></p>
                 <input type="file" id="bulk-json-file" accept=".json,application/json" style="margin-bottom:10px" />
                 <textarea id="bulk-json" placeholder='{"questions":[{"category":"sql","prompt":"...","referenceAnswer":"..."}]}'></textarea>
@@ -237,6 +265,48 @@
               <div id="duration-status" class="notice hidden"></div>
             </div>
           </section>
+          <section class="card" id="features-card">
+            <div class="card-head"><h2>Assessment settings</h2><div class="r muted" style="font-size:12.5px;align-self:center">The same features on both sites — switch each one on or off</div></div>
+            <div class="card-body" id="features-form">
+              <p class="muted" style="margin:0 0 12px">Changes apply to candidates who <strong>start after you save</strong>; a test that is already running keeps the settings it started with.</p>
+              <div class="feat-list">
+                <div class="feat-row support-only">
+                  <label class="check-inline"><input type="checkbox" id="feat-two-part" /> <span><strong>Two parts</strong> — Part 1 closed book, then Part 2 open book</span></label>
+                  <p class="muted feat-help">Part 2 opens when Part 1 is submitted, with its own timer. Candidates may look things up and copy or paste; tab switches and pastes are recorded. Part 2 questions come from the bank questions marked <em>Part 2</em> (Question bank → Part).</p>
+                  <div class="feat-sub feat-p2-only">
+                    <div><label class="field" for="feat-p2-q">Part 2 questions</label><input type="number" id="feat-p2-q" min="1" max="20" step="1" style="width:110px" /></div>
+                    <div><label class="field" for="feat-p2-min">Part 2 minutes</label><input type="number" id="feat-p2-min" min="5" max="240" step="5" style="width:110px" /></div>
+                    <span class="muted" id="feat-p2-pool" style="align-self:center"></span>
+                  </div>
+                </div>
+                <div class="feat-row support-only">
+                  <label class="check-inline"><input type="checkbox" id="feat-pinned-last" /> <span><strong>Chosen questions last</strong> — random questions first, <em>Every candidate</em> questions always at the end</span></label>
+                  <p class="muted feat-help">Off: the whole set is shuffled. On: like the writers' test, where the editing tasks are always Q11–Q12.</p>
+                </div>
+                <div class="feat-row support-only">
+                  <div class="feat-sub" style="margin:0">
+                    <div><label class="field" for="feat-word-limit">Word limit per answer (default)</label><input type="number" id="feat-word-limit" min="50" max="10000" step="50" style="width:140px" /></div>
+                  </div>
+                  <p class="muted feat-help">Used for every question without its own limit. A question can set its own (Question bank → View → Word limit).</p>
+                </div>
+                <div class="feat-row docs-only">
+                  <p class="muted feat-help" style="margin:0"><strong>Built into the writers' test:</strong> two parts (closed book, then open book with a PRD), word limits per answer, and the fixed order (random questions first, editing tasks last).</p>
+                </div>
+                <div class="feat-row">
+                  <label class="check-inline"><input type="checkbox" id="feat-ai-all" /> <span><strong>AI-likelihood on every answer</strong> — for the panel only</span></label>
+                  <p class="muted feat-help">An estimate of how AI-generated each answer looks, shown in the candidate's detail and the full CSV. Part 2 answers always get it. It never changes the marks on Part 2 or on SQL/Python answers.</p>
+                </div>
+                <div class="feat-row">
+                  <label class="check-inline"><input type="checkbox" id="feat-interview" /> <span><strong>AI interview guide on shortlist</strong></span></label>
+                  <p class="muted feat-help">When a candidate is shortlisted, AI writes 5–6 interview questions from their resume and answers, each with a model answer for the interviewer. Off: no guide, and the Generate button is hidden.</p>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px">
+                <button id="features-save-btn" class="primary">Save settings</button>
+              </div>
+              <div id="features-status" class="notice hidden"></div>
+            </div>
+          </section>
           <section class="card">
             <div class="card-head"><h2>Colleges</h2><div class="r muted" style="font-size:12.5px;align-self:center">Rename or add colleges — used when uploading and for grouping</div></div>
             <div class="card-body">
@@ -268,10 +338,48 @@
 
         <!-- Access / members -->
         <section class="view hidden" id="view-access">
-          <section class="card">
-            <div class="card-head"><h2>Add panel member</h2></div>
+          <section class="card" id="invite-card">
+            <div class="card-head"><h2>Invite someone</h2></div>
             <div class="card-body">
-              <p class="muted" style="margin:0 0 14px">Create a login for a panel member or another manager. They sign in with the email and password below. Managers have full access; members can view, grade, shortlist, reject and export.</p>
+              <p class="muted" style="margin:0 0 14px">Make a one-use link for a panel member or another manager. They open it and sign in with Google, or with a code emailed to them, for that email: no password to share. Links work for 7 days. Managers have full access; members can view, grade, shortlist, reject and export.</p>
+              <div id="invite-setup" class="notice warn hidden" style="margin:0 0 14px">Neither Google sign-in nor email is set up on this site yet, so invites can't be accepted. Add <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code>, or an email provider (see the README), or create a login with a password below.</div>
+              <div class="qform-row">
+                <div><label class="field" for="inv-email">Email</label><input type="email" id="inv-email" placeholder="name@company.com" autocomplete="off" /></div>
+                <div><label class="field" for="inv-role">Access</label><select id="inv-role"><option value="member">Panel member</option><option value="manager">Manager (full)</option></select></div>
+              </div>
+              <div class="btn-row"><button id="inv-btn" class="primary">Create invite link</button></div>
+              <div id="inv-status" class="notice hidden"></div>
+              <div id="inv-link-row" class="inv-link-row hidden">
+                <input type="text" id="inv-link" readonly aria-label="Invite link" />
+                <button id="inv-copy" class="secondary" type="button">Copy link</button>
+              </div>
+              <div class="table-wrap" style="margin-top:16px">
+                <table id="invite-table">
+                  <thead><tr><th>Email</th><th>Access</th><th>Status</th><th>Invited by</th><th>Expires</th><th style="text-align:right">Actions</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+          <section class="card" id="signin-settings-card">
+            <div class="card-head"><h2>Sign-in options</h2></div>
+            <div class="card-body">
+              <label class="switch-row"><input type="checkbox" id="ss-email-code" /> <span><strong>Email codes</strong><br><span class="muted" style="font-size:12.5px" id="ss-email-note">Staff can sign in with a one-time code sent to their email: for people without Google, or without a password.</span></span></label>
+              <div style="height:16px"></div>
+              <label class="field" for="ss-domains">Join by email domain</label>
+              <p class="muted" style="font-size:12.5px;margin:0 0 8px">Anyone with an email on these domains can join as a <strong>panel member</strong> without an invite (with Google, only a Google Workspace account on that domain). Separate with commas, e.g. <code>yourcompany.com</code>. Leave empty to require an invite. To keep someone out later, <strong>Disable</strong> them: deleting lets them join again.</p>
+              <div class="inv-link-row" style="margin-top:0">
+                <input type="text" id="ss-domains" placeholder="yourcompany.com" autocomplete="off" />
+                <button id="ss-domains-save" class="secondary" type="button">Save domains</button>
+              </div>
+              <div id="ss-status" class="notice hidden"></div>
+            </div>
+          </section>
+          <section class="card">
+            <details id="password-create">
+            <summary class="card-head"><h2>Create a login with a password</h2></summary>
+            <div class="card-body">
+              <p class="muted" style="margin:0 0 14px">For someone who can't use Google: they sign in with the email and password below.</p>
               <div class="qform-row">
                 <div><label class="field" for="m-name">Name</label><input type="text" id="m-name" placeholder="e.g. Priya Sharma" autocomplete="off" /></div>
                 <div><label class="field" for="m-email">Email</label><input type="email" id="m-email" placeholder="name@company.com" autocomplete="off" /></div>
@@ -281,14 +389,15 @@
                 <div><label class="field" for="m-role">Access</label><select id="m-role"><option value="member">Panel member</option><option value="manager">Manager (full)</option></select></div>
               </div>
               <div class="btn-row"><button id="m-add-btn" class="primary">Create member</button></div>
-              <div id="m-status" class="notice hidden"></div>
             </div>
+            </details>
           </section>
           <section class="card">
             <div class="card-head"><h2>Members</h2><div class="r muted" style="font-size:12.5px;align-self:center">Everyone who can sign in to this admin page</div></div>
+            <div id="m-status" class="notice hidden" style="margin:0 16px 12px"></div>
             <div class="table-wrap">
               <table id="member-table">
-                <thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Status</th><th>Created</th><th style="text-align:right">Actions</th></tr></thead>
+                <thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Signs in with</th><th>Status</th><th>Last sign-in</th><th style="text-align:right">Actions</th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>
@@ -318,6 +427,6 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=60"></script>
+  <script src="/admin/admin.js?v=65"></script>
 </body>
 </html>

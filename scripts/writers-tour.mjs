@@ -23,7 +23,7 @@ const shot = (name) => page.screenshot({ path: `${OUT}/${name}.png`, fullPage: t
 const step = (msg) => console.log('•', msg);
 
 // ---- Candidate ----
-await page.goto(BASE + '/');
+await page.goto(BASE + '/writers/');
 await page.waitForTimeout(500);
 await shot('01-login');
 step('login page: ' + (await page.textContent('.hero-title')));

@@ -201,14 +201,15 @@ describe('admin input validation and fixes', () => {
     expect((await req('/api/admin/members', post(admin, { name: 'S', email: 's@x.com', password: 'long-enough-1', role: 'member' }))).status).toBe(200);
   });
 
-  it('revoking a candidate who never started only blocks them; restoring lets them start normally', async () => {
+  it('revoking a candidate who never started blocks and rejects them; restoring lets them start normally', async () => {
     await seedCandidate('rv', 'rv@x.com', 'part2_ready');
     const admin = await adminCookie();
     await req('/api/admin/candidates/rv/revoke', post(admin));
     const at = await env.DB.prepare("SELECT part1_submitted_at FROM attempts WHERE candidate_id = 'rv'").first<any>();
     expect(at?.part1_submitted_at ?? null).toBeNull();
-    expect((await env.DB.prepare("SELECT status FROM candidates WHERE id = 'rv'").first<any>()).status).toBe('part2_ready');
+    expect((await env.DB.prepare("SELECT status FROM candidates WHERE id = 'rv'").first<any>()).status).toBe('rejected');
     await req('/api/admin/candidates/rv/unrevoke', post(admin));
+    expect((await env.DB.prepare("SELECT status FROM candidates WHERE id = 'rv'").first<any>()).status).toBe('part2_ready');
     const c = (await candidateCookie('rv@x.com')).cookie;
     expect((await req('/api/candidate/part1/start', post(c))).status).toBe(200);
   });

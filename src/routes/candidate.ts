@@ -2,7 +2,8 @@ import type { Env, Candidate } from '../types';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
 import { getCandidateByEmail, getCandidateById, getAttempt, ensureAttempt, newId, ensureQuestionHintCol, ensureQuestionDeletedCol } from '../lib/db';
-import { assignPart1Questions } from '../lib/randomize';
+import { assignPart1Questions, assignSupportPart2, SupportPart2TooSmall } from '../lib/randomize';
+import { getFeatures, ensureFeatureCols, attemptTwoPart, answerCharCap } from '../lib/features';
 import { getSupportCounts, totalQuestions } from '../lib/supportconfig';
 import { startPart, heartbeat, markSubmitted, logTabSwitch, durationSeconds } from '../lib/timer';
 import { isDocs } from '../lib/team';
@@ -15,10 +16,13 @@ import { handleDocsCandidateRoute, ensureDocsAttemptCols, maxPauseSeconds, testI
  * inspect element. Grading happens later, admin-side only.
  */
 
-// Client limits answers to 1000 words; the server enforces a hard character cap
-// too so a crafted request can't bloat the database or grading cost. ~1000 words
-// of prose runs ~6-7k chars; 15000 leaves generous headroom for code/formatting.
-const MAX_ANSWER_CHARS = 15000;
+// The page limits each answer to its word limit (the question's own, else the default
+// in Assessment settings, 1,000 words); the server enforces a hard character cap too
+// (answerCharCap: at least 15,000, more for a higher limit) so a crafted request can't
+// bloat the database or grading cost.
+
+/** Support Part 2 events (pastes, typing metrics, leaving the tab) the page may send. */
+const PART2_EVENT_TYPES = new Set(['tab_hidden', 'window_blur', 'fullscreen_exited', 'paste', 'metrics']);
 
 async function requireCandidate(env: Env, request: Request): Promise<{ candidate: Candidate; session: CandidateSession } | null> {
   const session = await getCandidateSession(env, request);
@@ -66,7 +70,11 @@ export async function handleCandidateRoute(
     // A manager-granted retake clears the start time, which re-opens login.
     const at = (await getAttempt(env, candidate.id)) as Record<string, unknown> | null;
     const alreadyStarted = !!(at && at.part1_started_at);
-    if (alreadyStarted) {
+    // Two-part attempts (Assessment settings → Two parts): the one gap where signing in
+    // again is allowed is between the parts (Part 1 closed, Part 2 not started), as on
+    // the writers' site.
+    const betweenParts = !!(at && Number(at.two_part) === 1 && at.part1_submitted_at && !at.part2_started_at && !at.part2_submitted_at);
+    if (alreadyStarted && !betweenParts) {
       const count = Number(at?.login_count ?? 0);
       // Record every blocked attempt — the admin portal's Flags panel surfaces these.
       try {
@@ -92,29 +100,42 @@ export async function handleCandidateRoute(
 
   // Sign out (no session needed): used by the end screen's "different candidate" button.
   if (path === '/api/candidate/logout' && request.method === 'POST') {
-    return withCookie(json({ ok: true }), clearCandidateSessionCookie());
+    return withCookie(json({ ok: true }), clearCandidateSessionCookie(env));
   }
 
   // Public, pre-login config so the intro page can show the live assessment
   // length (which the admin can change). No candidate data is exposed here.
   if (path === '/api/candidate/config' && request.method === 'GET') {
-    return json({ assessmentMinutes: Math.round((await durationSeconds(env, 'part1')) / 60), questions: totalQuestions(await getSupportCounts(env)) });
+    const f = await getFeatures(env);
+    const p1min = Math.round((await durationSeconds(env, 'part1')) / 60);
+    const p1q = totalQuestions(await getSupportCounts(env));
+    return json({
+      assessmentMinutes: p1min,
+      questions: p1q,
+      wordLimit: f.wordLimit,
+      twoPart: f.twoPart,
+      ...(f.twoPart ? { parts: { part1: { questions: p1q, minutes: p1min }, part2: { questions: f.part2Questions, minutes: f.part2Minutes } } } : {}),
+    });
   }
 
   const auth = await requireCandidate(env, request);
   if (!auth) return json({ error: 'Not logged in' }, { status: 401 });
   const { candidate, session } = auth;
   await ensureDocsAttemptCols(env); // deadlines, reopen time, sitting ids (shared columns)
+  await ensureFeatureCols(env); // two_part, word limits, Part 2 copies
   const at = (await getAttempt(env, candidate.id)) as Record<string, unknown> | null;
+  const features = await getFeatures(env);
+  const twoPart = attemptTwoPart(env, at, features);
   // One browser per sitting: once the test is started, only the sign-in that started
-  // it may continue; a Resume/Retake voids every earlier sign-in.
-  const sitting = sittingStatus(at, session, false);
+  // it may continue; a Resume/Retake voids every earlier sign-in. A two-part attempt
+  // follows the writers' rule (any sign-in may continue between the parts).
+  const sitting = sittingStatus(at, session, twoPart && Number(at?.two_part) === 1);
   if (sitting !== 'ok') return sittingRefused(sitting);
 
   if (path === '/api/candidate/me' && request.method === 'GET') {
     // attempt carries timers + tab-switch counts only — no scores.
     // Stage only (not started / in progress / submitted): never the hiring outcome.
-    return json({ candidate: { name: candidate.name, email: candidate.email, status: candidateStage(candidate.status) }, attempt: publicAttempt(at) });
+    return json({ candidate: { name: candidate.name, email: candidate.email, status: candidateStage(candidate.status) }, attempt: publicAttempt(at), twoPart });
   }
 
   // --- The test: one closed-book, timed part (Part 1) ---
@@ -124,24 +145,50 @@ export async function handleCandidateRoute(
   const started = !!at?.part1_started_at;
   const closed = !!at?.part1_submitted_at;
   const pastDeadline = () => !!at?.part1_deadline_at && Date.now() > Date.parse(String(at.part1_deadline_at));
-  const finish = async () => {
-    await markSubmitted(env, candidate.id, 'part1');
-    // Single-part test: closing Part 1 finalizes the whole assessment. Guarded so a
-    // late or duplicate close can't revert an admin-set status.
-    await env.DB.prepare("UPDATE candidates SET status = 'submitted' WHERE id = ? AND status IN ('part2_ready','in_progress')").bind(candidate.id).run();
+  // The whole test is over: both parts closed, the candidate ready for grading.
+  // Guarded so a late or duplicate close can't revert an admin-set status.
+  const finishAll = async () => {
+    await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE attempts SET part1_submitted_at = COALESCE(part1_submitted_at, datetime('now')), part2_submitted_at = CASE WHEN two_part = 1 THEN COALESCE(part2_submitted_at, datetime('now')) ELSE part2_submitted_at END WHERE candidate_id = ?"
+      ).bind(candidate.id),
+      env.DB.prepare("UPDATE candidates SET status = 'submitted' WHERE id = ? AND status IN ('part2_ready','in_progress')").bind(candidate.id),
+    ]);
   };
+  // Closing Part 1: a single-part test is then finished; a two-part test moves on to
+  // Part 2 (the candidate stays in progress until Part 2 is closed).
+  const attemptHasPart2 = Number(at?.two_part) === 1;
+  const finish = async () => {
+    if (!attemptHasPart2) return finishAll();
+    await markSubmitted(env, candidate.id, 'part1');
+  };
+  const wordLimitOf = (wl: number | null | undefined) => (wl && wl > 0 ? wl : features.wordLimit);
   // Only prompt, category, sample data and hint go to the browser — never the
   // reference answer, expected output, rubric, checkpoints or marks.
   const questionsFor = async () => {
     const rows = await env.DB.prepare(
-      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, pa2.answer_text AS answer
+      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, pa2.answer_text AS answer
        FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers pa2 ON pa2.candidate_id = pa.candidate_id AND pa2.question_id = qb.id
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(candidate.id)
-      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; answer: string | null }>();
-    return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, answer: q.answer ?? '' }));
+      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; answer: string | null }>();
+    return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '' }));
+  };
+  // Part 2 (open book): the candidate's copies, with the sample data and hint of the
+  // bank question each came from. Never the reference answer, rubric or marks.
+  const part2QuestionsFor = async () => {
+    const rows = await env.DB.prepare(
+      `SELECT pq.id, pq.based_on_skill AS category, pq.prompt, pq.word_limit, qb.sample_data, qb.hint, a.answer_text AS answer
+       FROM part2_questions pq
+       LEFT JOIN question_bank qb ON qb.id = pq.source_question_id
+       LEFT JOIN part2_answers a ON a.candidate_id = pq.candidate_id AND a.question_id = pq.id
+       WHERE pq.candidate_id = ? ORDER BY pq.position`
+    )
+      .bind(candidate.id)
+      .all<{ id: string; category: string | null; prompt: string; word_limit: number | null; sample_data: string | null; hint: string | null; answer: string | null }>();
+    return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '' }));
   };
 
   // Prepare = assign the question set without starting the clock. It never returns
@@ -173,6 +220,9 @@ export async function handleCandidateRoute(
     await env.DB.batch([
       env.DB.prepare('UPDATE attempts SET part1_deadline_at = ? WHERE candidate_id = ? AND part1_deadline_at IS NULL')
         .bind(new Date(Date.now() + (seconds + maxPauseSeconds(env)) * 1000).toISOString(), candidate.id),
+      // Whether this attempt has a Part 2 is fixed now, from Assessment settings, so a
+      // change to the setting mid-drive never alters a test that is already running.
+      env.DB.prepare('UPDATE attempts SET two_part = ? WHERE candidate_id = ? AND two_part IS NULL').bind(features.twoPart ? 1 : 0, candidate.id),
       env.DB.prepare('UPDATE attempts SET part1_reopen_until = NULL WHERE candidate_id = ?').bind(candidate.id),
       env.DB.prepare("UPDATE candidates SET status = 'in_progress' WHERE id = ? AND status = 'part2_ready'").bind(candidate.id),
     ]);
@@ -191,12 +241,12 @@ export async function handleCandidateRoute(
     const questionId = body.questionId;
     if (typeof questionId !== 'string' || !questionId || questionId.length > 64) return json({ error: 'questionId required' }, { status: 400 });
     // Ownership: the question must actually be assigned to this candidate.
-    const owned = await env.DB.prepare('SELECT 1 FROM part1_assignments WHERE candidate_id = ? AND question_id = ?')
+    const owned = await env.DB.prepare('SELECT qb.word_limit FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id WHERE pa.candidate_id = ? AND pa.question_id = ?')
       .bind(candidate.id, questionId)
-      .first();
+      .first<{ word_limit: number | null }>();
     if (!owned) return json({ error: 'This question is not part of your assessment.' }, { status: 403 });
     if (started && !closed && pastDeadline()) { await finish(); return json({ error: 'Time is up. Your assessment has been submitted.', closed: true }, { status: 409 }); }
-    const text = String(body.answerText ?? '').slice(0, MAX_ANSWER_CHARS); // hard server cap
+    const text = String(body.answerText ?? '').slice(0, answerCharCap(wordLimitOf(owned.word_limit))); // hard server cap
     // Saved only if, at the moment of writing, the test is running and before its end
     // time. The condition is inside the INSERT, so a request already in flight when
     // the test closed can't slip in.
@@ -237,12 +287,114 @@ export async function handleCandidateRoute(
   if (path === '/api/candidate/part1/submit' && request.method === 'POST') {
     if (!started) return json({ error: 'The assessment has not started.' }, { status: 409 });
     await finish();
+    // Two parts: Part 2 is next, on this same sign-in.
+    if (attemptHasPart2) return json({ ok: true, next: 'part2' });
     // The test is over: sign this browser out, so a shared lab PC is ready for the
     // next candidate and this session can't be reused.
-    return withCookie(json({ ok: true }), clearCandidateSessionCookie());
+    return withCookie(json({ ok: true }), clearCandidateSessionCookie(env));
   }
 
-  // Parts 2 and 3 are retired on this site: their candidate routes are switched off,
-  // so nobody can add them to their own test.
+  // ---------------- Part 2: open book (Assessment settings → Two parts) ----------------
+  // Same rules as the writers' Part 2: it opens only once Part 1 is closed, has its own
+  // clock and hard end time, and leaving the tab or pasting is allowed and logged.
+  // Ends the whole test: "Submit" in Part 2, and the page when a reload or leaving full
+  // screen in Part 1 closes the assessment early.
+  if (path === '/api/candidate/part2/submit' && request.method === 'POST') {
+    if (!started) return json({ error: 'The assessment has not started.' }, { status: 409 });
+    await finishAll();
+    return withCookie(json({ ok: true }), clearCandidateSessionCookie(env));
+  }
+  if (path.startsWith('/api/candidate/part2/') && attemptHasPart2) {
+    const p2Started = !!at?.part2_started_at;
+    const p2Closed = !!at?.part2_submitted_at;
+    const p2PastDeadline = () => !!at?.part2_deadline_at && Date.now() > Date.parse(String(at.part2_deadline_at));
+    const gate = (): Response | null => {
+      if (!closed) return json({ error: 'Finish Part 1 first.' }, { status: 409 });
+      if (p2Closed) return json({ error: 'Part 2 is closed.', closed: true }, { status: 409 });
+      return null;
+    };
+    const notReady = (err: unknown): Response => {
+      if (err instanceof SupportPart2TooSmall) {
+        console.error('Support Part 2 bank too small:', err.message);
+        return json({ error: 'Part 2 is not ready yet. Please tell the invigilator.' }, { status: 409 });
+      }
+      throw err;
+    };
+
+    if (path === '/api/candidate/part2/prepare' && request.method === 'POST') {
+      const blocked = gate(); if (blocked) return blocked;
+      try { await assignSupportPart2(env, candidate.id); } catch (err) { return notReady(err); }
+      return json({ questions: [], ready: true });
+    }
+
+    if (path === '/api/candidate/part2/start' && request.method === 'POST') {
+      const blocked = gate(); if (blocked) return blocked;
+      try { await assignSupportPart2(env, candidate.id); } catch (err) { return notReady(err); }
+      if (!(await bindSitting(env, candidate.id, 'part2', session.sid))) return sittingRefused('other');
+      await startPart(env, candidate.id, 'part2');
+      const seconds = await durationSeconds(env, 'part2');
+      await env.DB.batch([
+        env.DB.prepare('UPDATE attempts SET part2_deadline_at = ? WHERE candidate_id = ? AND part2_deadline_at IS NULL')
+          .bind(new Date(Date.now() + (seconds + maxPauseSeconds(env)) * 1000).toISOString(), candidate.id),
+        env.DB.prepare("UPDATE candidates SET status = 'in_progress' WHERE id = ? AND status = 'part2_ready'").bind(candidate.id),
+      ]);
+      return json({ ok: true, durationSeconds: seconds, questions: await part2QuestionsFor() });
+    }
+
+    if (path === '/api/candidate/part2/questions' && request.method === 'GET') {
+      if (!p2Started) return json({ error: 'Part 2 has not started.' }, { status: 409 });
+      return json({ questions: await part2QuestionsFor() });
+    }
+
+    if (path === '/api/candidate/part2/answer' && request.method === 'POST') {
+      const body = await request.json<{ questionId?: unknown; answerText?: unknown }>().catch(() => ({} as { questionId?: unknown; answerText?: unknown }));
+      const questionId = body.questionId;
+      if (typeof questionId !== 'string' || !questionId || questionId.length > 64) return json({ error: 'questionId required' }, { status: 400 });
+      const owned = await env.DB.prepare('SELECT word_limit FROM part2_questions WHERE candidate_id = ? AND id = ?').bind(candidate.id, questionId).first<{ word_limit: number | null }>();
+      if (!owned) return json({ error: 'This question is not part of your assessment.' }, { status: 403 });
+      if (p2Started && !p2Closed && p2PastDeadline()) { await finishAll(); return json({ error: 'Time is up. Your assessment has been submitted.', closed: true }, { status: 409 }); }
+      const text = String(body.answerText ?? '').slice(0, answerCharCap(wordLimitOf(owned.word_limit)));
+      const r = await env.DB.prepare(
+        `INSERT INTO part2_answers (candidate_id, question_id, answer_text)
+         SELECT ?, ?, ? WHERE EXISTS (
+           SELECT 1 FROM attempts WHERE candidate_id = ? AND part2_started_at IS NOT NULL AND part2_submitted_at IS NULL
+             AND (part2_deadline_at IS NULL OR part2_deadline_at > ?))
+         ON CONFLICT (candidate_id, question_id)
+         DO UPDATE SET answer_text = excluded.answer_text, updated_at = datetime('now'),
+           ai_score = NULL, ai_reasoning = NULL, deductions = NULL, ai_content_pct = NULL, scored_at = NULL`
+      ).bind(candidate.id, questionId, text, candidate.id, new Date().toISOString()).run();
+      if (!r.meta?.changes) return json({ error: 'Part 2 is not running, so this answer was not saved.', closed: true }, { status: 409 });
+      const left = await heartbeat(env, candidate.id, 'part2');
+      if (left <= 0) { await finishAll(); return json({ ok: true, closed: true }); }
+      return json({ ok: true });
+    }
+
+    if (path === '/api/candidate/part2/heartbeat' && request.method === 'POST') {
+      if (p2Started && !p2Closed && p2PastDeadline()) { await finishAll(); return json({ remainingSeconds: 0, closed: true }); }
+      const remaining = await heartbeat(env, candidate.id, 'part2');
+      if (remaining <= 0 && p2Started) await finishAll();
+      return json({ remainingSeconds: remaining });
+    }
+
+    if (path === '/api/candidate/part2/tab-switch' && request.method === 'POST') {
+      // Logged only — Part 2 never blocks. Typing metrics may arrive up to 2 minutes
+      // after the part closed (the page sends them at submit or time-out).
+      const body = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+      const type = typeof body.type === 'string' ? body.type : '';
+      if (!PART2_EVENT_TYPES.has(type) || !p2Started) return json({ ok: true });
+      if (p2Closed) {
+        const closedMs = Date.parse(String(at?.part2_submitted_at).replace(' ', 'T') + (String(at?.part2_submitted_at).endsWith('Z') ? '' : 'Z'));
+        if (!(type === 'metrics' && Number.isFinite(closedMs) && Date.now() - closedMs <= 120_000)) return json({ ok: true });
+      }
+      const n = (v: unknown, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(0, Math.round(v))) : undefined);
+      await logTabSwitch(env, candidate.id, 'part2', type, {
+        chars: n(body.chars, 200000), typed: n(body.typed, 200000), pasted: n(body.pasted, 200000), pastes: n(body.pastes, 1000), ms: n(body.ms, 24 * 3600 * 1000),
+        questionId: typeof body.questionId === 'string' ? body.questionId.slice(0, 64) : undefined,
+      });
+      return json({ ok: true });
+    }
+  }
+
+  // Part 3 is retired on this site, and Part 2 exists only on a two-part attempt.
   return json({ error: 'Not found' }, { status: 404 });
 }

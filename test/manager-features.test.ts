@@ -163,14 +163,14 @@ for (const site of [support, writers]) {
     });
   });
 
-  describe(`${site.name}: Revoke access can also reject`, () => {
+  describe(`${site.name}: Revoke access always rejects`, () => {
     let a: string;
     beforeEach(async () => { a = await site.setup(); await seedCandidate('r1', 'r1@x.com'); await seedCandidate('r2', 'r2@x.com'); });
 
-    it('revoke + reject marks Rejected; Restore access puts the status back', async () => {
+    it('revoke marks Rejected; Restore access puts the status back', async () => {
       await site.sit('r1@x.com');
       const st = async (id: string) => (await env.DB.prepare('SELECT status, access_revoked FROM candidates WHERE id = ?').bind(id).first<any>());
-      expect((await site.call('/api/admin/candidates/r1/revoke', post(a, { reject: true }))).status).toBe(200);
+      expect((await site.call('/api/admin/candidates/r1/revoke', post(a))).status).toBe(200);
       expect(await st('r1')).toMatchObject({ status: 'rejected', access_revoked: 1 });
       expect((await env.DB.prepare("SELECT detail FROM admin_audit WHERE action = 'revoke'").first<any>()).detail).toContain('Rejected');
       expect((await site.call('/api/admin/candidates/r1/unrevoke', post(a))).status).toBe(200);
@@ -178,13 +178,11 @@ for (const site of [support, writers]) {
       expect(await st('r1')).toMatchObject({ status: 'submitted', access_revoked: 0 });
     });
 
-    it('revoke without reject leaves the status; a candidate who never started stays Not started', async () => {
+    it('a candidate who never started is rejected too, and goes back to Not started on Restore; an old reject:false is ignored', async () => {
       expect((await site.call('/api/admin/candidates/r2/revoke', post(a, { reject: false }))).status).toBe(200);
-      expect(await env.DB.prepare('SELECT status, access_revoked FROM candidates WHERE id = ?').bind('r2').first<any>()).toMatchObject({ status: 'part2_ready', access_revoked: 1 });
+      expect(await env.DB.prepare('SELECT status, access_revoked, status_before_revoke FROM candidates WHERE id = ?').bind('r2').first<any>()).toMatchObject({ status: 'rejected', access_revoked: 1, status_before_revoke: 'part2_ready' });
       await site.call('/api/admin/candidates/r2/unrevoke', post(a));
-      await site.call('/api/admin/candidates/r2/revoke', post(a, { reject: true }));
-      await site.call('/api/admin/candidates/r2/unrevoke', post(a));
-      expect(await env.DB.prepare('SELECT status FROM candidates WHERE id = ?').bind('r2').first<any>()).toMatchObject({ status: 'part2_ready' });
+      expect(await env.DB.prepare('SELECT status, access_revoked FROM candidates WHERE id = ?').bind('r2').first<any>()).toMatchObject({ status: 'part2_ready', access_revoked: 0 });
     });
   });
 }

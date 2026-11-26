@@ -46,7 +46,7 @@ const MAX_EVENTS_PER_PART = 300;
 
 /** Writers-only columns, added on first use (works whether or not a migration ran). */
 export async function ensureDocsAttemptCols(env: Env): Promise<void> {
-  await ensureOnce('docs.attempt_deadlines', async () => {
+  await ensureOnce(env.DB, 'docs.attempt_deadlines', async () => {
     const cols = await env.DB.prepare('PRAGMA table_info(attempts)').all<{ name: string }>();
     const have = new Set((cols.results ?? []).map((c) => c.name));
     if (!have.has('part1_deadline_at')) await addColumn(env, 'ALTER TABLE attempts ADD COLUMN part1_deadline_at TEXT');
@@ -287,7 +287,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
   }
 
   if (path === '/api/candidate/logout' && request.method === 'POST') {
-    return withCookie(json({ ok: true }), clearCandidateSessionCookie());
+    return withCookie(json({ ok: true }), clearCandidateSessionCookie(env));
   }
 
   // Public, pre-login: the test's shape, so the intro page shows the live numbers.
@@ -486,7 +486,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
     if (!at?.part1_started_at) return json({ error: 'The assessment has not started.' }, { status: 409 });
     await finishAssessment(env, candidate.id);
     // The test is over: sign this browser out (shared lab PCs, no reuse of the session).
-    return withCookie(json({ ok: true }), clearCandidateSessionCookie());
+    return withCookie(json({ ok: true }), clearCandidateSessionCookie(env));
   }
 
   return json({ error: 'Not found' }, { status: 404 });

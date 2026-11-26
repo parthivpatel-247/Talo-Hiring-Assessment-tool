@@ -1,7 +1,7 @@
 // Browser check of how the pages behave when the server asks them to slow down
 // (429), on BOTH sites. Run against local servers (wrangler dev), never production:
 //
-//   SITE=writers BASE=http://127.0.0.1:8788 CAND_EMAIL=... ADMIN_EMAIL=... ADMIN_PASSWORD=... node scripts/ratelimit-ui-check.mjs
+//   SITE=writers BASE=http://127.0.0.1:8789 CAND_EMAIL=... ADMIN_EMAIL=... ADMIN_PASSWORD=... node scripts/ratelimit-ui-check.mjs
 //   SITE=support BASE=http://127.0.0.1:8789 CAND_EMAIL=... ADMIN_EMAIL=... ADMIN_PASSWORD=... node scripts/ratelimit-ui-check.mjs
 //
 // The candidate must be able to start Part 1. Credentials come only from the
@@ -13,6 +13,9 @@ const SITE = process.env.SITE || 'writers';
 const { CAND_EMAIL, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
 if (!BASE || !CAND_EMAIL || !ADMIN_EMAIL || !ADMIN_PASSWORD) { console.error('Set BASE, CAND_EMAIL, ADMIN_EMAIL and ADMIN_PASSWORD'); process.exit(2); }
 const SYNC_MS = SITE === 'writers' ? 30000 : 10000;
+// Both teams run on one Talo: the Writers candidate page is /writers/ and calls /api/writers/candidate/.
+const PAGE = SITE === 'writers' ? '/writers/' : '/';
+const CAND_API = SITE === 'writers' ? '**/api/writers/candidate/' : '**/api/candidate/';
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 const results = [];
@@ -28,7 +31,7 @@ const tooMany = { status: 429, contentType: 'application/json', headers: { 'Retr
   p.on('dialog', (d) => d.accept());
   if (process.env.DEBUG) p.on('response', (r) => { if (r.url().includes('/api/')) console.log('   ', r.status(), new URL(r.url()).pathname); });
   await p.clock.install();
-  await p.goto(BASE + '/');
+  await p.goto(BASE + PAGE);
   await p.fill('#login-email', CAND_EMAIL); await p.click('#login-btn');
   await p.waitForSelector('#overview-section:not(.hidden)');
   await p.check('#consent-chk');
@@ -39,13 +42,13 @@ const tooMany = { status: 429, contentType: 'application/json', headers: { 'Retr
   const t0 = await p.textContent('#timer');
 
   let limited = 0;
-  await p.route('**/api/candidate/part1/heartbeat', (r) => { limited++; return r.fulfill(tooMany); });
+  await p.route(CAND_API + 'part1/heartbeat', (r) => { limited++; return r.fulfill(tooMany); });
   for (let i = 0; i < 3; i++) await p.clock.runFor(SYNC_MS + 500);
   check('three 429 clock syncs in a row', limited >= 3, `${limited} refused`);
   check('…do not show the "connection lost" screen', !(await p.isVisible('#offline-overlay')));
   const t1 = await p.textContent('#timer');
   check('…and the clock keeps counting down', t0 !== t1, `${t0} → ${t1}`);
-  await p.unroute('**/api/candidate/part1/heartbeat');
+  await p.unroute(CAND_API + 'part1/heartbeat');
 
   const synced = p.waitForResponse((r) => r.url().includes('/part1/heartbeat') && r.status() === 200, { timeout: 5000 }).then(() => true).catch(() => false);
   await p.clock.runFor(SYNC_MS + 500);
@@ -53,10 +56,10 @@ const tooMany = { status: 429, contentType: 'application/json', headers: { 'Retr
 
   // A real connection failure must still pause the test.
   // A real connection failure (every request fails) must still pause the test.
-  await p.route('**/api/candidate/**', (r) => r.abort('internetdisconnected'));
+  await p.route(CAND_API + '**', (r) => r.abort('internetdisconnected'));
   for (let i = 0; i < 2; i++) await p.clock.runFor(SYNC_MS + 500);
   check('a real connection failure still shows "connection lost"', await p.isVisible('#offline-overlay'));
-  await p.unroute('**/api/candidate/**');
+  await p.unroute(CAND_API + '**');
   if (SITE === 'writers') {
     await p.clock.runFor(11000); await p.waitForTimeout(500);
     check('writers: the page resumes by itself once the server answers again', !(await p.isVisible('#offline-overlay')));

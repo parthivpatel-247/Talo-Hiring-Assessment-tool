@@ -28,7 +28,7 @@ describe('admin auth', () => {
 describe('revoke auto-submits the assessment', () => {
   beforeEach(async () => { await migrate(); await seedQuestions(); });
 
-  it('stops the clock, submits both parts, and marks the candidate submitted', async () => {
+  it('stops the clock, submits both parts, and marks the candidate rejected (submitted kept for Restore)', async () => {
     await seedCandidate('cr', 'cr@x.com', 'part2_ready');
     const cookie = (await candidateCookie('cr@x.com')).cookie;
     await req('/api/candidate/part1/start', { method: 'POST', headers: { Cookie: cookie } });
@@ -37,9 +37,10 @@ describe('revoke auto-submits the assessment', () => {
     const res = await req('/api/admin/candidates/cr/revoke', { method: 'POST', headers: { Cookie: admin } });
     expect(res.status).toBe(200);
 
-    const c = await env.DB.prepare("SELECT status, access_revoked FROM candidates WHERE id='cr'").first<any>();
+    const c = await env.DB.prepare("SELECT status, access_revoked, status_before_revoke FROM candidates WHERE id='cr'").first<any>();
     expect(c.access_revoked).toBe(1);
-    expect(c.status).toBe('submitted');
+    expect(c.status).toBe('rejected');
+    expect(c.status_before_revoke).toBe('submitted');
     const a = await env.DB.prepare("SELECT part1_submitted_at, part2_submitted_at FROM attempts WHERE candidate_id='cr'").first<any>();
     expect(a.part1_submitted_at).toBeTruthy();
     expect(a.part2_submitted_at).toBeTruthy();

@@ -20,8 +20,14 @@ export function isManagerOnlyRoute(path: string, method: string): boolean {
     (/^\/api\/admin\/candidates\/[^/]+\/(force-submit|manual|retake|resume|revoke|unrevoke|college|marks|total)$/.test(path) && method === 'POST') ||
     // Writers site: per-part assessment length.
     (path === '/api/admin/assessment-length' && method === 'POST') ||
+    // Both sites: Assessment settings (feature switches).
+    (path === '/api/admin/features' && method === 'POST') ||
     (path === '/api/admin/start-open' && method === 'POST') ||
-    (path === '/api/admin/signin-pauses/clear' && method === 'POST')
+    (path === '/api/admin/signin-pauses/clear' && method === 'POST') ||
+    // Both sites: invite links for staff sign-in.
+    path === '/api/admin/invites' ||
+    path === '/api/admin/signin-settings' ||
+    (/^\/api\/admin\/invites\/[^/]+\/(revoke|resend)$/.test(path) && method === 'POST')
   );
 }
 

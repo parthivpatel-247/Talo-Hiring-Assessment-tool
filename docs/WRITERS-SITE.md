@@ -1,5 +1,15 @@
 # Writers / documentation hiring site (`talo-docs`)
 
+> **Since 26 Nov 2026 the Writers test runs inside Talo**, as the Writers team: the
+> admin is https://talo.hevo-talo.workers.dev/admin/ (switch to *Writers hiring* at
+> the top of the sidebar) and the candidate page is
+> https://talo.hevo-talo.workers.dev/writers/. The Writers database and resume bucket
+> are the same ones as before, so nothing was lost. The old `talo-docs` site only
+> redirects. Setup and the move are in `docs/WRITERS-MERGE.md`; the "One-time setup"
+> steps below describe the old separate site and are kept for history. Everything
+> about the test itself (parts, timing, questions, grading, limits) still applies.
+
+
 The writers team runs its own copy of Talo. It uses the same code as the support site,
 but has its own address, database, resume storage, admin logins and secrets. The two
 sites share nothing at run time, so the teams' candidates, questions, results and panels
@@ -74,8 +84,8 @@ npx wrangler d1 migrations apply campus-hiring-assessment-db --remote
 
 ## First use
 
-1. Open https://talo-docs.hevo-talo.workers.dev/admin/ and sign in with `parthiv.patel@hevodata.com` and the `ADMIN_PASSWORD` you set.
-2. Go to **Access** and add the writers' manager and panel members, each with their own email and password.
+1. Open https://talo.hevo-talo.workers.dev/admin/, sign in, and choose **Writers hiring** at the top of the sidebar.
+2. Go to **Access** and add the writers' manager and panel members: with Google sign-in set up (README, "Google sign-in for staff"), use **Invite someone** and send each person their link; otherwise create each login with its own email and password.
 3. Go to **Question bank** and add questions, choosing Part 1 or Part 2 for each, with marks and an optional word limit. To add many at once, open **Bulk import (JSON)** and pick a file shaped like
    `{"questions":[{"part":1,"prompt":"…","marks":5,"wordLimit":150},{"part":2,"prompt":"…"}]}`.
    `marks` and `wordLimit` are optional. Questions already in the bank are skipped, and any length of file works: the page sends it 30 at a time.
@@ -133,6 +143,7 @@ This works the same as the support site. Some points specific to the two parts:
 - After **Resume**, **Retake** or **Restore access**, every earlier sign-in for that candidate ends: **the candidate signs in again** to continue. (Restore access doesn't do this to a candidate who is in the middle of a part.)
 - **Shortlist and Reject** are offered only once a candidate has been graded.
 - Removing or demoting a panel member in **Access** takes effect on their very next click; they don't keep their old role until they sign out.
+- **Google sign-in, email codes and invites (both sites).** An invite link works once, for 7 days, only for the invited email, and only a hash of it is stored. With an email provider set, staff can also sign in with a one-time 6-digit code (10 minutes, 5 tries; **Access → Sign-in options** switches it off). The same card can list the company's email domains: people on them join as panel members without an invite. An account that has signed in with Google can't use its old password any more; **Use a password** switches it back. The shared panel login never links to Google.
 - **Every admin login is an account in Access.** The first sign-in with `ADMIN_EMAIL` and the `ADMIN_PASSWORD` secret creates that manager's account (name taken from the email). From then on it is listed with everyone else. The secret keeps working as the recovery password: it re-activates the account and makes it a manager again, and changing the secret signs out sessions made with the old one. A manager can also give that account its own password with **Reset password**.
 
 ## Reviewing results (both sites)
@@ -141,7 +152,7 @@ This works the same as the support site. Some points specific to the two parts:
 - **Change marks** (managers): under each answer in a candidate's view, once that part is submitted. Enter 0 to the question's marks, in steps of 0.25, with an optional reason. The AI's marks stay visible, and the change shows who made it, when and why. The manual mark counts in the part score, the total, the list and the CSV exports. **Grade** again updates only the AI's marks, never a manual one. **Use AI marks** removes the change.
 - **Change the total** (managers): next to Total in a candidate's view, to set the final total directly (for example after a panel review). The list marks it *edited*; **Use sum of answers** removes it.
 - **Resume** and **Retake** clear manual marks and a changed total, since the answers will be graded again.
-- **Revoke access** asks whether to **also mark as Rejected**. **Restore access** puts back the status from before the revoke (Submitted if the revoke closed a running test).
+- **Revoke access** always marks the candidate **Rejected**. **Restore access** puts back the status from before the revoke (Submitted if the revoke closed a running test).
 - Every one of these changes is in the **Activity log**.
 
 ## Updating the writers site later
