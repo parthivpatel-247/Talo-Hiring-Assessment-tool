@@ -6,6 +6,7 @@ import m16 from '../migrations-docs/0016_writers_two_part.sql?raw';
 import m17 from '../migrations-docs/0017_writers_indexes.sql?raw';
 import m18 from '../migrations-docs/0018_rate_limits.sql?raw';
 import { MAILTO_ONLY_PDF_B64 as PDF_B64 } from './fixtures/resumes';
+import { putFile } from '../src/lib/files';
 
 /**
  * Writers / documentation site (TEAM = "docs"): the same Worker, run with the
@@ -542,7 +543,7 @@ describe('writers site — security fixes (audit 2026-10-21)', () => {
     expect(up.skipped.map((s: any) => s.filename)).toEqual(['fake.pdf']);
     expect(up.uploaded).toHaveLength(0);
     // Viewer headers (file stored directly, as the upload would).
-    await env.RESUMES.put('resumes/s1.pdf', Uint8Array.from(atob(PDF_B64), (c) => c.charCodeAt(0)));
+    await putFile(env as any, 'resumes/s1.pdf', Uint8Array.from(atob(PDF_B64), (c) => c.charCodeAt(0)));
     await env.DB.prepare("UPDATE candidates SET resume_filename = 'real \"cv\".pdf' WHERE id = 's1'").run();
     const view = await dreq('/api/admin/candidates/s1/resume', { headers: { Cookie: admin } });
     const body = await view.arrayBuffer();

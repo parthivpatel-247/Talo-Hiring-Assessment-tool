@@ -8,6 +8,7 @@ import d16 from '../migrations-docs/0016_writers_two_part.sql?raw';
 import d17 from '../migrations-docs/0017_writers_indexes.sql?raw';
 import d18 from '../migrations-docs/0018_rate_limits.sql?raw';
 import { MAILTO_ONLY_PDF_B64 } from './fixtures/resumes';
+import { putFile } from '../src/lib/files';
 
 // Sign-in limits, per-request ceilings and parallel resume parsing, on BOTH sites.
 
@@ -265,7 +266,7 @@ for (const site of ['support', 'writers'] as const) {
     afterEach(() => { try { fetchMock.assertNoPendingInterceptors(); } catch {} });
 
     async function upload(id: string) {
-      await env.RESUMES.put(`resumes/${id}.pdf`, bytes(MAILTO_ONLY_PDF_B64));
+      await putFile(env as any, `resumes/${id}.pdf`, bytes(MAILTO_ONLY_PDF_B64));
       await env.DB.prepare("INSERT INTO candidates (id, email, resume_r2_key, resume_filename, status) VALUES (?, ?, ?, ?, 'uploaded')")
         .bind(id, `pending+${id}@unresolved.local`, `resumes/${id}.pdf`, `${id}.pdf`).run();
     }

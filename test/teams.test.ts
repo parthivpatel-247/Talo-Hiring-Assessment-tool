@@ -5,10 +5,11 @@ import { migrate, req, adminCookie, panelCookie, applySql } from './helpers';
 import { hashPassword } from '../src/lib/auth';
 import { resetEnsureCache } from '../src/lib/db';
 import { MAILTO_ONLY_PDF_B64 as PDF_B64 } from './fixtures/resumes';
+import { putFile, getFile } from '../src/lib/files';
 
 /**
  * Both teams on one Talo (src/lib/teams.ts). The test Worker has the Writers database
- * and bucket bound (DB_WRITERS, RESUMES_WRITERS from wrangler.toml), migrated here
+ * bound (DB_WRITERS from wrangler.toml), migrated here
  * with the real writers migrations, so every check runs against the real schema.
  */
 const docsMigrations = import.meta.glob('../migrations-docs/*.sql', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -132,15 +133,17 @@ describe('Admin: one sign-in, a team switcher, each team its own data', () => {
     expect(ccols).toContain('status_before_revoke');
   });
 
-  it('a Writers resume upload goes to the Writers bucket', async () => {
+  it('a Writers resume upload is stored in the Writers database', async () => {
     const mgr = await adminCookie();
     await switchTeam(mgr, 'writers');
     const form = new FormData();
     form.append('files', new File([Uint8Array.from(atob(PDF_B64), (c) => c.charCodeAt(0))], 'asha.pdf', { type: 'application/pdf' }));
     const up = await (await call('/api/admin/resumes/upload', { method: 'POST', headers: { Cookie: mgr }, body: form })).json<any>();
     expect(up.uploaded).toHaveLength(1);
-    expect((await (env.RESUMES_WRITERS as R2Bucket).list()).objects.length).toBe(1);
-    expect((await env.RESUMES.list()).objects.length).toBe(0);
+    // Stored in the Writers database (src/lib/files.ts), not the Support one.
+    expect((await W().prepare('SELECT COUNT(*) AS n FROM resume_files').first<any>()).n).toBeGreaterThan(0);
+    const sup = await env.DB.prepare("SELECT name FROM sqlite_master WHERE name = 'resume_files'").first();
+    if (sup) expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM resume_files').first<any>()).n).toBe(0);
   });
 
   it('a Support-only panel member cannot reach the Writers team', async () => {

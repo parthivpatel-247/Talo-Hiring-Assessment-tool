@@ -25,6 +25,7 @@ import { getFeatures, saveFeatures, ensureFeatureCols, FEATURE_LIMITS, type Feat
 import { handleDocsAdminRoute, docsAdminConfig, gradeDocsCandidate, closeTimedOutDocs } from './admin-docs';
 import { ensureDocsAttemptCols, testIsOpen, openSetting } from './candidate-docs';
 import { adminSigninBegin, adminSigninFailed, adminSigninSucceeded, unlockAdminAccount, liftAllPauses, activePauses } from '../lib/ratelimit';
+import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
 
 const PROCESS_BATCH_LIMIT = 20;
 
@@ -886,7 +887,9 @@ export async function handleAdminRoute(
     const form = await request.formData();
     const files = form.getAll('files') as unknown as File[];
     if (!files.length) return json({ error: 'No files uploaded' }, { status: 400 });
-    const maxFiles = Number(env.MAX_UPLOAD_FILES) || 100;
+    // Each file is one database write (src/lib/files.ts): 20 per request keeps an upload
+    // well inside the Workers Free limit of 50 database calls per request.
+    const maxFiles = Number(env.MAX_UPLOAD_FILES) || 20;
     if (files.length > maxFiles) return json({ error: `Upload at most ${maxFiles} resumes at a time` }, { status: 400 });
     // Optional college for this batch — must be one of the configured colleges.
     const collegeRaw = ((form.get('college') as string) || '').trim();
@@ -897,18 +900,18 @@ export async function handleAdminRoute(
     // Separate the PDFs from the rejects up front so a single bad file never drops
     // the rest of the batch.
     // A real PDF: the right name or type AND the "%PDF-" signature in its first bytes,
-    // and at most 10 MB.
+    // and at most 5 MB (it is stored in the database, see src/lib/files.ts).
     const pdfs: File[] = [];
     for (const f of files) {
       const named = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
       const head = named ? new Uint8Array(await f.slice(0, 5).arrayBuffer()) : new Uint8Array();
       const magic = head.length === 5 && String.fromCharCode(...head) === '%PDF-';
       if (!named || !magic) skipped.push({ filename: f.name || '(unnamed)', reason: 'not a PDF' });
-      else if (f.size > 10 * 1024 * 1024) skipped.push({ filename: f.name, reason: 'larger than 10 MB' });
+      else if (f.size > MAX_RESUME_BYTES) skipped.push({ filename: f.name, reason: 'larger than 5 MB' });
       else pdfs.push(f);
     }
 
-    // Upload the files to R2 CONCURRENTLY (bounded) instead of one-after-another —
+    // Store the files CONCURRENTLY (bounded) instead of one-after-another —
     // the per-file round-trip is the cost, so overlapping them cuts a 100-file
     // upload from ~100 sequential puts to a handful of parallel waves.
     const uploadConc = Number(env.RESUME_UPLOAD_CONCURRENCY) || 15;
@@ -916,7 +919,7 @@ export async function handleAdminRoute(
       try {
         const id = newId('cand');
         const r2Key = `resumes/${id}.pdf`;
-        await env.RESUMES.put(r2Key, await file.arrayBuffer());
+        await putFile(env, r2Key, await file.arrayBuffer());
         return { id, r2Key, filename: file.name, ok: true as const };
       } catch (err) {
         return { filename: file.name || '(unnamed)', ok: false as const, reason: err instanceof Error ? err.message : String(err) };
@@ -935,7 +938,7 @@ export async function handleAdminRoute(
         await env.DB.batch(good.map((p) => stmt.bind(p.id, `pending+${p.id}@unresolved.local`, p.r2Key, p.filename, 'uploaded', college)));
       } catch (err) {
         // No rows were saved, so remove the files just stored (nothing else would find them).
-        await env.RESUMES.delete(good.map((p) => p.r2Key)).catch(() => {});
+        await deleteFiles(env, good.map((p) => p.r2Key)).catch(() => {});
         throw err;
       }
       for (const p of good) created.push({ id: p.id, filename: p.filename });
@@ -982,9 +985,9 @@ export async function handleAdminRoute(
       let parsed: ParsedResume | null = null;
       let text = '';
       try {
-        const file = await env.RESUMES.get(candidate.resume_r2_key);
+        const file = await getFile(env, candidate.resume_r2_key);
         if (!file) throw new Error('resume file missing in storage');
-        text = await extractResumeText(await file.arrayBuffer());
+        text = await extractResumeText(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength) as ArrayBuffer);
         parsed = await parseResume(env, text);
 
         // Only trust an email that literally appears in the resume (visible text or
@@ -1059,12 +1062,12 @@ export async function handleAdminRoute(
       | { resume_r2_key: string; resume_filename: string | null }
       | null;
     if (!c) return json({ error: 'Not found' }, { status: 404 });
-    const obj = await env.RESUMES.get(c.resume_r2_key);
+    const obj = await getFile(env, c.resume_r2_key);
     if (!obj) return json({ error: 'Resume file missing' }, { status: 404 });
     // Served as a PDF only: no content sniffing, never cached, framed only by the
     // admin page, and the (uploader-controlled) file name is sanitised for the header.
     const safeName = (c.resume_filename || 'resume.pdf').replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'resume.pdf';
-    return new Response(obj.body, {
+    return new Response(obj, {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="${safeName}"`,
@@ -1435,7 +1438,7 @@ export async function handleAdminRoute(
     // The resume file goes first; if it can't be deleted, nothing is (try again), so a
     // file is never left behind without the row that points at it.
     if (c.resume_r2_key) {
-      try { await env.RESUMES.delete(c.resume_r2_key); }
+      try { await deleteFiles(env, c.resume_r2_key); }
       catch { return json({ error: 'Could not delete the resume file just now. Nothing was deleted; please try again.' }, { status: 502 }); }
     }
     await ensurePart3Schema(env);

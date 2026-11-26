@@ -86,7 +86,7 @@ describe('lead: sign-in counters group IPv6 by /48', () => {
     expect(last).toBe(429);
     const rows = await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE bucket LIKE 'cand-ip:%'").first<any>();
     expect(rows.n).toBe(1);
-  });
+  }, 20_000); // many sign-ins in a row: under 1 s on its own, slower when the whole suite runs at once
 });
 
 // ---------------------------------------------------------------------------

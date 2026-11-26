@@ -1,13 +1,12 @@
 export interface Env {
   DB: D1Database;
-  RESUMES: R2Bucket;
   ASSETS: Fetcher;
+  // Resume PDFs are stored in the team's own D1 database (src/lib/files.ts), not R2.
 
-  // Two teams on one site (src/lib/teams.ts): the Writers team's own database and
-  // file bucket (talo-docs-db, talo-docs-resumes). With these bound, Talo serves
-  // Support and Writers; without them it is a single-team site as before.
+  // Two teams on one site (src/lib/teams.ts): the Writers team's own database
+  // (talo-docs-db). With it bound, Talo serves Support and Writers; without it Talo is
+  // a single-team site as before.
   DB_WRITERS?: D1Database;
-  RESUMES_WRITERS?: R2Bucket;
   // Set per request for a Writers request (never in wrangler.toml): the main database,
   // where every staff account, session, invite and sign-in counter lives.
   AUTH_DB?: D1Database;
@@ -67,7 +66,7 @@ export interface Env {
   GRADING_CONCURRENCY?: string;
   // How many resumes to parse concurrently per "Parse resumes" click (default 6).
   RESUME_PARSE_CONCURRENCY?: string;
-  // How many resume files to upload to R2 concurrently per batch (default 10).
+  // How many resume files to store concurrently per upload request (default 15).
   RESUME_UPLOAD_CONCURRENCY?: string;
 
   // Which hiring team this deployment serves: unset/"support" = support hiring,

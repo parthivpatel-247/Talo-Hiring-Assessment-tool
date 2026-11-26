@@ -7,6 +7,7 @@ import { getDocsConfig, docsPoolCounts, defaultWordLimit, DOCS_LIMITS, partLabel
 import { ensureDocsAttemptCols, docsStartOpen, REOPEN_SECONDS } from './candidate-docs';
 import { pinnedLimitError } from '../lib/pinned';
 import { getFeatures, ensureFeatureCols } from '../lib/features';
+import { ensureFileTable } from '../lib/files';
 
 /**
  * ADMIN API overrides for the writers site (TEAM = "docs").
@@ -620,7 +621,11 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
   // what point at the files, so deleting them anyway would leave files no purge can find.
   // Tomorrow's run tries again.
   try {
-    for (let i = 0; i < keys.length; i += 1000) await env.RESUMES.delete(keys.slice(i, i + 1000));
+    // Resume files live in the team's own database (src/lib/files.ts): one statement.
+    if (keys.length) {
+      await ensureFileTable(env);
+      await env.DB.prepare("DELETE FROM resume_files WHERE key IN (SELECT resume_r2_key FROM candidates WHERE created_at < datetime('now', ?))").bind(age).run();
+    }
   } catch (err) {
     console.error('Retention purge postponed: resume files could not be deleted', err);
     return;

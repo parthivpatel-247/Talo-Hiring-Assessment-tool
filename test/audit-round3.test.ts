@@ -7,6 +7,7 @@ import { ensureGradingClaimCols } from '../src/lib/db';
 import d16 from '../migrations-docs/0016_writers_two_part.sql?raw';
 import d17 from '../migrations-docs/0017_writers_indexes.sql?raw';
 import d18 from '../migrations-docs/0018_rate_limits.sql?raw';
+import { putFile, getFile } from '../src/lib/files';
 
 // Security audit round 3 (2026-10-21): server-enforced test rules on the support
 // site, claim-safe grading, admin input validation, retention, headers, and the
@@ -233,13 +234,13 @@ describe('support retention purge', () => {
       env.DB.prepare("INSERT INTO part1_seen (candidate_id, question_id) VALUES ('old', 'q1')"),
       env.DB.prepare("INSERT INTO admin_audit (id, action, candidate_id, detail, created_at) VALUES ('a1', 'delete_candidate', 'old', 'snapshot', datetime('now', '-20 days'))"),
     ]);
-    await env.RESUMES.put('resumes/old.pdf', new Uint8Array([1]));
+    await putFile(env as any, 'resumes/old.pdf', new Uint8Array([1]));
     await purgeExpiredCandidates(env);
     const ids = (await env.DB.prepare('SELECT id FROM candidates').all<any>()).results.map((r: any) => r.id);
     expect(ids).toEqual(['new']); // just inside the window on the cutoff day: kept
     for (const t of ['attempts', 'part1_seen']) expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${t} WHERE candidate_id = 'old'`).first<any>()).n, t).toBe(0);
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE id = 'a1'").first<any>()).n).toBe(0);
-    expect(await env.RESUMES.get('resumes/old.pdf')).toBeNull();
+    expect(await getFile(env as any, 'resumes/old.pdf')).toBeNull();
   });
 });
 

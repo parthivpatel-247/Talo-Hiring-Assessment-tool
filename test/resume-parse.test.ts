@@ -3,6 +3,7 @@ import { env, fetchMock } from 'cloudflare:test';
 import { migrate, req, adminCookie, openAiReply } from './helpers';
 import { extractResumeText } from '../src/lib/resume';
 import { MAILTO_ONLY_PDF_B64, NO_EMAIL_PDF_B64 } from './fixtures/resumes';
+import { putFile } from '../src/lib/files';
 
 function bytes(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -12,7 +13,7 @@ function bytes(b64: string): Uint8Array {
 }
 
 async function upload(id: string, b64: string) {
-  await env.RESUMES.put(`resumes/${id}.pdf`, bytes(b64));
+  await putFile(env as any, `resumes/${id}.pdf`, bytes(b64));
   await env.DB.prepare(
     "INSERT INTO candidates (id, email, resume_r2_key, resume_filename, status) VALUES (?, ?, ?, ?, 'uploaded')"
   ).bind(id, `pending+${id}@unresolved.local`, `resumes/${id}.pdf`, `${id}.pdf`).run();

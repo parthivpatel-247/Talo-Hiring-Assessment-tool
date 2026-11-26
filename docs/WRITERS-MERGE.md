@@ -4,10 +4,19 @@ From 26 Nov 2026 one Talo site serves both hiring teams. The separate writers si
 (`talo-docs`) is closed: its admin and candidate pages redirect to Talo, and after a
 grace period the `talo-docs` Worker is deleted.
 
-**Nothing is copied and nothing is lost.** The Writers team keeps the database and
-resume bucket it always had (`talo-docs-db`, `talo-docs-resumes`); they are now
-connected to Talo instead of to `talo-docs`. Every writers question, student, answer,
-score, interview guide, setting and resume stays exactly where it is.
+**Nothing is copied and nothing is lost.** The Writers team keeps the database it
+always had (`talo-docs-db`), now connected to Talo instead of to `talo-docs`. Every
+writers question, student, answer, score, interview guide and setting stays exactly
+where it is.
+
+**Resume PDFs are no longer in R2** (R2 is switched off on the account). From this
+release each team stores its resume PDFs in its own D1 database (`resume_files`, in
+512 KB parts, up to 5 MB a file; `src/lib/files.ts`). PDFs uploaded before this
+release are still in the old R2 buckets (`campus-hiring-resumes`, `talo-docs-resumes`)
+and Talo can no longer open them: their students' parsed details (name, email,
+skills, projects) are kept, but **View resume** says the file is missing, and a
+resume that was uploaded but never parsed must be uploaded again. Most of these are
+past the 15-day retention anyway. Leave the old buckets alone until you decide.
 
 ## What changes for people
 
@@ -58,7 +67,7 @@ both teams on one local Talo.
 | Admin | Assessment length: questions and minutes per part | Writers → Resumes |
 | Admin | Assessment settings: two parts, Part 2 count and minutes, chosen questions last, word limit, AI-likelihood on every answer, interview guide | Writers → Resumes |
 | Admin | Question bank: Part 1 / Part 2, marks, word limit, every candidate, bulk import, improve with AI, soft delete and restore | Writers → Question bank |
-| Admin | Resume upload in chunks of 10, parallel parsing, colleges | Writers → Resumes (files go to `talo-docs-resumes`) |
+| Admin | Resume upload in chunks of 10, parallel parsing, colleges | Writers → Resumes (files stored in the Writers database) |
 | Admin | AI grading per answer with reasons and deductions; AI-likelihood; copied question text earns 0; small batches (Workers Free) | Writers → Overview → Results analysis |
 | Admin | Candidate detail with paste and typing signals; manual marks and total | Writers → Overview |
 | Admin | Shortlist, reject, interview guide for writers, retake, resume, revoke (always rejects), restore, force submit, delete | Writers → Overview |
@@ -72,7 +81,7 @@ both teams on one local Talo.
 
 Do it when no writers test is running.
 
-1. **Back up both databases** (the bucket is not touched, so it needs no copy):
+1. **Back up both databases**:
    ```bash
    mkdir -p backups
    npx wrangler d1 export talo-docs-db --remote --output backups/talo-docs-db-2026-11-26.sql
@@ -87,7 +96,7 @@ Do it when no writers test is running.
    npx wrangler d1 migrations apply talo-docs-db --remote
    ```
 4. **Deploy Talo** with both teams: `npx wrangler deploy`. The output must list
-   `DB_WRITERS (talo-docs-db)` and `RESUMES_WRITERS (talo-docs-resumes)`.
+   `env.DB (campus-hiring-assessment-db)` and `env.DB_WRITERS (talo-docs-db)`, and no R2.
 5. **Check Talo**:
    - `/admin/` → sign in → switch to **Writers hiring** → the writers students,
      questions and settings are there.
@@ -105,7 +114,7 @@ Do it when no writers test is running.
 7. **Update links** you send to colleges: the writers test is now `…/writers/`.
 8. **Later (for example after two drives), delete the talo-docs Worker**:
    `npx wrangler delete --env docs`. This deletes only that Worker.
-   **Never** delete `talo-docs-db` or `talo-docs-resumes`: Talo uses them.
+   **Never** delete `talo-docs-db`: Talo uses it.
 
 ## Rollback
 

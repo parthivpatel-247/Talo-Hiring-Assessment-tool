@@ -22,13 +22,12 @@ database_name = "campus-hiring-assessment-db"
 database_id = "3feef41d-9982-462b-bc79-cf9fcfc14965"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "RESUMES"
-bucket_name = "campus-hiring-resumes"
+# Resume PDFs are kept in each team's D1 database (src/lib/files.ts), so Talo needs
+# no R2. (The old R2 buckets, campus-hiring-resumes and talo-docs-resumes, are no
+# longer used; see docs/WRITERS-MERGE.md for bringing old files across.)
 
-# The Writers team (src/lib/teams.ts). Its database and file bucket are the ones the
-# old talo-docs site used, so every writers question, student, answer and resume is
-# still there. Talo serves the Writers candidate page at /writers/ and both teams in
+# The Writers team (src/lib/teams.ts). Its database is the one the old talo-docs
+# site used, so every writers question, student and answer is still there. Talo serves the Writers candidate page at /writers/ and both teams in
 # one admin. Writers database migrations stay in migrations-docs/:
 #   npx wrangler d1 migrations apply talo-docs-db --remote
 [[d1_databases]]
@@ -36,10 +35,6 @@ binding = "DB_WRITERS"
 database_name = "talo-docs-db"
 database_id = "75a629c5-11f1-48ae-a5e6-cf9ec83dcddc"
 migrations_dir = "migrations-docs"
-
-[[r2_buckets]]
-binding = "RESUMES_WRITERS"
-bucket_name = "talo-docs-resumes"
 
 # Daily check for candidate data past the retention window.
 [triggers]

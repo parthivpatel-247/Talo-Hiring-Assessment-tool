@@ -974,14 +974,14 @@ $('upload-btn').addEventListener('click', async () => {
   // on support. If a chunk fails, say exactly which files already went in, so a
   // re-upload doesn't create duplicates.
   const list = Array.from(files);
-  const size = IS_DOCS ? 10 : list.length;
+  const size = 10; // 10 files per request on both teams (each file is a database write)
   const r = { uploaded: [], skipped: [] };
   let failedAt = -1, failMsg = '';
   for (let i = 0; i < list.length; i += size) {
     const part = new FormData();
     for (const f of list.slice(i, i + size)) part.append('files', f);
     part.append('college', col);
-    if (IS_DOCS) setNotice('upload-status', `Uploading ${Math.min(i + size, list.length)} of ${list.length} file(s)…`);
+    setNotice('upload-status', `Uploading ${Math.min(i + size, list.length)} of ${list.length} file(s)…`);
     try {
       const rr = await api('/api/admin/resumes/upload', { method: 'POST', body: part });
       r.uploaded.push(...(rr.uploaded || [])); r.skipped.push(...(rr.skipped || []));

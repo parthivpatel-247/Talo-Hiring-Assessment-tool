@@ -4,15 +4,15 @@ import type { Env } from '../types';
  * Two hiring teams on one Talo site.
  *
  * Talo used to be deployed twice from the same code: `talo` (Support) and `talo-docs`
- * (Writers), each with its own database, file bucket, admin and URL. Now one Worker
- * serves both. Each team keeps its OWN database and bucket:
+ * (Writers), each with its own database, admin and URL. Now one Worker serves both.
+ * Each team keeps its OWN database (resume PDFs included, see files.ts):
  *
- *   team      database                      bucket                 candidate page
- *   support   DB          (campus-hiring…)  RESUMES                /
- *   writers   DB_WRITERS  (talo-docs-db)    RESUMES_WRITERS        /writers/
+ *   team      database                      candidate page
+ *   support   DB          (campus-hiring…)  /
+ *   writers   DB_WRITERS  (talo-docs-db)    /writers/
  *
  * Every request is for one team. The code below the router is unchanged: it receives
- * an `env` whose DB and RESUMES are that team's, with TEAM = "docs" for Writers (so
+ * an `env` whose DB is that team's, with TEAM = "docs" for Writers (so
  * every writers code path behaves exactly as on the old site). Staff accounts,
  * sessions, invites, sign-in codes and sign-in counters stay in the main database for
  * both teams (AUTH_DB, see authDb in db.ts), so one person has one account and one
@@ -46,7 +46,7 @@ export function isTeamId(v: unknown): v is TeamId {
 }
 
 /**
- * The environment for one team's request. For Writers: its database and bucket,
+ * The environment for one team's request. For Writers: its database,
  * TEAM = "docs", every WRITERS_<NAME> setting in place of <NAME>, its own candidate
  * cookie, and AUTH_DB pointing at the main database. On a single-team site, or for
  * Support, the environment is returned as it is (with TEAM_ID set).
@@ -63,7 +63,6 @@ export function teamEnv(env: Env, team: TeamId): Env {
   out.TEAM = 'docs';
   out.TEAM_ID = 'writers';
   out.DB = env.DB_WRITERS;
-  out.RESUMES = env.RESUMES_WRITERS ?? env.RESUMES;
   out.AUTH_DB = env.DB;
   out.CANDIDATE_COOKIE = 'chs_candidate_w';
   return out as unknown as Env;

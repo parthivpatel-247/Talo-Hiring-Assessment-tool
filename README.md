@@ -64,7 +64,7 @@ old links to Talo; see `docs/WRITERS-MERGE.md`. How the two teams share one Work
 ## Technology stack
 
 - **Runtime:** Cloudflare Workers (TypeScript), one Worker per site.
-- **Data:** Cloudflare D1 (SQLite) and R2 (resume PDFs).
+- **Data:** Cloudflare D1 (SQLite), resume PDFs included (no R2).
 - **Frontend:** plain HTML, CSS and JavaScript served as Worker static assets; no
   framework or bundler.
 - **AI:** OpenAI Chat Completions (default model `gpt-4o-mini`, set in `wrangler.toml`),
@@ -78,7 +78,7 @@ One Cloudflare Worker for both teams:
 
 - **Workers**: all API logic and every OpenAI call (the key never reaches a browser).
 - **D1** (SQLite): candidates, questions, answers, sessions, settings, audit log.
-- **R2**: resume PDFs.
+- **Resume PDFs**: stored in each team's D1 database in 512 KB parts, up to 5 MB a file (`src/lib/files.ts`).
 - **Static assets** served by the same Worker (plain HTML, CSS and JS, no framework).
   The Writers candidate page is `public/writers/index.html`; it calls
   `/api/writers/candidate/*`, which runs the same candidate routes on the Writers
@@ -102,8 +102,8 @@ docs/                        site guide, version control, data design, security 
 ## Prerequisites
 
 - **Node.js 22** or later (required by Wrangler 4) and npm.
-- A **Cloudflare account** with Workers, D1 and R2, for deploying. Local
-  development needs no account: Wrangler simulates D1 and R2 on your machine.
+- A **Cloudflare account** with Workers and D1, for deploying (R2 is not needed). Local
+  development needs no account: Wrangler simulates D1 on your machine.
 - An **OpenAI API key** to use resume parsing and grading. Everything else runs
   without one.
 
@@ -215,8 +215,8 @@ npx wrangler deploy --dry-run --outdir /tmp/talo-build
 ## Deploy
 
 Deploys run from `main` in your own terminal, logged in with `npx wrangler login`.
-First time only: create both teams' D1 databases and R2 buckets (`npx wrangler d1 create`,
-`npx wrangler r2 bucket create`), put the database ids in `wrangler.toml`, and set the
+First time only: create both teams' D1 databases (`npx wrangler d1 create`), put the
+database ids in `wrangler.toml`, and set the
 secrets with `npx wrangler secret put <NAME>`. Then, for each release:
 
 ```bash
