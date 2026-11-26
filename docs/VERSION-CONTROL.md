@@ -12,7 +12,7 @@
 `main` deploys **one site for both teams** (from the Writers merge, 26 Nov 2026):
 
 - `npx wrangler deploy`: Talo, with the Support database (`campus-hiring-assessment-db`) and the Writers database (`talo-docs-db`).
-- `npx wrangler deploy --env docs`: only the redirect that sends the old `talo-docs` address to Talo (see `docs/WRITERS-MERGE.md`).
+- There is no second site any more: the old `talo-docs` Worker was deleted (see `docs/WRITERS-MERGE.md`).
 
 Releases before the merge deployed two separate sites (`--env docs` was the writers site).
 

@@ -15,9 +15,6 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // The retired talo-docs site: every page and call is sent to Talo (see redirectRetired).
-    if (env.REDIRECT_TO) return redirectRetired(request, env.REDIRECT_TO);
-
     try {
       // Cross-site request guard: a browser always sends Origin on POST/PUT/DELETE.
       // If it names another site, refuse — so no other page can make a signed-in
@@ -63,7 +60,6 @@ export default {
   // once it's past DATA_RETENTION_DAYS old. Runs on the cron schedule in
   // wrangler.toml.
   async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
-    if (env.REDIRECT_TO) return; // the retired talo-docs site holds no data
     // The writers site purges set-based (fixed query count) — see purgeExpiredDocs.
     ctx.waitUntil(isDocs(env) ? purgeExpiredDocs(env) : purgeExpiredCandidates(isMultiTeam(env) ? teamEnv(env, 'support') : env));
     // Both teams on one site: the Writers team's data has its own retention sweep.
@@ -115,19 +111,4 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
     // it follows the same retention period.
     env.DB.prepare("DELETE FROM admin_audit WHERE created_at < datetime('now', ?)").bind(age),
   ]);
-}
-
-/**
- * The retired talo-docs site, once both teams run on Talo. Pages move permanently:
- * the writers' candidate page to <Talo>/writers/, the admin to <Talo>/admin/. API
- * calls get 410 Gone with the new address, so an open old page says where to go.
- */
-export function redirectRetired(request: Request, target: string): Response {
-  const base = target.replace(/\/+$/, '');
-  const path = new URL(request.url).pathname;
-  if (path.startsWith('/api/')) {
-    return json({ error: `This site has moved to ${base}/writers/. Please open that address.`, movedTo: `${base}/writers/` }, { status: 410 });
-  }
-  const to = path.startsWith('/admin') ? `${base}/admin/` : `${base}/writers/`;
-  return new Response(null, { status: 301, headers: { Location: to, 'Cache-Control': 'no-store' } });
 }

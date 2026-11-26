@@ -143,18 +143,8 @@ WRITERS_PART2_QUESTIONS_PER_STUDENT = "0"
 #   SESSION_SECRET   — random string used to sign candidate and admin
 #                       session cookies. Generate with e.g.
 #                       `openssl rand -hex 32`.
-# For local `wrangler dev`, put them in `.dev.vars` / `.dev.vars.docs` (see .env.example).
+# For local `wrangler dev`, put them in `.dev.vars` (see .env.example).
 
 
-# =====================================================================
-# The retired talo-docs site. Both teams now run on Talo above. Deployed with
-#   npx wrangler deploy --env docs
-# this sends every old writers link to Talo (candidate page -> /writers/, admin ->
-# /admin/). It holds no data and runs no nightly job. Delete it with the steps in
-# docs/WRITERS-MERGE.md once old links no longer matter.
-# =====================================================================
-[env.docs]
-name = "talo-docs"
-
-[env.docs.vars]
-REDIRECT_TO = "https://talo.hevo-talo.workers.dev"
+# The old writers site (`talo-docs` Worker) was shut down and deleted on 26 Nov 2026.
+# Both teams run on Talo above; the Writers data is in DB_WRITERS (talo-docs-db).

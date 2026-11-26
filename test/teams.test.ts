@@ -295,18 +295,7 @@ describe('Email codes and domains with two teams', () => {
   });
 });
 
-describe('The retired talo-docs site and the nightly jobs', () => {
-  it('talo-docs sends pages to Talo and tells open pages where to go', async () => {
-    const RENV = { REDIRECT_TO: 'https://talo.example.dev/' } as any;
-    const home = await call('/', {}, RENV);
-    expect(home.status).toBe(301);
-    expect(home.headers.get('Location')).toBe('https://talo.example.dev/writers/');
-    expect((await call('/admin/', {}, RENV)).headers.get('Location')).toBe('https://talo.example.dev/admin/');
-    const api = await call('/api/candidate/me', {}, RENV);
-    expect(api.status).toBe(410);
-    expect((await api.json<any>()).movedTo).toBe('https://talo.example.dev/writers/');
-  });
-
+describe('The nightly jobs', () => {
   it('the nightly retention sweep runs for the Writers team too', async () => {
     const old = new Date(Date.now() - 40 * 86400_000).toISOString().replace('T', ' ').slice(0, 19);
     await seedCand(W(), 'wri-old', 'old@x.com', 'Old Writer', 'evaluated', old);

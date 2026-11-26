@@ -15,8 +15,6 @@ export interface Env {
   CANDIDATE_COOKIE?: string;
   // Set per request: which team this request is for ("support" | "writers").
   TEAM_ID?: string;
-  // The retired talo-docs site: every request is sent to this address instead.
-  REDIRECT_TO?: string;
   // Writers-team settings in the main config: WRITERS_<NAME> overrides <NAME> for
   // Writers requests (e.g. WRITERS_PART1_DURATION_MINUTES). See src/lib/teams.ts.
   [key: `WRITERS_${string}`]: string | undefined;

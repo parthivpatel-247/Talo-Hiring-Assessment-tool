@@ -13,8 +13,8 @@ switch team in the admin:
 | Support | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank | `/` | `campus-hiring-assessment-db`, `campus-hiring-resumes` |
 | Writers | Documentation / technical writers | Part 1 closed book (grammar and editing), Part 2 open book (a writing task with a reference PRD) | `/writers/` | `talo-docs-db`, `talo-docs-resumes` |
 
-Until 26 Nov 2026 the Writers team had its own site, `talo-docs`. It now only sends
-old links to Talo; see `docs/WRITERS-MERGE.md`. How the two teams share one Worker:
+Until 26 Nov 2026 the Writers team had its own site, `talo-docs`; it has been shut
+down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Worker:
 `src/lib/teams.ts`.
 
 ## Features
@@ -225,8 +225,8 @@ npx wrangler d1 migrations apply talo-docs-db --remote                  # Writer
 npx wrangler deploy                                                     # Talo (both teams)
 ```
 
-The first deploy after the merge also has one-off steps (redirecting the old
-talo-docs site, then deleting it): `docs/WRITERS-MERGE.md`.
+The one-off steps of the merge (including deleting the old talo-docs Worker) are in
+`docs/WRITERS-MERGE.md`.
 
 Some columns are added at runtime by the Worker (never in a migration); see
 `docs/VERSION-CONTROL.md` for the list and for branches, tags and rollback.

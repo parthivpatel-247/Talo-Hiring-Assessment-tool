@@ -1,8 +1,9 @@
-# Moving the Writers team into Talo, and retiring talo-docs
+# Moving the Writers team into Talo, and shutting down talo-docs
 
 From 26 Nov 2026 one Talo site serves both hiring teams. The separate writers site
-(`talo-docs`) is closed: its admin and candidate pages redirect to Talo, and after a
-grace period the `talo-docs` Worker is deleted.
+(`talo-docs`) is shut down completely: its Worker is deleted, so its address no longer
+exists. Everything writers-related is in the Talo admin (Team → Writers hiring) and
+the Writers candidate page on Talo (`/writers/`).
 
 **Nothing is copied and nothing is lost.** The Writers team keeps the database it
 always had (`talo-docs-db`), now connected to Talo instead of to `talo-docs`. Every
@@ -22,7 +23,7 @@ past the 15-day retention anyway. Leave the old buckets alone until you decide.
 
 | Who | Before | After |
 |---|---|---|
-| Writers students | `https://talo-docs.hevo-talo.workers.dev/` | `https://talo.hevo-talo.workers.dev/writers/` (the old address redirects) |
+| Writers students | `https://talo-docs.hevo-talo.workers.dev/` | `https://talo.hevo-talo.workers.dev/writers/` (the old address no longer exists) |
 | Support students | `https://talo.hevo-talo.workers.dev/` | unchanged |
 | Writers staff | `talo-docs…/admin/`, a separate account | `talo…/admin/`, then **Writers hiring** at the top of the sidebar. Their writers account comes over on its own the first time anyone uses the new Talo, with the same password. Someone who had accounts on both sites keeps their Talo password and now sees both teams. |
 | Support staff | `talo…/admin/` | unchanged; only people added to Writers see the team switcher |
@@ -47,7 +48,7 @@ shared panel login (`PANEL_EMAIL`) is Support only, as the writers site never ha
   `[vars]` (for example `WRITERS_PART1_DURATION_MINUTES = "30"`).
 - Runtime schema checks are kept per database, so new columns reach both.
 - The nightly job sweeps both teams' old candidates (each with its own retention days).
-- `[env.docs]` in `wrangler.toml` is now only the redirect (`REDIRECT_TO`).
+- `[env.docs]` is gone from `wrangler.toml`: there is no second Worker to deploy.
 
 ## Every writers feature, and where it is now
 
@@ -103,23 +104,21 @@ Do it when no writers test is running.
    - A writers staff member signs in with their old writers password.
    - `/writers/` opens the writing test; `/` still opens the support test.
    - Open the writers test again (Overview → Test status) when you are ready.
-6. **Turn talo-docs into the redirect**: `npx wrangler deploy --env docs`. Then remove
-   its secrets, which it no longer needs:
+6. **Delete the talo-docs Worker** (after step 5 checks out):
    ```bash
-   npx wrangler secret delete OPENAI_API_KEY --env docs
-   npx wrangler secret delete SESSION_SECRET --env docs
-   npx wrangler secret delete ADMIN_PASSWORD --env docs
+   npx wrangler delete talo-docs
    ```
-   Check: `https://talo-docs.hevo-talo.workers.dev/` goes to `…talo…/writers/`.
+   Answer yes for the Worker `talo-docs` only. This removes the Worker, its address
+   (`talo-docs.hevo-talo.workers.dev`), its settings and its secrets. It does not touch
+   any database. **Never** delete `talo-docs-db`: it is the Writers team's database in Talo.
+   Check: `https://talo-docs.hevo-talo.workers.dev/` no longer opens anything.
 7. **Update links** you send to colleges: the writers test is now `…/writers/`.
-8. **Later (for example after two drives), delete the talo-docs Worker**:
-   `npx wrangler delete --env docs`. This deletes only that Worker.
-   **Never** delete `talo-docs-db`: Talo uses it.
 
 ## Rollback
 
 - Talo: `npx wrangler rollback` to the previous version. The Writers data was never
-  moved, so the old talo-docs can serve it again: check out the previous release tag
-  and run `npx wrangler deploy --env docs` from it.
+  moved; if the separate writers site were ever needed again, the release tag
+  `writers-v1.4` (or `v1.5.1`) can be deployed with `npx wrangler deploy --env docs`
+  from a checkout of that tag (it would need its secrets set again).
 - What the new release added (the `team_members` table, `admin_sessions.team`,
   `admin_invites.team`) is ignored by older releases.

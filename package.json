@@ -13,7 +13,6 @@
     "db:migrate:local": "wrangler d1 migrations apply campus-hiring-assessment-db --local",
     "db:migrate:local:writers": "wrangler d1 migrations apply talo-docs-db --local",
     "typecheck": "tsc --noEmit",
-    "deploy:redirect": "wrangler deploy --env docs",
     "migrate:writers": "wrangler d1 migrations apply talo-docs-db --remote",
     "test:limits": "vitest run -c vitest.limits.config.ts"
   },

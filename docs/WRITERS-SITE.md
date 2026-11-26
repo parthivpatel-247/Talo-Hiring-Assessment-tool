@@ -4,8 +4,8 @@
 > admin is https://talo.hevo-talo.workers.dev/admin/ (switch to *Writers hiring* at
 > the top of the sidebar) and the candidate page is
 > https://talo.hevo-talo.workers.dev/writers/. The Writers database and resume bucket
-> are the same ones as before, so nothing was lost. The old `talo-docs` site only
-> redirects. Setup and the move are in `docs/WRITERS-MERGE.md`; the "One-time setup"
+> are the same ones as before, so nothing was lost. The old `talo-docs` site has been
+> shut down and deleted. Setup and the move are in `docs/WRITERS-MERGE.md`; the "One-time setup"
 > steps below describe the old separate site and are kept for history. Everything
 > about the test itself (parts, timing, questions, grading, limits) still applies.
 
