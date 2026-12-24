@@ -160,7 +160,7 @@ const VIEWS = {
   overview: { title: 'Overview', sub: 'Campus drive · Batch 2026' },
   questions: { title: 'Question bank', sub: 'SQL & Python problems' },
   resumes: { title: 'Resumes', sub: 'Upload & parse candidate resumes' },
-  live: { title: 'Live interviews', sub: 'Associate and Senior CXE: hiring roles, cases and AI prompts' },
+  live: { title: 'Live interviews', sub: 'Associate and Senior CXE: candidates, hiring roles, cases and AI prompts' },
   access: { title: 'Access', sub: 'People, roles, invites and sign-in' },
   activity: { title: 'Activity log', sub: 'Recent admin actions' },
 };

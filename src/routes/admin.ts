@@ -537,7 +537,9 @@ export async function handleAdminRoute(
   // Interviewers see the team's candidates and results; they change nothing in the
   // campus test and take no bulk export. (With live interview tests they will mark
   // the candidates assigned to them.)
-  if (actx.teamRole === 'interviewer' && (request.method !== 'GET' || path === '/api/admin/export.csv')) {
+  // Live interview routes check interviewers themselves (admin-live*.ts): they make the
+  // AI probes for their own candidates.
+  if (actx.teamRole === 'interviewer' && (request.method !== 'GET' || path === '/api/admin/export.csv') && !path.startsWith('/api/admin/live/')) {
     return json({ error: 'Interviewers can view this team, but not change it or export from it. Ask a manager.' }, { status: 403 });
   }
 
@@ -711,8 +713,8 @@ export async function handleAdminRoute(
   await ensurePerfSchema(env);
   await ensureManagerEditCols(env); // manual marks + revoke status (once per instance)
 
-  // Live interviews (Support): hiring roles, the case bank and the AI prompts. See admin-live.ts.
-  const liveRes = await handleLiveAdminRoute(request, env, path, role, audit);
+  // Live interviews (Support): hiring roles, the case bank, the AI prompts and the candidates. See admin-live*.ts.
+  const liveRes = await handleLiveAdminRoute(request, env, mainEnv, path, actx, audit);
   if (liveRes) return liveRes;
 
   // Open / close the test (both sites, manager only). Closed = nobody NEW can start;

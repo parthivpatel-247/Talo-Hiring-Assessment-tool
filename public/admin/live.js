@@ -1,9 +1,9 @@
-/* Live interviews (Support): hiring roles, the case bank and the AI prompts.
+/* Live interviews (Support): candidates, hiring roles, the case bank and the AI prompts.
  * Uses admin.js's helpers: $, api, svg, escapeHtml, setNotice, IS_MANAGER, TEAM_ROLE.
  * Everything from the server is text: it is escaped before it goes into the page. */
 (function () {
   'use strict';
-  const S = { meta: null, cases: [], openId: null, editId: null };
+  const S = { meta: null, cases: [], openId: null, editId: null, c: null, cOpen: null, cEdit: null };
   const CAT_LABEL = { incident: 'Incident', database: 'Database', connectivity: 'Connectivity', 'api-cloud': 'API and cloud', 'code-reading': 'Code reading', escalation: 'Escalation', sql: 'SQL', python: 'Python' };
   const LEVEL_LABEL = { associate: 'Associate', senior: 'Senior' };
   const DIFF_LABEL = { easy: 'Easy', moderate: 'Moderate', tough: 'Tough' };
@@ -32,6 +32,7 @@
       fillFilters();
       renderStats(); renderRoles(); renderTable(); loadPrompts();
     } catch (e) { setNotice('live-status', e.message, 'warn'); }
+    loadCands();
   }
 
   function fillFilters() {
@@ -286,6 +287,193 @@
       }));
     } catch (e) { $('live-prompts').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
   }
+
+
+  /* ---- Candidates (phase 2) ---- */
+  const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+  const fmtWhen = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+  const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+  const roleTitle = (slug) => { const r = S.c && S.c.roles.find((x) => x.slug === slug); return r ? r.title : slug; };
+
+  async function loadCands() {
+    try {
+      S.c = await api('/api/admin/live/candidates');
+      $('live-cands-card').classList.remove('hidden');
+      $('live-c-scope').classList.toggle('hidden', S.c.canEdit);
+      renderCands();
+    } catch (e) {
+      // Panel members have no live candidates: the card is simply not shown.
+      $('live-cands-card').classList.add('hidden'); $('live-c-card').classList.add('hidden'); $('live-c-editor').classList.add('hidden');
+    }
+  }
+
+  function renderCands() {
+    const tb = document.querySelector('#live-c-table tbody');
+    const q = $('live-c-search').value.trim().toLowerCase();
+    const all = S.c.candidates;
+    const rows = all.filter((c) => !q || [c.name, c.email, c.interviewer_name].some((v) => (v || '').toLowerCase().includes(q)));
+    if (!all.length) {
+      tb.innerHTML = `<tr><td colspan="6" class="empty">${S.c.canEdit ? (S.c.roles.length ? 'No candidates yet. Use <b>Add candidate</b>.' : 'Import the bank file below first: a candidate needs a hiring role.') : 'No candidates are assigned to you yet.'}</td></tr>`;
+      return;
+    }
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No candidate matches.</td></tr>'; return; }
+    tb.innerHTML = rows.map((c) => `
+      <tr data-cand="${esc(c.id)}" class="${c.id === S.cOpen ? 'on' : ''}" tabindex="0">
+        <td><span>${esc(c.name)}</span><span class="sub">${esc(c.email || c.phone || '')}</span></td>
+        <td>${esc(roleTitle(c.template_slug))}</td>
+        <td>${c.interviewer_name ? esc(c.interviewer_name) : '<span class="muted">Not assigned</span>'}</td>
+        <td>${c.has_resume ? (c.resume_chars >= 200 ? '<span class="pill ok">PDF</span>' : '<span class="pill warn">No text</span>') : (c.resume_chars >= 200 ? '<span class="pill ok">Text</span>' : '<span class="muted">None</span>')}</td>
+        <td>${c.probe_count ? `<span class="pill ok">${c.probe_count}</span>` : '<span class="muted">None</span>'}</td>
+        <td>${esc(fmtDate(c.created_at))}</td>
+      </tr>`).join('');
+    tb.querySelectorAll('tr[data-cand]').forEach((tr) => {
+      tr.addEventListener('click', () => openCand(tr.dataset.cand));
+      tr.addEventListener('keydown', (e) => { if (e.key === 'Enter') openCand(tr.dataset.cand); });
+    });
+  }
+  $('live-c-search').addEventListener('input', () => S.c && renderCands());
+
+  function probeHtml(p, i) {
+    return `<div class="live-probe">
+      <div class="n">${i + 1}</div>
+      <div>
+        <div class="claim">“${esc(p.claim)}”</div>
+        <div class="q">${esc(p.question)}</div>
+        <div class="sw"><div><b>Strong</b> ${esc(p.strong_answer)}</div><div><b>Weak</b> ${esc(p.weak_answer)}</div></div>
+        ${p.linked_case ? `<div class="muted" style="font-size:12px;margin-top:4px">Connects to: ${esc(p.linked_case)}</div>` : ''}
+      </div>
+    </div>`;
+  }
+
+  async function openCand(id) {
+    try {
+      const { candidate: c } = await api(`/api/admin/live/candidates/${encodeURIComponent(id)}`);
+      S.cOpen = id; renderCands();
+      $('live-c-editor').classList.add('hidden');
+      const edit = S.c.canEdit;
+      $('live-c-title').textContent = c.name;
+      $('live-c-actions').innerHTML = (edit ? '<button class="secondary sm" type="button" id="lcc-edit">Edit</button><button class="secondary sm" type="button" id="lcc-del">Remove</button>' : '') + '<button class="secondary sm" type="button" id="lcc-close">Close</button>';
+      const hasText = (c.resume_text || '').trim().length >= 50;
+      $('live-c-body').innerHTML = `
+        <div class="meta muted" style="font-size:12.5px">${esc(roleTitle(c.role))} · interviewer ${c.interviewer_name ? esc(c.interviewer_name) : 'not assigned'}${c.email ? ` · ${esc(c.email)}` : ''}${c.phone ? ` · ${esc(c.phone)}` : ''} · added ${esc(fmtDate(c.created_at))}${c.created_by ? ` by ${esc(c.created_by)}` : ''}</div>
+        <div class="live-sec"><h4>Focus note</h4>${c.focus_note ? `<div class="live-md">${md(c.focus_note)}</div>` : '<p class="muted" style="margin:0">None.</p>'}</div>
+        <div class="live-sec"><h4>Resume</h4>
+          <div class="live-resume-row">
+            ${c.has_resume ? `<a class="btn secondary sm" href="/api/admin/live/candidates/${encodeURIComponent(c.id)}/resume" target="_blank" rel="noopener">Open PDF</a><span class="muted">${esc(c.resume_filename || 'resume.pdf')} · ${kb(c.resume_size)} · uploaded ${esc(fmtWhen(c.resume_at))}</span>` : '<span class="muted">No PDF uploaded.</span>'}
+            ${edit ? `<button class="secondary sm" type="button" id="lcc-up">${c.has_resume ? 'Replace PDF' : 'Upload PDF'}</button><input type="file" id="lcc-file" accept="application/pdf,.pdf" hidden />` : ''}
+          </div>
+          <details class="live-rtext"${hasText ? '' : ' open'}>
+            <summary>Resume text${hasText ? ` (${c.resume_text.length.toLocaleString()} characters)` : ''}: what the AI reads</summary>
+            ${edit ? `<textarea id="lcc-text" rows="10" placeholder="Read from the PDF on upload. If the PDF is a scan, paste the resume text here.">${esc(c.resume_text)}</textarea><div class="btn-row"><button class="secondary sm" type="button" id="lcc-text-save">Save text</button></div>`
+              : `<pre>${esc(c.resume_text || 'No text.')}</pre>`}
+          </details>
+          <div id="lcc-r-status" class="notice hidden"></div>
+        </div>
+        <div class="live-sec"><h4>Resume probes for the interview</h4>
+          <p class="muted" style="margin:0 0 8px;font-size:12.5px">Questions anchored in what the resume claims, with what a strong and a weak answer sound like. Staff only: never shown to the candidate.</p>
+          ${c.probes_stale ? '<div class="notice warn">These were made from an earlier resume. Make them again.</div>' : ''}
+          <div class="btn-row" style="margin-top:0">
+            <button class="primary sm" type="button" id="lcc-probes" ${hasText && S.c.ai ? '' : 'disabled'}>${c.probes.length ? 'Make probes again' : 'Make probes'}</button>
+            <span class="muted" style="font-size:12.5px">${!S.c.ai ? 'AI is not set up on this site.' : !hasText ? 'Needs the resume text first.' : c.probes_at ? `Made ${esc(fmtWhen(c.probes_at))}${c.probes_by ? ` by ${esc(c.probes_by)}` : ''}` : ''}</span>
+          </div>
+          <div id="lcc-p-status" class="notice hidden"></div>
+          <div id="lcc-probes-list">${c.probes.map(probeHtml).join('')}</div>
+        </div>`;
+      $('live-c-card').classList.remove('hidden');
+      $('lcc-close').addEventListener('click', () => { $('live-c-card').classList.add('hidden'); S.cOpen = null; renderCands(); });
+      $('lcc-probes').addEventListener('click', () => makeProbes(c));
+      if (edit) {
+        $('lcc-edit').addEventListener('click', () => openCandEditor(c));
+        $('lcc-del').addEventListener('click', () => removeCand(c));
+        $('lcc-up').addEventListener('click', () => $('lcc-file').click());
+        $('lcc-file').addEventListener('change', async (ev) => {
+          const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+          if (!f) return;
+          setNotice('lcc-r-status', `Uploading ${f.name}…`);
+          try { const r = await uploadResume(c.id, f); await refreshCands(); await openCand(c.id); if (r.warning) setNotice('lcc-r-status', r.warning, 'warn'); }
+          catch (e) { setNotice('lcc-r-status', e.message, 'warn'); }
+        });
+        $('lcc-text-save').addEventListener('click', async () => {
+          try {
+            await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}`, { method: 'PUT', body: JSON.stringify({ ...candBody(c), resume_text: $('lcc-text').value }) });
+            await refreshCands(); await openCand(c.id); setNotice('lcc-r-status', 'Saved.', 'ok');
+          } catch (e) { setNotice('lcc-r-status', e.message, 'warn'); }
+        });
+      }
+      $('live-c-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (e) { setNotice('live-c-status', e.message, 'warn'); }
+  }
+
+  const candBody = (c) => ({ name: c.name, email: c.email, phone: c.phone, role: c.role, interviewer_id: c.interviewer_id || '', focus_note: c.focus_note });
+
+  async function uploadResume(id, f) {
+    if (f.size > 5 * 1024 * 1024) throw new Error('That PDF is larger than 5 MB.');
+    const fd = new FormData(); fd.append('file', f);
+    return api(`/api/admin/live/candidates/${encodeURIComponent(id)}/resume`, { method: 'POST', body: fd });
+  }
+
+  async function makeProbes(c) {
+    const btn = $('lcc-probes'); btn.disabled = true;
+    setNotice('lcc-p-status', 'Reading the resume and writing probes… this takes up to a minute.');
+    try {
+      const r = await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}/probes`, { method: 'POST', body: '{}' });
+      await refreshCands(); await openCand(c.id);
+      setNotice('lcc-p-status', `${r.probes.length} probes ready.`, 'ok');
+    } catch (e) { setNotice('lcc-p-status', e.message, 'warn'); btn.disabled = false; }
+  }
+
+  async function removeCand(c) {
+    if (!confirm(`Remove ${c.name}? Their resume and probes are deleted too. This can't be undone.`)) return;
+    try {
+      await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+      $('live-c-card').classList.add('hidden'); S.cOpen = null; await refreshCands();
+      setNotice('live-c-status', `${c.name} removed.`, 'ok');
+    } catch (e) { setNotice('live-c-status', e.message, 'warn'); }
+  }
+
+  async function refreshCands() { S.c = await api('/api/admin/live/candidates'); renderCands(); }
+
+  function openCandEditor(c) {
+    if (!S.c.roles.length) { setNotice('live-c-status', 'Import the bank file first (Case bank, below): a candidate needs a hiring role.', 'warn'); return; }
+    S.cEdit = c ? c.id : null;
+    $('live-c-ed-title').textContent = c ? `Edit: ${c.name}` : 'Add a candidate';
+    $('lce-name').value = c ? c.name : '';
+    $('lce-email').value = c ? c.email : '';
+    $('lce-phone').value = c ? c.phone : '';
+    $('lce-role').innerHTML = S.c.roles.map((r) => `<option value="${esc(r.slug)}"${c && c.role === r.slug ? ' selected' : ''}>${esc(r.title)}</option>`).join('');
+    const ivs = S.c.interviewers.slice();
+    if (c && c.interviewer_id && !ivs.some((s) => s.id === c.interviewer_id)) ivs.push({ id: c.interviewer_id, name: `${c.interviewer_name || 'Someone'} (no longer in the team)`, role: '' });
+    const ROLE_WORD = { owner: 'owner', manager: 'manager', interviewer: 'interviewer' };
+    $('lce-iv').innerHTML = '<option value="">Not assigned yet</option>' + ivs.map((s) => `<option value="${esc(s.id)}"${c && c.interviewer_id === s.id ? ' selected' : ''}>${esc(s.name)}${ROLE_WORD[s.role] ? ` (${ROLE_WORD[s.role]})` : ''}</option>`).join('');
+    $('lce-focus').value = c ? c.focus_note : '';
+    $('lce-file').value = '';
+    $('lce-file-row').classList.toggle('hidden', !!c);
+    $('lce-status').classList.add('hidden');
+    $('live-c-card').classList.add('hidden');
+    $('live-c-editor').classList.remove('hidden');
+    $('live-c-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => $('lce-name').focus(), 300);
+  }
+  $('live-c-new').addEventListener('click', () => openCandEditor(null));
+  $('lce-cancel').addEventListener('click', () => { $('live-c-editor').classList.add('hidden'); if (S.cEdit) openCand(S.cEdit); });
+  $('lce-save').addEventListener('click', async () => {
+    const body = { name: $('lce-name').value, email: $('lce-email').value, phone: $('lce-phone').value, role: $('lce-role').value, interviewer_id: $('lce-iv').value, focus_note: $('lce-focus').value };
+    const f = !S.cEdit && $('lce-file').files && $('lce-file').files[0];
+    const btn = $('lce-save'); btn.disabled = true;
+    try {
+      let id = S.cEdit, warning = null;
+      if (id) await api(`/api/admin/live/candidates/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+      else id = (await api('/api/admin/live/candidates', { method: 'POST', body: JSON.stringify(body) })).id;
+      if (f) {
+        S.cEdit = id; // a failed upload leaves the candidate added: the PDF can be uploaded from their page
+        try { warning = (await uploadResume(id, f)).warning; } catch (e) { warning = `Added, but the resume didn't upload: ${e.message}`; }
+      }
+      $('live-c-editor').classList.add('hidden');
+      await refreshCands(); await openCand(id);
+      if (warning) setNotice('lcc-r-status', warning, 'warn');
+    } catch (e) { setNotice('lce-status', e.message, 'warn'); }
+    finally { btn.disabled = false; }
+  });
 
   window.TaloLive = { load };
 })();

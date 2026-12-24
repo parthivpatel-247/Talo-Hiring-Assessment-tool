@@ -158,7 +158,7 @@ an account in several teams (turning it off, its password) needs a manager of al
 
 ## Live interviews (Associate and Senior CXE)
 
-Support's hiring roles for experienced hires, brought over from Touchstone. Phase 1 is in: **Admin → Live interviews**.
+Support's hiring roles for experienced hires, brought over from Touchstone. Phases 1 and 2 are in: **Admin → Live interviews**.
 
 - **Hiring roles:** each role (Associate CXE, Senior CXE) has a clock, a blueprint of slots (one case per slot,
   categories kept distinct), preferred difficulties and "what we check at this level". Each slot shows how many active
@@ -171,9 +171,17 @@ Support's hiring roles for experienced hires, brought over from Touchstone. Phas
 - **Import bank file:** loads a JSON file of roles, cases and prompts (Touchstone's bank as `touchstone-bank.json`).
   Running it again changes only what changed; a case edited in Talo is kept; an edited role profile and existing prompts
   are kept. The bank file holds model answers: keep it out of git (`.gitignore` covers `touchstone-bank*.json`).
-- Data: `live_templates` and `live_cases` in the Support database (created on first use), the prompts in `settings`.
-- Next phases: candidate setup with AI resume probes, the live test with the interviewer's watch view, then marking,
-  verdicts and the board.
+- **Candidates (phase 2):** a manager adds a person with a hiring role, an interviewer (a manager, interviewer or owner
+  in Support), a focus note ("what to check on this person") and a resume PDF (up to 5 MB). The PDF's text is read on
+  upload; if it's a scan, paste the text into the candidate. **Make probes** sends the role's profile, the focus note and
+  the resume (first 30,000 characters) to the probes prompt and shows 6 to 8 questions, each quoting the resume claim it
+  tests, with what a strong and a weak answer sound like. A new resume marks old probes as out of date.
+- **Who sees candidates:** managers and owners see all and change them; an interviewer sees only the candidates assigned
+  to them, reads the resume and makes the probes, and changes nothing else; panel members see no live candidates.
+- Data: `live_templates`, `live_cases`, `live_candidates` and `live_ai_runs` (every AI call: who, for whom, the model,
+  the result or error) in the Support database, created on first use. Resume PDFs are in `resume_files` under
+  `live/<id>.pdf` (the campus 15-day sweep doesn't touch them). The prompts are in `settings`.
+- Next phases: the live test with the interviewer's watch view, then marking, verdicts and the board.
 
 ## Invites and reset links
 

@@ -15,6 +15,12 @@ import { ensureOnce } from './db';
  *                    response reaches, red flags (staff only: never sent to a candidate)
  *   settings         live_prompt_probes, live_prompt_precheck (the AI prompts)
  *
+ * Phase 2: the candidates, each with a hiring role, an interviewer, a focus note, a
+ * resume (the PDF in resume_files under live/<id>.pdf, and its text) and AI probes:
+ *
+ *   live_candidates  one row per person invited to a live interview
+ *   live_ai_runs     every AI call: who ran it, for whom, the model, the result or error
+ *
  * Tables are created on first use, so a deploy works before any migration is applied,
  * and an older release simply never reads them.
  */
@@ -100,6 +106,44 @@ export async function ensureLiveSchema(env: Env): Promise<void> {
            updated_by TEXT)`
       ),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_cases_draw ON live_cases(level, status, category, last_used_at)'),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_candidates (
+           id TEXT PRIMARY KEY,
+           name TEXT NOT NULL,
+           email TEXT NOT NULL DEFAULT '',
+           phone TEXT NOT NULL DEFAULT '',
+           template_slug TEXT NOT NULL,
+           level TEXT NOT NULL,
+           interviewer_id TEXT,
+           interviewer_name TEXT NOT NULL DEFAULT '',
+           focus_note TEXT NOT NULL DEFAULT '',
+           resume_key TEXT,
+           resume_filename TEXT,
+           resume_size INTEGER NOT NULL DEFAULT 0,
+           resume_text TEXT,
+           resume_at TEXT,
+           probes_json TEXT,
+           probes_at TEXT,
+           probes_by TEXT,
+           status TEXT NOT NULL DEFAULT 'new',
+           created_by TEXT,
+           created_at TEXT NOT NULL,
+           updated_at TEXT NOT NULL,
+           updated_by TEXT)`
+      ),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_candidates_interviewer ON live_candidates(interviewer_id, created_at)'),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_ai_runs (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           kind TEXT NOT NULL,
+           candidate_id TEXT,
+           model TEXT NOT NULL,
+           prompt_chars INTEGER NOT NULL DEFAULT 0,
+           output_json TEXT,
+           error TEXT,
+           run_by TEXT,
+           at TEXT NOT NULL)`
+      ),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)'),
     ]);
   });
@@ -285,4 +329,56 @@ export function renderPrompt(tpl: string, vars: Record<string, string | null | u
 
 export function wordCount(s: string): number {
   return s.trim() ? s.trim().split(/\s+/).length : 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Phase 2: candidates and AI probes
+ * ------------------------------------------------------------------ */
+
+export const RESUME_TEXT_MAX = 60_000;      // characters kept from a resume
+export const PROBE_RESUME_CHARS = 30_000;   // characters of it sent to the AI (as Touchstone)
+
+export interface LiveCandidateInput {
+  name: string;
+  email: string;
+  phone: string;
+  role: string;               // hiring role (template slug)
+  interviewer_id: string | null;
+  focus_note: string;
+}
+
+const EMAIL_RE = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}\.[A-Za-z]{2,}$/;
+
+/** A candidate as added or edited by a manager. Every field is trimmed and capped. */
+export function validateCandidate(input: unknown): { ok: true; value: LiveCandidateInput } | { ok: false; error: string } {
+  const b = (input ?? {}) as Record<string, unknown>;
+  const name = str(b.name).trim().replace(/\s+/g, ' ');
+  const email = str(b.email).trim().toLowerCase();
+  const phone = str(b.phone).trim();
+  const role = str(b.role).trim();
+  const interviewer = str(b.interviewer_id).trim();
+  const focus = str(b.focus_note).replace(/\r\n/g, '\n').trim();
+  if (name.length < 2 || name.length > 120) return { ok: false, error: 'Give the candidate a name (2 to 120 characters).' };
+  if (email && (email.length > 254 || !EMAIL_RE.test(email))) return { ok: false, error: "That email address doesn't look right." };
+  if (phone && !/^[+()0-9 .-]{5,30}$/.test(phone)) return { ok: false, error: 'A phone number is digits, spaces, +, -, ( and ), up to 30 characters.' };
+  if (!/^[a-z0-9-]{2,40}$/.test(role)) return { ok: false, error: 'Choose a hiring role.' };
+  if (interviewer && !/^[A-Za-z0-9_-]{1,64}$/.test(interviewer)) return { ok: false, error: 'Choose an interviewer from the list.' };
+  if (focus.length > 2000) return { ok: false, error: 'Keep the focus note under 2,000 characters.' };
+  return { ok: true, value: { name, email, phone, role, interviewer_id: interviewer || null, focus_note: focus } };
+}
+
+export interface Probe { claim: string; question: string; strong_answer: string; weak_answer: string; linked_case: string | null }
+
+/** The AI's probes in a safe shape: 1 to 10 of them, every field a capped string. */
+export function normalizeProbes(raw: unknown): Probe[] {
+  const list = Array.isArray(raw) ? raw : Array.isArray((raw as { probes?: unknown })?.probes) ? (raw as { probes: unknown[] }).probes : [];
+  const cap = (v: unknown, n: number) => str(v).trim().slice(0, n);
+  return list
+    .map((p) => {
+      const o = (p ?? {}) as Record<string, unknown>;
+      const linked = cap(o.linked_case, 200);
+      return { claim: cap(o.claim, 600), question: cap(o.question, 800), strong_answer: cap(o.strong_answer, 800), weak_answer: cap(o.weak_answer, 800), linked_case: linked && linked.toLowerCase() !== 'null' ? linked : null };
+    })
+    .filter((p) => p.question.length >= 10)
+    .slice(0, 10);
 }

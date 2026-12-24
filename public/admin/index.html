@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=24" />
+  <link rel="stylesheet" href="/admin/admin.css?v=25" />
 </head>
 <body>
   <!-- Login -->
@@ -469,6 +469,45 @@
         <!-- Live interviews (Support): hiring roles for experienced hires, the case bank and the AI prompts. live.js -->
         <section class="view hidden" id="view-live">
           <div class="stats access-stats" id="live-stats" aria-live="polite"></div>
+          <section class="card" id="live-cands-card">
+            <div class="card-head">
+              <h2>Candidates</h2>
+              <div class="r">
+                <input type="search" id="live-c-search" class="people-search" placeholder="Search name, email or interviewer" aria-label="Search candidates" />
+                <button class="primary sm mgr-only" id="live-c-new" type="button">Add candidate</button>
+              </div>
+            </div>
+            <div class="card-body" style="padding-bottom:0"><div id="live-c-status" class="notice hidden"></div><p class="muted hidden" id="live-c-scope" style="margin:0 0 10px;font-size:12.5px">You see the candidates assigned to you.</p></div>
+            <div class="table-wrap">
+              <table id="live-c-table">
+                <thead><tr><th>Candidate</th><th>Hiring role</th><th>Interviewer</th><th>Resume</th><th>Probes</th><th>Added</th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card hidden" id="live-c-card">
+            <div class="card-head"><h2 id="live-c-title">Candidate</h2><div class="r" id="live-c-actions"></div></div>
+            <div class="card-body" id="live-c-body"></div>
+          </section>
+          <section class="card hidden" id="live-c-editor">
+            <div class="card-head"><h2 id="live-c-ed-title">Add a candidate</h2></div>
+            <div class="card-body">
+              <div class="qform-row">
+                <div><label class="field" for="lce-name">Name</label><input type="text" id="lce-name" maxlength="120" autocomplete="off" /></div>
+                <div><label class="field" for="lce-email">Email (optional)</label><input type="email" id="lce-email" maxlength="254" autocomplete="off" /></div>
+                <div><label class="field" for="lce-phone">Phone (optional)</label><input type="tel" id="lce-phone" maxlength="30" autocomplete="off" /></div>
+              </div>
+              <div class="qform-row">
+                <div><label class="field" for="lce-role">Hiring role</label><select id="lce-role"></select></div>
+                <div><label class="field" for="lce-iv">Interviewer</label><select id="lce-iv"></select></div>
+              </div>
+              <label class="field" for="lce-focus">Focus note: what to check on this person (the AI probes use it)</label>
+              <textarea id="lce-focus" rows="3" maxlength="2000" placeholder="Claims Kafka and CDC experience: check how deep it goes. Weak on SQL in the screening call."></textarea>
+              <div id="lce-file-row"><label class="field" for="lce-file">Resume (PDF, up to 5 MB)</label><input type="file" id="lce-file" accept="application/pdf,.pdf" /></div>
+              <div class="btn-row"><button class="primary" id="lce-save" type="button">Save candidate</button><button class="secondary" id="lce-cancel" type="button">Cancel</button></div>
+              <div id="lce-status" class="notice hidden"></div>
+            </div>
+          </section>
           <section class="card" id="live-roles-card">
             <div class="card-head"><h2>Hiring roles</h2><div class="r muted" style="font-size:12.5px;align-self:center">Each role draws one case per slot when a test is issued</div></div>
             <div class="card-body" id="live-roles"><p class="muted" style="margin:0">Loading…</p></div>
@@ -555,6 +594,6 @@
   </div>
 
   <script src="/admin/admin.js?v=68"></script>
-  <script src="/admin/live.js?v=1"></script>
+  <script src="/admin/live.js?v=2"></script>
 </body>
 </html>

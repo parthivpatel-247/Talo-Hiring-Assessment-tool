@@ -1,5 +1,6 @@
 import type { Env } from '../types';
-import { adminWho, json, type AdminRole } from '../lib/auth';
+import { adminWho, json, type AdminContext } from '../lib/auth';
+import { handleLiveCandidateRoute } from './admin-live-candidates';
 import { newId } from '../lib/db';
 import { isDocs } from '../lib/team';
 import {
@@ -22,6 +23,9 @@ import {
  *   GET  /api/admin/live/prompts           the AI prompts in full
  *   PUT  /api/admin/live/prompts/:key      { body } (manager)
  *   POST /api/admin/live/import            { templates, cases, prompts, overwrite? } (manager)
+ *
+ * Candidates (phase 2) are in admin-live-candidates.ts. Interviewers reach these routes
+ * past admin.ts's view-only gate: each route here says what they may do.
  */
 
 export type AuditFn = (env: Env, action: string, candidateId: string | null, detail?: string) => Promise<void>;
@@ -76,10 +80,13 @@ function putPromptStmt(env: Env, key: LivePromptKey, p: StoredPrompt) {
   return env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(`live_prompt_${key}`, JSON.stringify(p));
 }
 
-export async function handleLiveAdminRoute(request: Request, env: Env, path: string, role: AdminRole, audit: AuditFn): Promise<Response | null> {
+export async function handleLiveAdminRoute(request: Request, env: Env, staffEnv: Env, path: string, actx: AdminContext, audit: AuditFn): Promise<Response | null> {
   if (path !== '/api/admin/live' && !path.startsWith('/api/admin/live/')) return null;
   if (isDocs(env)) return json({ error: 'Live interviews are part of Support hiring.' }, { status: 404 });
   await ensureLiveSchema(env);
+  const cand = await handleLiveCandidateRoute(request, env, staffEnv, path, actx, audit);
+  if (cand) return cand;
+  const role = actx.role;
   const method = request.method;
   const nowIso = new Date().toISOString();
   const isManager = role === 'manager';
