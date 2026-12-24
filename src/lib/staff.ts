@@ -1,6 +1,6 @@
 import type { Env } from '../types';
 import type { AdminRole } from './auth';
-import { authDb, ensureOnce } from './db';
+import { addColumnTo, authDb, ensureOnce } from './db';
 import { isMultiTeam, isTeamId, TEAM_IDS, type TeamId } from './teams';
 
 /**
@@ -24,7 +24,20 @@ import { isMultiTeam, isTeamId, TEAM_IDS, type TeamId } from './teams';
 const SUPPORT_BACKFILLED = 'teams_support_backfilled';
 const WRITERS_IMPORTED = 'teams_writers_imported';
 
-export interface Membership { team: TeamId; role: AdminRole }
+/**
+ * A person's role in one team. `manager` runs the team; `interviewer` sees the team's
+ * candidates and (with live interview tests) marks the ones assigned to them; `member`
+ * is a panel member (view, grade, shortlist, reject, export). For the role gates in
+ * the code, an interviewer counts as a member (AdminRole), with fewer rights on top.
+ */
+export type TeamRole = 'manager' | 'interviewer' | 'member';
+export const TEAM_ROLES: TeamRole[] = ['manager', 'interviewer', 'member'];
+export function isTeamRole(v: unknown): v is TeamRole { return v === 'manager' || v === 'interviewer' || v === 'member'; }
+export function teamRoleOf(v: unknown): TeamRole { return v === 'manager' ? 'manager' : v === 'interviewer' ? 'interviewer' : 'member'; }
+/** The gate role for a team role (an interviewer is a member for manager-only checks). */
+export function gateRole(r: TeamRole): AdminRole { return r === 'manager' ? 'manager' : 'member'; }
+
+export interface Membership { team: TeamId; role: AdminRole; teamRole: TeamRole }
 
 export async function ensureTeams(env: Env): Promise<void> {
   if (!isMultiTeam(env)) return;
@@ -35,13 +48,31 @@ export async function ensureTeams(env: Env): Promise<void> {
       db.prepare(
         `CREATE TABLE IF NOT EXISTS team_members (
            user_id TEXT NOT NULL,
-           team TEXT NOT NULL CHECK (team IN ('support','writers')),
-           role TEXT NOT NULL CHECK (role IN ('manager','member')),
+           team TEXT NOT NULL,
+           role TEXT NOT NULL,
            added_at TEXT NOT NULL,
            PRIMARY KEY (user_id, team))`
       ),
       db.prepare('CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team)'),
     ]);
+    // The first release of this table only allowed 'manager' and 'member' (and two team
+    // names). SQLite can't change a CHECK, so the table is rebuilt once, in one
+    // transaction, without them: the code checks roles and teams. Same name and columns,
+    // so an older release keeps working on it (it reads an interviewer as a member).
+    const def = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'team_members'").first<{ sql: string }>();
+    if (def && /CHECK/i.test(def.sql)) {
+      await db.batch([
+        db.prepare('DROP TABLE IF EXISTS team_members_v2'),
+        db.prepare(`CREATE TABLE team_members_v2 (user_id TEXT NOT NULL, team TEXT NOT NULL, role TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (user_id, team))`),
+        db.prepare('INSERT INTO team_members_v2 (user_id, team, role, added_at) SELECT user_id, team, role, added_at FROM team_members'),
+        db.prepare('DROP TABLE team_members'),
+        db.prepare('ALTER TABLE team_members_v2 RENAME TO team_members'),
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_team_members_team ON team_members(team)'),
+      ]);
+    }
+    // Owners see and run every team (the main manager email always is one).
+    const ucols = new Set(((await db.prepare('PRAGMA table_info(admin_users)').all<{ name: string }>()).results ?? []).map((c) => c.name));
+    if (ucols.size && !ucols.has('is_owner')) await addColumnTo(db, 'ALTER TABLE admin_users ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0');
     // 1. Today's accounts are Support members. The flag is written in the same batch,
     //    so this never runs twice (it would make later Writers-only people Support members).
     const done = await db.prepare('SELECT 1 FROM settings WHERE key = ?').bind(SUPPORT_BACKFILLED).first();
@@ -105,25 +136,43 @@ async function importWritersStaff(env: Env): Promise<void> {
 export async function membershipsOf(env: Env, userId: string): Promise<Membership[]> {
   await ensureTeams(env);
   const rows = (await authDb(env).prepare('SELECT team, role FROM team_members WHERE user_id = ?').bind(userId).all<{ team: string; role: string }>()).results ?? [];
-  return rows.filter((r) => isTeamId(r.team)).map((r): Membership => ({ team: r.team as TeamId, role: r.role === 'manager' ? 'manager' : 'member' }))
+  return rows.filter((r) => isTeamId(r.team)).map((r): Membership => { const t = teamRoleOf(r.role); return { team: r.team as TeamId, role: gateRole(t), teamRole: t }; })
     .sort((a, b) => TEAM_IDS.indexOf(a.team) - TEAM_IDS.indexOf(b.team));
 }
 
 export async function roleIn(env: Env, userId: string, team: TeamId): Promise<AdminRole | null> {
+  const t = await teamRoleIn(env, userId, team);
+  return t ? gateRole(t) : null;
+}
+
+export async function teamRoleIn(env: Env, userId: string, team: TeamId): Promise<TeamRole | null> {
   await ensureTeams(env);
   const r = await authDb(env).prepare('SELECT role FROM team_members WHERE user_id = ? AND team = ?').bind(userId, team).first<{ role: string }>();
-  return r ? (r.role === 'manager' ? 'manager' : 'member') : null;
+  return r ? teamRoleOf(r.role) : null;
+}
+
+/** Is this account an owner (every team)? The main manager email always is. */
+export async function isOwner(env: Env, userId: string | null): Promise<boolean> {
+  if (!userId) return false;
+  await ensureTeams(env);
+  const u = await authDb(env).prepare('SELECT email, is_owner FROM admin_users WHERE id = ?').bind(userId).first<{ email: string | null; is_owner?: number }>()
+    .catch(() => null);
+  if (!u) return false;
+  const main = (env.ADMIN_EMAIL || '').trim().toLowerCase();
+  return !!u.is_owner || (!!main && (u.email || '').trim().toLowerCase() === main);
 }
 
 /** Adds the person to a team, or changes their role there. Support keeps admin_users.role in step. */
-export async function setMembership(env: Env, userId: string, team: TeamId, role: AdminRole): Promise<void> {
+export async function setMembership(env: Env, userId: string, team: TeamId, role: TeamRole | AdminRole): Promise<void> {
   await ensureTeams(env);
   const db = authDb(env);
+  const t = teamRoleOf(role);
   const stmts = [
     db.prepare(`INSERT INTO team_members (user_id, team, role, added_at) VALUES (?, ?, ?, ?)
-                ON CONFLICT(user_id, team) DO UPDATE SET role = excluded.role`).bind(userId, team, role, new Date().toISOString()),
+                ON CONFLICT(user_id, team) DO UPDATE SET role = excluded.role`).bind(userId, team, t, new Date().toISOString()),
   ];
-  if (team === 'support') stmts.push(db.prepare('UPDATE admin_users SET role = ? WHERE id = ?').bind(role, userId));
+  // admin_users.role keeps the two values older releases know.
+  if (team === 'support') stmts.push(db.prepare('UPDATE admin_users SET role = ? WHERE id = ?').bind(gateRole(t), userId));
   await db.batch(stmts);
 }
 

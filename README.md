@@ -142,6 +142,20 @@ for writers): `ADMIN_EMAIL`, `PANEL_EMAIL`, `OPENAI_MODEL`, default question cou
 marks and durations, data retention days, grading and parsing concurrency. Most of
 the assessment settings can also be changed by a manager in the admin.
 
+## Roles
+
+One sign-in page (`/admin/`) for everyone. What a person sees depends on their role:
+
+| Role | Where | Can |
+|---|---|---|
+| **Owner** | every team | everything a manager can, in every team (with or without being a member); switch to any team; make or remove other owners. The `ADMIN_EMAIL` account is always an owner. |
+| **Manager** | their own teams | run the team: people, invites, questions, resumes, settings, decisions, export. Sees only their own teams' people and roles: no chips, names or switching for other teams. |
+| **Interviewer** | their own teams | see the team's candidates and results; nothing to change or export in the campus test. (Live interview tests will let them mark the candidates assigned to them.) |
+| **Panel member** | their own teams | view, grade, shortlist, reject and export. |
+
+An owner's account (password, reset link, status, deletion) can be changed only by an owner. A change that affects
+an account in several teams (turning it off, its password) needs a manager of all of them, or an owner.
+
 ## Invites and reset links
 
 These work with nothing extra set up (no Google, no email provider).

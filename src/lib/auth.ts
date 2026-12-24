@@ -1,7 +1,7 @@
 import type { Env } from '../types';
 import { authDb } from './db';
 import { homeTeam, isMultiTeam, isTeamId, type TeamId } from './teams';
-import { membershipsOf } from './staff';
+import { isOwner, membershipsOf, type TeamRole } from './staff';
 
 /**
  * Minimal signed-cookie sessions — no external auth library needed.
@@ -240,7 +240,13 @@ export async function getAdminRole(env: Env, request: Request): Promise<AdminRol
   return (await getAdminContext(env, request))?.role ?? null;
 }
 
-export interface AdminContext { role: AdminRole; userId: string | null; team: TeamId }
+export interface AdminContext {
+  role: AdminRole;          // the gate role in this team (manager, or member for everyone else)
+  userId: string | null;
+  team: TeamId;
+  teamRole: TeamRole;       // the person's role in this team: manager, interviewer or member
+  owner: boolean;           // an owner sees and runs every team
+}
 
 /**
  * Who is signed in, their role, and the team they are working in. On a site serving
@@ -278,19 +284,27 @@ export async function getAdminContext(env: Env, request: Request): Promise<Admin
     }
     if (isMultiTeam(env)) {
       const mem = await membershipsOf(env, row.user_id);
+      // An owner works in any team, as its manager, member of it or not.
+      const owner = !sharedPanel && (await isOwner(env, row.user_id));
+      if (owner) {
+        const t: TeamId = isTeamId(row.team) ? row.team : (mem[0]?.team ?? 'support');
+        return { role: 'manager', userId: row.user_id, team: t, teamRole: 'manager', owner: true };
+      }
       if (!mem.length) return null;
       const pick = mem.find((m) => m.team === row.team) ?? mem.find((m) => m.team === 'support') ?? mem[0];
-      return { role: sharedPanel ? 'member' : pick.role, userId: row.user_id, team: pick.team };
+      if (sharedPanel) return { role: 'member', userId: row.user_id, team: pick.team, teamRole: 'member', owner: false };
+      return { role: pick.role, userId: row.user_id, team: pick.team, teamRole: pick.teamRole, owner: false };
     }
-    if (sharedPanel) return { role: 'member', userId: row.user_id, team: homeTeam(env) };
-    return { role: row.user_role === 'manager' ? 'manager' : 'member', userId: row.user_id, team: homeTeam(env) };
+    if (sharedPanel) return { role: 'member', userId: row.user_id, team: homeTeam(env), teamRole: 'member', owner: false };
+    const r: AdminRole = row.user_role === 'manager' ? 'manager' : 'member';
+    return { role: r, userId: row.user_id, team: homeTeam(env), teamRole: r, owner: false };
   }
   // Config (bootstrap) sign-in: valid only while the credential that issued it is
   // unchanged. Older tokens without a tag (issued before this check) must sign in again.
   const bootRole: AdminRole = payload.role === 'member' ? 'member' : 'manager';
   const tag = await bootstrapTag(env, bootRole);
   if (!tag || typeof payload.bc !== 'string' || !timingSafeEqual(tag, payload.bc)) return null;
-  return { role: bootRole, userId: null, team: homeTeam(env) };
+  return { role: bootRole, userId: null, team: homeTeam(env), teamRole: bootRole, owner: false };
 }
 
 /** Moves this browser's admin session to another team (the caller checks membership). */

@@ -432,3 +432,7 @@ body.signin-reset #reset-block { display: block !important; }
 #join-email[readonly], #reset-email[readonly] { opacity: .85; cursor: default; }
 .reset-link-box { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .reset-link-box input { flex: 1; min-width: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; }
+/* Owners and interviewers */
+.person .owner-tag { background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 999px; }
+body.interviewer #export-summary, body.interviewer #export-full, body.interviewer [data-shortlist], body.interviewer [data-reject],
+body.interviewer #analyze-btn, body.interviewer .panel-act { display: none !important; }

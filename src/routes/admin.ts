@@ -17,7 +17,7 @@ import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
 import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
-import { ensureTeams, membershipsOf, roleIn, setMembership, removeMembership } from '../lib/staff';
+import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
 import { pinnedLimitError } from '../lib/pinned';
 import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
@@ -513,9 +513,14 @@ export async function handleAdminRoute(
   const tenv = teamEnv(env, team);
   const mainEnv = env;
   // For the admin page: the team in use and every team this person can switch to.
+  // An owner can switch to every team; everyone else to the teams they are in.
   const teamInfo = async (c: AdminContext) => {
-    const mine = multi && c.userId ? await membershipsOf(mainEnv, c.userId) : [{ team: c.team, role: c.role }];
-    return { teamId: c.team, teamName: TEAM_NAMES[c.team], userId: c.userId, teams: mine.map((m) => ({ id: m.team, name: TEAM_NAMES[m.team], role: m.role })) };
+    const mine = multi && c.userId ? await membershipsOf(mainEnv, c.userId) : [{ team: c.team, role: c.role, teamRole: c.teamRole }];
+    const list = c.owner ? TEAM_IDS.map((t) => mine.find((m) => m.team === t) ?? { team: t, role: 'manager' as AdminRole, teamRole: 'manager' as TeamRole }) : mine;
+    return {
+      teamId: c.team, teamName: TEAM_NAMES[c.team], userId: c.userId, owner: c.owner, teamRole: c.teamRole,
+      teams: list.map((m) => ({ id: m.team, name: TEAM_NAMES[m.team], role: m.role, teamRole: m.teamRole })),
+    };
   };
 
   // Switch the team this browser works in (any team the person belongs to).
@@ -523,9 +528,16 @@ export async function handleAdminRoute(
     const b = await request.json<{ team?: unknown }>().catch(() => ({} as { team?: unknown }));
     if (!multi) return json({ error: 'This site has one team.' }, { status: 400 });
     if (!isTeamId(b.team)) return json({ error: 'Choose a team.' }, { status: 400 });
-    if (!actx.userId || !(await roleIn(env, actx.userId, b.team))) return json({ error: 'You are not in that team. Ask its manager to add you.' }, { status: 403 });
+    if (!actx.userId || (!actx.owner && !(await roleIn(env, actx.userId, b.team)))) return json({ error: 'You are not in that team. Ask its manager to add you.' }, { status: 403 });
     await setSessionTeam(env, request, b.team);
     return json({ ok: true, team: b.team });
+  }
+
+  // Interviewers see the team's candidates and results; they change nothing in the
+  // campus test and take no bulk export. (With live interview tests they will mark
+  // the candidates assigned to them.)
+  if (actx.teamRole === 'interviewer' && (request.method !== 'GET' || path === '/api/admin/export.csv')) {
+    return json({ error: 'Interviewers can view this team, but not change it or export from it. Ask a manager.' }, { status: 403 });
   }
 
   // Lift every sign-in pause (both sites, manager only): for when a pause on the
@@ -550,12 +562,17 @@ export async function handleAdminRoute(
     // "google" says whether the account signs in with Google; the Google id itself never leaves the server.
     if (multi) {
       await ensureTeams(env);
+      // Each person's other teams are listed only where the viewer is in that team too
+      // (an owner sees them all): a manager sees nothing about teams they don't run.
+      const mainEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
       const rows = await authDb(env).prepare(
         `SELECT u.id, u.username, u.email, tm.role AS role, u.active, u.created_at, (u.google_sub IS NOT NULL) AS google,
                 u.last_signin_at, u.last_signin_method,
-                (SELECT GROUP_CONCAT(t2.team || ':' || t2.role) FROM team_members t2 WHERE t2.user_id = u.id) AS teams
-         FROM team_members tm JOIN admin_users u ON u.id = tm.user_id WHERE tm.team = ? ORDER BY u.created_at`
-      ).bind(team).all();
+                (COALESCE(u.is_owner, 0) = 1 OR (?1 <> '' AND lower(u.email) = ?1)) AS owner,
+                (SELECT GROUP_CONCAT(t2.team || ':' || t2.role) FROM team_members t2 WHERE t2.user_id = u.id
+                   AND (?2 = 1 OR t2.team IN (SELECT t3.team FROM team_members t3 WHERE t3.user_id = ?3))) AS teams
+         FROM team_members tm JOIN admin_users u ON u.id = tm.user_id WHERE tm.team = ?4 ORDER BY u.created_at`
+      ).bind(mainEmail, actx.owner ? 1 : 0, actx.userId ?? '', team).all();
       return json({ members: rows.results ?? [], team });
     }
     const rows = await authDb(env).prepare('SELECT id, username, email, role, active, created_at, (google_sub IS NOT NULL) AS google, last_signin_at, last_signin_method FROM admin_users ORDER BY created_at').all();
@@ -569,7 +586,7 @@ export async function handleAdminRoute(
     const name = (b.name || b.username || '').trim();
     const email = (b.email || '').trim().toLowerCase();
     const password = b.password || '';
-    const r: AdminRole = b.role === 'manager' ? 'manager' : 'member';
+    const r: TeamRole = teamRoleOf(b.role);
     if (!name || name.length > 64) return json({ error: 'A name (up to 64 characters) is required.' }, { status: 400 });
     if (!email || !EMAIL_RE.test(email) || email.length > 200) return json({ error: 'A valid email address is required.' }, { status: 400 });
     if (multi) {
@@ -589,7 +606,7 @@ export async function handleAdminRoute(
     const newUserId = newId('usr');
     // admin_users.role is the Support role; someone added only to Writers is not a Support manager.
     await authDb(env).prepare('INSERT INTO admin_users (id, username, email, pass_salt, pass_hash, role, active) VALUES (?,?,?,?,?,?,1)')
-      .bind(newUserId, name, email, salt, hash, multi && team !== 'support' ? 'member' : r).run();
+      .bind(newUserId, name, email, salt, hash, multi && team !== 'support' ? 'member' : (r === 'manager' ? 'manager' : 'member')).run();
     if (multi) await setMembership(env, newUserId, team, r);
     await audit(tenv, 'member_add', null, `${name} <${email}> (${r})`);
     return json({ ok: true });
@@ -605,23 +622,43 @@ export async function handleAdminRoute(
     const target = await authDb(env).prepare('SELECT email FROM admin_users WHERE id = ?').bind(id).first<{ email: string | null }>();
     // On a two-team site a manager acts on the members of their own team only.
     if (multi && !(await roleIn(env, id, team))) return json({ error: 'This person is not in this team.' }, { status: 404 });
+    // An owner's account (sign-in, status, owner rights) is changed only by an owner.
+    const targetOwner = await isOwner(env, id);
+    const ownerOnly = json({ error: "Only an owner can change an owner's account." }, { status: 403 });
     if (request.method === 'DELETE') {
       // Two teams: take them out of this team; the account goes only when they are in no team.
       if (multi && (await removeMembership(env, id, team)) > 0) {
         await audit(tenv, 'member_delete', null, `${id} removed from ${TEAM_NAMES[team]}`);
         return json({ ok: true, removedFromTeam: true });
       }
+      if (targetOwner && !actx.owner) return ownerOnly;
       if (isPanelConfigRow(env, target)) await retirePanelCredential(env, true);
       await authDb(env).prepare('DELETE FROM admin_users WHERE id = ?').bind(id).run();
       await revokeUserSessions(env, id); // signed-in sessions of a deleted account end now
       await audit(tenv, 'member_delete', null, id);
       return json({ ok: true });
     }
-    const b = await request.json<{ role?: string; active?: boolean; password?: string }>().catch(() => ({} as any));
+    const b = await request.json<{ role?: string; active?: boolean; password?: string; owner?: boolean }>().catch(() => ({} as any));
+    const accountWide = typeof b.active === 'boolean' || (typeof b.password === 'string' && !!b.password);
+    if (targetOwner && !actx.owner && (accountWide || typeof b.owner === 'boolean')) return ownerOnly;
+    // Owner rights: given and taken only by an owner. The main manager email always has them.
+    if (typeof b.owner === 'boolean') {
+      if (!multi) return json({ error: 'Owners are for a site with several teams.' }, { status: 400 });
+      if (!actx.owner) return json({ error: 'Only an owner can make someone an owner.' }, { status: 403 });
+      const mainEmail = (env.ADMIN_EMAIL || '').trim().toLowerCase();
+      if (!b.owner && mainEmail && (target?.email || '').trim().toLowerCase() === mainEmail) {
+        return json({ error: 'The main manager email (ADMIN_EMAIL) is always an owner.' }, { status: 400 });
+      }
+      if (!b.owner && id === actx.userId) return json({ error: "You can't remove your own owner rights. Ask another owner." }, { status: 400 });
+      await ensureTeams(env);
+      await authDb(env).prepare('UPDATE admin_users SET is_owner = ? WHERE id = ?').bind(b.owner ? 1 : 0, id).run();
+      await audit(tenv, 'owner_change', null, `${id} ${b.owner ? 'is now an owner' : 'is no longer an owner'}`);
+      if (b.role === undefined && !accountWide) return json({ ok: true });
+    }
     // Two teams: switching an account off, or setting its password, affects every team
-    // it is in, so only a manager of all of those teams may do it. Otherwise the
-    // manager can take the person out of their own team.
-    if (multi && (typeof b.active === 'boolean' || (typeof b.password === 'string' && b.password))) {
+    // it is in, so only a manager of all of those teams (or an owner) may do it.
+    // Otherwise the manager can take the person out of their own team.
+    if (multi && accountWide && !actx.owner) {
       for (const m of await membershipsOf(env, id)) {
         if (!actx.userId || (await roleIn(env, actx.userId, m.team)) !== 'manager') {
           return json({ error: `This person is also in ${TEAM_NAMES[m.team]}, where you are not a manager. Remove them from this team instead, or ask a manager of ${TEAM_NAMES[m.team]}.` }, { status: 403 });
@@ -630,8 +667,8 @@ export async function handleAdminRoute(
     }
     const sets: string[] = [];
     const binds: unknown[] = [];
-    const newRole: AdminRole | null = b.role === 'manager' || b.role === 'member' ? b.role : null;
-    if (newRole && !multi) { sets.push('role = ?'); binds.push(newRole); }
+    const newRole: TeamRole | null = isTeamRole(b.role) ? b.role : null;
+    if (newRole && !multi) { sets.push('role = ?'); binds.push(newRole === 'manager' ? 'manager' : 'member'); }
     if (typeof b.active === 'boolean') { sets.push('active = ?'); binds.push(b.active ? 1 : 0); }
     if (typeof b.password === 'string' && b.password) {
       if (b.password.length < 10 || b.password.length > 256) return json({ error: 'Password must be 10 to 256 characters.' }, { status: 400 });

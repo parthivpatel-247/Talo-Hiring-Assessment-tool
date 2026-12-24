@@ -149,6 +149,12 @@ function renderRich(md) {
 }
 function setNotice(id, msg, kind = '') { const el = $(id); if (!el) return; el.textContent = msg; el.className = 'notice' + (kind ? ' ' + kind : ''); el.classList.remove('hidden'); }
 
+/* ---- Who is signed in: owner flag and role in this team (set by loadConfig) ---- */
+let MY_OWNER = false;
+let TEAM_ROLE = 'manager';
+const ROLE_NAMES = { manager: 'Manager', interviewer: 'Interviewer', member: 'Panel member' };
+const roleName = (r) => ROLE_NAMES[r] || 'Panel member';
+
 /* ---- Nav / views ---- */
 const VIEWS = {
   overview: { title: 'Overview', sub: 'Campus drive · Batch 2026' },
@@ -176,7 +182,7 @@ function showView(name) {
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
   const meta = VIEWS[name] || VIEWS.overview;
   $('page-title').textContent = meta.title;
-  $('page-sub').textContent = meta.sub;
+  $('page-sub').textContent = `${meta.sub} · ${MY_OWNER ? 'Owner' : roleName(TEAM_ROLE)}`;
   $('shell').classList.remove('nav-open');
   window.scrollTo({ top: 0 });
 }
@@ -241,15 +247,19 @@ async function loadConfig({ preserveEdits = false } = {}) {
     renderTeamSwitch(cfg);
     CURRENT_TEAM = cfg.teamId || (cfg.team === 'docs' ? 'writers' : 'support');
     MY_USER_ID = cfg.userId || null;
+    MY_OWNER = !!cfg.owner;
+    TEAM_ROLE = cfg.teamRole || (cfg.role === 'manager' ? 'manager' : 'member');
   } catch { ROLE = 'manager'; COLLEGES = []; }
   IS_MANAGER = ROLE === 'manager';
   document.body.classList.toggle('member', !IS_MANAGER);
+  // Interviewers look but don't act: no decisions, grading runs or exports on the campus test.
+  document.body.classList.toggle('interviewer', TEAM_ROLE === 'interviewer');
   document.body.classList.toggle('team-docs', IS_DOCS);
   renderPauses();
   renderDocsOpen();
   if (IS_DOCS && $('bulk-json')) $('bulk-json').placeholder = '{"questions":[{"part":1,"prompt":"...","marks":5,"wordLimit":150},{"part":2,"prompt":"..."}]}';
   const driveName = IS_DOCS ? 'Writers drive' : 'Campus drive';
-  $('page-sub').textContent = IS_MANAGER ? `${driveName} · Batch 2026 · Manager` : `${driveName} · Batch 2026 · Panel member`;
+  $('page-sub').textContent = `${driveName} · Batch 2026 · ${MY_OWNER ? 'Owner' : roleName(TEAM_ROLE)}`;
   if (IS_DOCS) {
     document.title = 'Talo Admin — Writers hiring';
     VIEWS.overview.sub = 'Writers drive · Batch 2026';
@@ -671,7 +681,6 @@ const TEAM_LABEL = { support: 'Support hiring', writers: 'Writers hiring' };
 const TEAM_SHORT = { support: 'Support', writers: 'Writers' };
 let CURRENT_TEAM = 'support';
 let MY_USER_ID = null;
-const roleName = (r) => (r === 'manager' ? 'Manager' : 'Panel member');
 
 // "support:manager,writers:member" (from the server) → [{team, role}], this team first.
 function teamsOf(m) {
@@ -710,8 +719,11 @@ function renderMembers() {
     const inOthers = teams.length > 1;
     const chips = teams.map((t) => `<span class="team-chip${t.team === CURRENT_TEAM ? ' here' : ''}">${escapeHtml(TEAM_SHORT[t.team] || t.team)} · <b>${escapeHtml(roleName(t.role))}</b></span>`).join('');
     const removeLabel = inOthers ? `Remove from ${escapeHtml(TEAM_SHORT[CURRENT_TEAM] || 'this team')}` : 'Delete account';
+    // An owner's account (password, status, deletion) is changed only by an owner.
+    const isOwnerRow = !!Number(m.owner);
+    const guarded = isOwnerRow && !MY_OWNER;
     return `<tr>
-      <td><div class="person"><span class="avatar" aria-hidden="true">${escapeHtml(initials(m.username, m.email))}</span><span class="who"><span class="nm">${escapeHtml(m.username)}${me ? '<span class="you">You</span>' : ''}</span><span class="em">${escapeHtml(m.email || '—')}</span></span></div></td>
+      <td><div class="person"><span class="avatar" aria-hidden="true">${escapeHtml(initials(m.username, m.email))}</span><span class="who"><span class="nm">${escapeHtml(m.username)}${me ? '<span class="you">You</span>' : ''}${isOwnerRow ? '<span class="you owner-tag">Owner</span>' : ''}</span><span class="em">${escapeHtml(m.email || '—')}</span></span></div></td>
       <td><div class="team-chips">${chips}</div></td>
       <td style="font-size:12.5px">${m.google ? 'Google' : 'Password'}</td>
       <td>${m.active ? '<span class="pill ok">Active</span>' : '<span class="pill muted">Disabled</span>'}</td>
@@ -721,11 +733,12 @@ function renderMembers() {
           <div class="kebab-wrap">
             <button class="kebab" data-kebab aria-label="Actions for ${escapeHtml(m.username)}">${svg('dots', 16)}</button>
             <div class="menu" hidden>
-              <button data-mrole="${escapeHtml(m.id)}" data-cur="${escapeHtml(m.role)}">${svg('star', 15)} ${m.role === 'manager' ? 'Make panel member' : 'Make manager'}</button>
-              <button data-mreset="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-google="${m.google ? 1 : 0}">${svg('send', 15)} Send a reset link</button>
-              <button data-mpass="${escapeHtml(m.id)}" data-google="${m.google ? 1 : 0}">${svg('rotate', 15)} ${m.google ? 'Use a password instead' : 'Set a new password'}</button>
-              ${me ? '' : `<button data-mtoggle="${escapeHtml(m.id)}" data-active="${m.active ? 1 : 0}">${svg(m.active ? 'ban' : 'check', 15)} ${m.active ? 'Disable account' : 'Enable account'}</button>
-              <div class="sep"></div>
+              ${['manager', 'interviewer', 'member'].filter((r) => r !== m.role).map((r) => `<button data-mrole="${escapeHtml(m.id)}" data-to="${r}">${svg('star', 15)} Make ${roleName(r).toLowerCase()}</button>`).join('')}
+              ${guarded ? '' : `<button data-mreset="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-google="${m.google ? 1 : 0}">${svg('send', 15)} Send a reset link</button>
+              <button data-mpass="${escapeHtml(m.id)}" data-google="${m.google ? 1 : 0}">${svg('rotate', 15)} ${m.google ? 'Use a password instead' : 'Set a new password'}</button>`}
+              ${MY_OWNER && !me ? `<button data-mowner="${escapeHtml(m.id)}" data-on="${isOwnerRow ? 0 : 1}">${svg('star', 15)} ${isOwnerRow ? 'Remove owner rights' : 'Make owner (every team)'}</button>` : ''}
+              ${me || guarded ? '' : `<button data-mtoggle="${escapeHtml(m.id)}" data-active="${m.active ? 1 : 0}">${svg(m.active ? 'ban' : 'check', 15)} ${m.active ? 'Disable account' : 'Enable account'}</button>`}
+              ${me || (guarded && !inOthers) ? '' : `<div class="sep"></div>
               <button class="danger" data-mdel="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-others="${inOthers ? 1 : 0}">${svg(inOthers ? 'x' : 'trash', 15)} ${removeLabel}</button>`}
             </div>
           </div>
@@ -734,7 +747,12 @@ function renderMembers() {
     </tr>`;
   }).join('');
   wireKebabs(tb);
-  tb.querySelectorAll('[data-mrole]').forEach((b) => b.addEventListener('click', () => memberUpdate(b.dataset.mrole, { role: b.dataset.cur === 'manager' ? 'member' : 'manager' })));
+  tb.querySelectorAll('[data-mrole]').forEach((b) => b.addEventListener('click', () => memberUpdate(b.dataset.mrole, { role: b.dataset.to })));
+  tb.querySelectorAll('[data-mowner]').forEach((b) => b.addEventListener('click', () => {
+    const on = b.dataset.on === '1';
+    if (on && !confirm('Make this person an owner? Owners see and run every team, and can make other owners.')) return;
+    memberUpdate(b.dataset.mowner, { owner: on });
+  }));
   tb.querySelectorAll('[data-mtoggle]').forEach((b) => b.addEventListener('click', () => {
     const on = b.dataset.active !== '1';
     if (!on && !confirm('Disable this account? They are signed out now and cannot sign in to any team until enabled again.')) return;

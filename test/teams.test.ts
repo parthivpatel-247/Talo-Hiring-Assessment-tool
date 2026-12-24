@@ -156,10 +156,17 @@ describe('Admin: one sign-in, a team switcher, each team its own data', () => {
 
   it('a session whose team the person has left falls back to a team they are still in', async () => {
     const mgr = await adminCookie();
+    // A manager of both teams who is not an owner (the main manager email is one).
+    await call('/api/admin/members', jpost({ name: 'Lead', email: 'lead@x.com', password: 'lead-pass-1234', role: 'manager' }, mgr));
     await switchTeam(mgr, 'writers');
-    const me = await env.DB.prepare("SELECT id FROM admin_users WHERE email = 'admin@test.local'").first<{ id: string }>();
+    await call('/api/admin/members', jpost({ name: 'Lead', email: 'lead@x.com', role: 'manager' }, mgr));
+    const lr = await call('/api/admin/login', jpost({ email: 'lead@x.com', password: 'lead-pass-1234' }));
+    const lead = (lr.headers.get('Set-Cookie') || '').split(';')[0];
+    await switchTeam(lead, 'writers');
+    expect((await config(lead)).teamId).toBe('writers');
+    const me = await env.DB.prepare("SELECT id FROM admin_users WHERE email = 'lead@x.com'").first<{ id: string }>();
     await env.DB.prepare("DELETE FROM team_members WHERE user_id = ? AND team = 'writers'").bind(me!.id).run();
-    expect((await config(mgr)).teamId).toBe('support');
+    expect((await config(lead)).teamId).toBe('support');
   });
 });
 

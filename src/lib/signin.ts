@@ -47,7 +47,7 @@ export async function ensureSigninSchema(env: Env): Promise<void> {
            id TEXT PRIMARY KEY,
            token_hash TEXT NOT NULL UNIQUE,
            email TEXT NOT NULL,
-           role TEXT NOT NULL CHECK (role IN ('manager','member')),
+           role TEXT NOT NULL,
            invited_by TEXT,
            created_at TEXT NOT NULL,
            expires_at TEXT NOT NULL,
@@ -71,6 +71,27 @@ export async function ensureSigninSchema(env: Env): Promise<void> {
       ),
       authDb(env).prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)'),
     ]);
+    // The first release allowed only 'manager' and 'member' invites. SQLite can't change a
+    // CHECK, so the table is rebuilt once (one transaction, same name and columns) to
+    // allow 'interviewer' too; the code checks the role.
+    const def = await authDb(env).prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'admin_invites'").first<{ sql: string }>();
+    if (def && /CHECK\s*\(\s*role/i.test(def.sql)) {
+      const cols = 'id, token_hash, email, role, invited_by, created_at, expires_at, used_at, used_by, revoked_at, emailed, team, kind, user_id';
+      await authDb(env).batch([
+        authDb(env).prepare('DROP TABLE IF EXISTS admin_invites_v2'),
+        authDb(env).prepare(
+          `CREATE TABLE admin_invites_v2 (
+             id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, email TEXT NOT NULL, role TEXT NOT NULL,
+             invited_by TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, used_by TEXT,
+             revoked_at TEXT, emailed INTEGER NOT NULL DEFAULT 0, team TEXT NOT NULL DEFAULT 'support',
+             kind TEXT NOT NULL DEFAULT 'invite', user_id TEXT)`
+        ),
+        authDb(env).prepare(`INSERT INTO admin_invites_v2 (${cols}) SELECT ${cols} FROM admin_invites`),
+        authDb(env).prepare('DROP TABLE admin_invites'),
+        authDb(env).prepare('ALTER TABLE admin_invites_v2 RENAME TO admin_invites'),
+        authDb(env).prepare('CREATE INDEX IF NOT EXISTS idx_admin_invites_email ON admin_invites(email)'),
+      ]);
+    }
   });
 }
 
@@ -157,12 +178,12 @@ export function emailDomain(email: string): string {
  * ------------------------------------------------------------------ */
 
 export interface InviteRow {
-  id: string; email: string; role: 'manager' | 'member'; team: TeamId; invited_by: string | null;
+  id: string; email: string; role: 'manager' | 'interviewer' | 'member'; team: TeamId; invited_by: string | null;
   created_at: string; expires_at: string; used_at: string | null; used_by: string | null; revoked_at: string | null; emailed: number;
 }
 
 /** Creates an invite and returns it with the secret token (shown once, never stored). */
-export async function createInvite(env: Env, email: string, role: 'manager' | 'member', invitedBy: string, team: TeamId = 'support'): Promise<{ invite: InviteRow; token: string }> {
+export async function createInvite(env: Env, email: string, role: 'manager' | 'interviewer' | 'member', invitedBy: string, team: TeamId = 'support'): Promise<{ invite: InviteRow; token: string }> {
   const token = randomToken(32);
   const now = new Date();
   const invite: InviteRow = {

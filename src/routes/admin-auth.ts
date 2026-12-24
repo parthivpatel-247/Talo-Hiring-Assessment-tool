@@ -10,7 +10,7 @@ import {
   createResetLink, pendingInviteByToken, pendingResetByToken, RESET_MINUTES, saveSigninSettings, teamsJoinableBy, useInvite, useResetLink, type InviteRow,
 } from '../lib/signin';
 import { homeTeam, isMultiTeam, teamEnv, teamsOf, TEAM_NAMES, type TeamId } from '../lib/teams';
-import { ensureTeams, membershipsOf, roleIn, setMembership } from '../lib/staff';
+import { ensureTeams, gateRole, isOwner, membershipsOf, roleIn, setMembership, teamRoleOf, type TeamRole } from '../lib/staff';
 import { authDb, newId } from '../lib/db';
 import { isDocs } from '../lib/team';
 import {
@@ -61,6 +61,7 @@ export interface AuthDeps {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ROLE_TEXT: Record<TeamRole, string> = { manager: 'manager', interviewer: 'interviewer', member: 'panel member' };
 const CALLBACK_PATH = '/api/admin/auth/google/callback';
 
 /** Messages for the codes the sign-in page shows (the page has the same text). */
@@ -235,7 +236,7 @@ export async function finishSignIn(env: Env, deps: AuthDeps, ident: SigninIdenti
     if (!(await useInvite(env, inv.id, ident.email))) return fail('invite_invalid');
     const multi = isMultiTeam(env);
     let target = byEmail;
-    let userId = target ? target.id : await createAccount(env, ident, inv.role, inv.team);
+    let userId = target ? target.id : await createAccount(env, ident, gateRole(inv.role), inv.team);
     if (!userId) {
       // Created by another sign-in a moment ago: take that account.
       target = await authDb(env).prepare(`SELECT ${USER_COLS} FROM admin_users WHERE email = ?`).bind(ident.email).first<UserRow>();
@@ -245,13 +246,13 @@ export async function finishSignIn(env: Env, deps: AuthDeps, ident: SigninIdenti
     if (target) {
       // Two teams: the invite sets the role in its own team only (team_members below).
       const r = await authDb(env).prepare(`UPDATE admin_users SET ${multi ? '' : 'role = ?, '}active = 1, email = ?, google_sub = COALESCE(?, google_sub) WHERE id = ? AND (google_sub IS NULL OR ? IS NULL OR google_sub = ?)`)
-        .bind(...(multi ? [] : [inv.role]), ident.email, ident.sub, target.id, ident.sub, ident.sub).run();
+        .bind(...(multi ? [] : [gateRole(inv.role)]), ident.email, ident.sub, target.id, ident.sub, ident.sub).run();
       if (!r.meta?.changes) return fail('account_mismatch');
     }
     if (multi) await setMembership(env, userId, inv.team, inv.role);
     await authDb(env).prepare('UPDATE admin_invites SET used_by = ? WHERE id = ?').bind(userId, inv.id).run();
-    await deps.audit(teamEnv(env, inv.team), 'invite_accept', null, `${ident.email} joined as ${inv.role === 'manager' ? 'manager' : 'panel member'} (${ident.method})`);
-    return { ok: true, role: inv.role, userId, team: inv.team };
+    await deps.audit(teamEnv(env, inv.team), 'invite_accept', null, `${ident.email} joined as ${ROLE_TEXT[teamRoleOf(inv.role)]} (${ident.method})`);
+    return { ok: true, role: gateRole(inv.role), userId, team: inv.team };
   }
 
   // ---- Without an invite: an account that already exists. ----
@@ -418,7 +419,7 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
       }
       if (!(await useInvite(env, inv.id, inv.email))) return linkFailed(env, guard.bucket, 'invite_invalid');
       if (multi) await setMembership(env, existing.id, inv.team, inv.role);
-      else await authDb(env).prepare('UPDATE admin_users SET role = ?, email = COALESCE(email, ?) WHERE id = ?').bind(inv.role, inv.email, existing.id).run();
+      else await authDb(env).prepare('UPDATE admin_users SET role = ?, email = COALESCE(email, ?) WHERE id = ?').bind(gateRole(inv.role), inv.email, existing.id).run();
       deviceCookie = await adminSigninSucceeded(env, request, begun.state, account);
       userId = existing.id;
     } else {
@@ -428,15 +429,15 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
       if (bad) return json({ error: bad }, { status: 400 });
       // Claim the invite first, atomically: of two tabs accepting at once, one wins.
       if (!(await useInvite(env, inv.id, inv.email))) return linkFailed(env, guard.bucket, 'invite_invalid');
-      const made = await createPasswordAccount(env, inv.email, name, password, multi && inv.team !== 'support' ? 'member' : inv.role);
+      const made = await createPasswordAccount(env, inv.email, name, password, multi && inv.team !== 'support' ? 'member' : gateRole(inv.role));
       if (!made) return json({ error: SIGNIN_ERRORS.expired_attempt, code: 'expired_attempt' }, { status: 409 });
       userId = made;
       if (multi) await setMembership(env, userId, inv.team, inv.role);
     }
     await authDb(env).prepare('UPDATE admin_invites SET used_by = ? WHERE id = ?').bind(userId, inv.id).run();
-    await deps.audit(teamEnv(env, inv.team), 'invite_accept', null, `${inv.email} joined as ${inv.role === 'manager' ? 'manager' : 'panel member'} (${existing ? 'existing account' : 'password'})`);
-    const cookie = await startSession(env, request, deps, { role: inv.role, userId, team: multi ? inv.team : undefined }, 'password', inv.email);
-    const res = withCookie(json({ ok: true, role: inv.role, team: inv.team }), cookie);
+    await deps.audit(teamEnv(env, inv.team), 'invite_accept', null, `${inv.email} joined as ${ROLE_TEXT[teamRoleOf(inv.role)]} (${existing ? 'existing account' : 'password'})`);
+    const cookie = await startSession(env, request, deps, { role: gateRole(inv.role), userId, team: multi ? inv.team : undefined }, 'password', inv.email);
+    const res = withCookie(json({ ok: true, role: gateRole(inv.role), teamRole: teamRoleOf(inv.role), team: inv.team }), cookie);
     return deviceCookie ? withCookie(res, deviceCookie) : res;
   }
 
@@ -587,7 +588,7 @@ async function howToJoin(env: Env, email: string): Promise<string> {
 
 async function sendInviteEmail(env: Env, invite: InviteRow, link: string, inviter: string): Promise<boolean> {
   if (!emailConfigured(env)) return false;
-  const roleText = invite.role === 'manager' ? 'a manager' : 'a panel member';
+  const roleText = invite.role === 'manager' ? 'a manager' : invite.role === 'interviewer' ? 'an interviewer' : 'a panel member';
   const site = isMultiTeam(env) ? TEAM_NAMES[invite.team] : siteName(env);
   const text = [
     `${inviter} invited you to Talo admin (${site}) as ${roleText}.`,
@@ -607,7 +608,7 @@ async function sendInviteEmail(env: Env, invite: InviteRow, link: string, invite
   return sent;
 }
 
-async function issueInvite(env: Env, request: Request, email: string, role: AdminRole, team: TeamId) {
+async function issueInvite(env: Env, request: Request, email: string, role: TeamRole, team: TeamId) {
   const inviter = await adminWho(env, request);
   // One live link per email and team: an older pending invite stops working.
   await authDb(env).prepare("UPDATE admin_invites SET revoked_at = ? WHERE email = ? AND COALESCE(team, 'support') = ? AND COALESCE(kind, 'invite') = 'invite' AND used_at IS NULL AND revoked_at IS NULL")
@@ -667,14 +668,14 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
   if (isInvites && request.method === 'POST') {
     const b = await request.json<{ email?: unknown; role?: unknown }>().catch(() => ({} as { email?: unknown; role?: unknown }));
     const email = String(b.email ?? '').trim().toLowerCase();
-    const r: AdminRole = b.role === 'manager' ? 'manager' : 'member';
+    const r: TeamRole = teamRoleOf(b.role);
     if (!email || email.length > 200 || !EMAIL_RE.test(email)) return json({ error: 'A valid email address is required.' }, { status: 400 });
     if ([cfgEmail(env.ADMIN_EMAIL), cfgEmail(env.PANEL_EMAIL)].filter(Boolean).includes(email)) {
       return json({ error: 'That email is a config sign-in for this site; it does not need an invite.' }, { status: 400 });
     }
     if (await alreadyHasAccess(env, email, team)) return json({ error: 'This person already has access. Change their access in the Members list.' }, { status: 409 });
     const { invite, link, emailed } = await issueInvite(env, request, email, r, team);
-    await deps.audit(tenv, 'invite_create', null, `${email} as ${r === 'manager' ? 'manager' : 'panel member'}${emailed ? ' (emailed)' : ''}`);
+    await deps.audit(tenv, 'invite_create', null, `${email} as ${ROLE_TEXT[r]}${emailed ? ' (emailed)' : ''}`);
     return json({ ok: true, invite: publicInvite(invite, nowIso), link, emailed });
   }
 
@@ -694,7 +695,7 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
     // resend: a used invite is done; a revoked or expired one may be sent again.
     if (row.used_at) return json({ error: 'This invite was already used.' }, { status: 409 });
     if (await alreadyHasAccess(env, row.email, team)) return json({ error: 'This person already has access.' }, { status: 409 });
-    const { invite, link, emailed } = await issueInvite(env, request, row.email, row.role, team);
+    const { invite, link, emailed } = await issueInvite(env, request, row.email, teamRoleOf(row.role), team);
     await deps.audit(tenv, 'invite_resend', null, `${row.email}${emailed ? ' (emailed)' : ''}`);
     return json({ ok: true, invite: publicInvite(invite, nowIso), link, emailed });
   }
@@ -710,8 +711,8 @@ export function signinInfo(env: Env): { google: boolean; email: boolean } {
 /**
  * Manager: a one-use password reset link for one person (POST /api/admin/members/:id/reset-link).
  * Same rules as a manager setting a password: the person must be in this team, and on
- * a two-team site the manager must manage every team the person is in. A manager's
- * link can only be made by the main manager (ADMIN_EMAIL). Config sign-ins (the main
+ * a two-team site the manager must manage every team the person is in (an owner may
+ * act on anyone). A manager's or owner's link can only be made by an owner. Config sign-ins (the main
  * manager and the shared panel login) keep their password in the Worker's secrets.
  */
 export async function handleResetLinkRoute(
@@ -736,19 +737,18 @@ export async function handleResetLinkRoute(
   }
   if (!target.active) return json({ error: 'This account is turned off. Turn it on first.' }, { status: 409 });
   const mem = multi ? await membershipsOf(env, id) : [];
-  if (multi) {
+  const iAmOwner = await isOwner(env, who.userId);
+  if (multi && !iAmOwner) {
     for (const x of mem) {
       if (!who.userId || (await roleIn(env, who.userId, x.team)) !== 'manager') {
         return json({ error: `This person is also in ${TEAM_NAMES[x.team]}, where you are not a manager. Ask a manager of ${TEAM_NAMES[x.team]}.` }, { status: 403 });
       }
     }
   }
+  // A manager's or an owner's link: only an owner makes it (anyone may make their own).
   const targetIsManager = multi ? mem.some((x) => x.role === 'manager') : target.role === 'manager';
-  if (targetIsManager && who.userId !== id) {
-    const me = who.userId ? await authDb(env).prepare('SELECT email FROM admin_users WHERE id = ?').bind(who.userId).first<{ email: string | null }>() : null;
-    if (!me || !cfgEmail(env.ADMIN_EMAIL) || cfgEmail(me.email || '') !== cfgEmail(env.ADMIN_EMAIL)) {
-      return json({ error: 'Only the main manager can make a reset link for another manager.' }, { status: 403 });
-    }
+  if ((targetIsManager || (await isOwner(env, id))) && who.userId !== id && !iAmOwner) {
+    return json({ error: 'Only an owner can make a reset link for a manager or an owner.' }, { status: 403 });
   }
   const inviter = await adminWho(env, request);
   const { token, expiresAt } = await createResetLink(env, id, email, inviter);

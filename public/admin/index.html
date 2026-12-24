@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=22" />
+  <link rel="stylesheet" href="/admin/admin.css?v=23" />
 </head>
 <body>
   <!-- Login -->
@@ -413,7 +413,7 @@
 
                 <div class="qform-row">
                   <div><label class="field" for="inv-email">Email</label><input type="email" id="inv-email" placeholder="name@company.com" autocomplete="off" /></div>
-                  <div><label class="field" for="inv-role">Role in this team</label><select id="inv-role"><option value="member">Panel member</option><option value="manager">Manager</option></select></div>
+                  <div><label class="field" for="inv-role">Role in this team</label><select id="inv-role"><option value="member">Panel member</option><option value="interviewer">Interviewer</option><option value="manager">Manager</option></select></div>
                 </div>
                 <div class="btn-row"><button id="inv-btn" class="primary">Create invite link</button></div>
                 <div id="inv-status" class="notice hidden"></div>
@@ -430,7 +430,7 @@
                 </div>
                 <div class="qform-row">
                   <div><label class="field" for="m-password">Password</label><input type="password" id="m-password" placeholder="at least 10 characters" autocomplete="new-password" /></div>
-                  <div><label class="field" for="m-role">Role in this team</label><select id="m-role"><option value="member">Panel member</option><option value="manager">Manager</option></select></div>
+                  <div><label class="field" for="m-role">Role in this team</label><select id="m-role"><option value="member">Panel member</option><option value="interviewer">Interviewer</option><option value="manager">Manager</option></select></div>
                 </div>
                 <div class="btn-row"><button id="m-add-btn" class="primary">Add person</button></div>
                 <div id="m-add-status" class="notice hidden"></div>
@@ -487,6 +487,6 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=67"></script>
+  <script src="/admin/admin.js?v=68"></script>
 </body>
 </html>
