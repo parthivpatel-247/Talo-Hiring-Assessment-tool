@@ -21,6 +21,18 @@ import { ensureOnce } from './db';
  *   live_candidates  one row per person invited to a live interview
  *   live_ai_runs     every AI call: who ran it, for whom, the model, the result or error
  *
+ * Phase 3: the live test, taken by the candidate on a link while the interviewer watches:
+ *
+ *   live_tests              one per link issued: token, status, clock, who closed it and how
+ *   live_test_cases         the cases drawn for it, each a frozen copy (edits to the bank
+ *                           never change a test already issued)
+ *   live_answers            the candidate's current text per case
+ *   live_answer_snapshots   the text over time (every 20 seconds or 20 words, and on submit)
+ *   live_events             opened, started, case views, tab switches, blocked copy/paste,
+ *                           submit, and the interviewer's extend, swap, revoke, reissue
+ *
+ * Times in these five tables are milliseconds since 1970 (the clock is arithmetic).
+ *
  * Tables are created on first use, so a deploy works before any migration is applied,
  * and an older release simply never reads them.
  */
@@ -132,6 +144,63 @@ export async function ensureLiveSchema(env: Env): Promise<void> {
            updated_by TEXT)`
       ),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_candidates_interviewer ON live_candidates(interviewer_id, created_at)'),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_tests (
+           id TEXT PRIMARY KEY,
+           public_id TEXT NOT NULL UNIQUE,
+           candidate_id TEXT NOT NULL,
+           template_slug TEXT NOT NULL,
+           token TEXT NOT NULL UNIQUE,
+           status TEXT NOT NULL DEFAULT 'issued',
+           duration_sec INTEGER NOT NULL,
+           extension_sec INTEGER NOT NULL DEFAULT 0,
+           link_expires_at INTEGER NOT NULL,
+           started_at INTEGER,
+           submitted_at INTEGER,
+           submit_reason TEXT,
+           created_by TEXT,
+           created_at INTEGER NOT NULL,
+           client_ua TEXT,
+           client_ip TEXT)`
+      ),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_tests_candidate ON live_tests(candidate_id, created_at)'),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_test_cases (
+           test_id TEXT NOT NULL,
+           position INTEGER NOT NULL,
+           case_id TEXT NOT NULL,
+           snapshot_json TEXT NOT NULL,
+           weight REAL NOT NULL DEFAULT 1,
+           PRIMARY KEY (test_id, position))`
+      ),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_answers (
+           test_id TEXT NOT NULL,
+           position INTEGER NOT NULL,
+           text TEXT NOT NULL DEFAULT '',
+           word_count INTEGER NOT NULL DEFAULT 0,
+           updated_at INTEGER NOT NULL,
+           PRIMARY KEY (test_id, position))`
+      ),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_answer_snapshots (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           test_id TEXT NOT NULL,
+           position INTEGER NOT NULL,
+           at INTEGER NOT NULL,
+           word_count INTEGER NOT NULL,
+           text TEXT NOT NULL)`
+      ),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_snapshots ON live_answer_snapshots(test_id, position, at)'),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_events (
+           id INTEGER PRIMARY KEY AUTOINCREMENT,
+           test_id TEXT NOT NULL,
+           at INTEGER NOT NULL,
+           type TEXT NOT NULL,
+           meta_json TEXT)`
+      ),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_events ON live_events(test_id, at)'),
       env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS live_ai_runs (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -382,3 +451,84 @@ export function normalizeProbes(raw: unknown): Probe[] {
     .filter((p) => p.question.length >= 10)
     .slice(0, 10);
 }
+
+/* ------------------------------------------------------------------ *
+ * Phase 3: the live test
+ * ------------------------------------------------------------------ */
+
+export const LIVE_GRACE_MS = 15_000;          // a save arriving just after time is still kept
+export const LIVE_LINK_HOURS = 48;            // how long an unstarted link works
+export const LIVE_ANSWER_MAX = 20_000;        // characters per case (well inside D1's limits)
+export const LIVE_EXTEND_MAX_MIN = 30;        // the most time an interviewer can add in all
+
+export interface CaseSnapshot extends LiveCase { id: string; slug: string; version: number }
+
+export type CaseRowLike = {
+  id: string; slug: string; level: string; category: string; difficulty: string; tags_json: string; title: string; body_md: string; ask_md: string;
+  exhibits_json: string; rubric_json: string; strong_md: string; red_flags_md: string; time_hint_min: number; version: number;
+};
+
+const parseJson = <T>(s: string | null | undefined, fallback: T): T => { try { return s ? (JSON.parse(s) as T) : fallback; } catch { return fallback; } };
+
+/** The frozen copy of a case kept with a test (everything, for marking later). */
+export function snapshotOfCase(r: CaseRowLike): CaseSnapshot {
+  return {
+    id: r.id, slug: r.slug, version: r.version, level: r.level as LiveLevel, category: r.category, difficulty: r.difficulty,
+    tags: parseJson<string[]>(r.tags_json, []), title: r.title, time_hint_min: r.time_hint_min, body_md: r.body_md,
+    exhibits: parseJson<Exhibit[]>(r.exhibits_json, []), ask_md: r.ask_md, rubric: parseJson<Criterion[]>(r.rubric_json, []),
+    strong_md: r.strong_md, red_flags_md: r.red_flags_md,
+  };
+}
+
+/** What the candidate's page gets of a case: never the rubric, the strong response or the red flags. */
+export function caseForCandidate(s: CaseSnapshot, position: number) {
+  return { position, category: s.category, title: s.title, body_md: s.body_md, exhibits: s.exhibits, ask_md: s.ask_md, time_hint_min: s.time_hint_min };
+}
+
+export interface LiveTestRow {
+  id: string; public_id: string; candidate_id: string; template_slug: string; token: string; status: string;
+  duration_sec: number; extension_sec: number; link_expires_at: number; started_at: number | null; submitted_at: number | null;
+  submit_reason: string | null; created_by: string | null; created_at: number; client_ua: string | null; client_ip: string | null;
+}
+
+export function deadlineOf(t: Pick<LiveTestRow, 'started_at' | 'duration_sec' | 'extension_sec'>): number | null {
+  return t.started_at == null ? null : t.started_at + (t.duration_sec + t.extension_sec) * 1000;
+}
+
+/**
+ * Applies the clock lazily, on any read: an unstarted link past its expiry becomes
+ * "expired"; a started test past its deadline (plus a short grace) is submitted with
+ * reason "timeout" at the deadline. Returns the row as it now stands.
+ */
+export async function settleTest(db: D1Database, t: LiveTestRow, now = Date.now()): Promise<LiveTestRow> {
+  if (t.status === 'issued' && t.link_expires_at < now) {
+    await db.prepare("UPDATE live_tests SET status = 'expired' WHERE id = ? AND status = 'issued'").bind(t.id).run();
+    return { ...t, status: 'expired' };
+  }
+  const dl = deadlineOf(t);
+  if (t.status === 'started' && dl != null && now > dl + LIVE_GRACE_MS) {
+    const r = await db.prepare("UPDATE live_tests SET status = 'submitted', submitted_at = ?, submit_reason = 'timeout' WHERE id = ? AND status = 'started'").bind(dl, t.id).run();
+    if (r.meta?.changes) await db.prepare("INSERT INTO live_events (test_id, at, type, meta_json) VALUES (?, ?, 'submit', ?)").bind(t.id, dl, JSON.stringify({ reason: 'timeout' })).run();
+    return { ...t, status: 'submitted', submitted_at: dl, submit_reason: 'timeout' };
+  }
+  return t;
+}
+
+/** A link token: 32 random bytes, URL-safe (43 characters). */
+export function liveToken(): string {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/** A short reference people can read out on a call, e.g. LT-7KQ2MD. */
+export function livePublicId(): string {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = crypto.getRandomValues(new Uint8Array(6));
+  return 'LT-' + [...b].map((x) => A[x % A.length]).join('');
+}
+
+export const isLiveToken = (t: string) => /^[A-Za-z0-9_-]{40,64}$/.test(t);
+
+/** Events a candidate's page may send (everything else is written by the server). */
+export const CANDIDATE_EVENTS = ['view', 'blur', 'focus', 'paste_blocked', 'copy_blocked', 'cut_blocked', 'drop_blocked', 'contextmenu_blocked'] as const;
+export const BLOCKED_EVENTS = ['paste_blocked', 'copy_blocked', 'cut_blocked', 'drop_blocked'] as const;

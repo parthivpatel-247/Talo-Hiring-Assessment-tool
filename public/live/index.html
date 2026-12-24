@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Live interview · Talo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/live/live.css?v=1" />
+</head>
+<body>
+  <header class="bar">
+    <div class="row">
+      <span class="wm"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 9h6M7 13h4M7 17h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="m14 15 2 2 4-5" fill="none" stroke="var(--mint)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Talo</span>
+      <div class="who" id="who"></div>
+      <div class="clock hidden" id="clock" role="timer" aria-live="off"><span class="t" id="clock-t">--:--</span><span class="l">left</span></div>
+    </div>
+    <div class="timeline hidden" id="timeline" aria-hidden="true"><i id="timeline-i"></i></div>
+  </header>
+
+  <main id="app">
+    <div class="sheet"><p class="muted">Loading your test…</p></div>
+  </main>
+
+  <div class="toast hidden" id="toast" role="status"></div>
+  <script src="/live/live.js?v=1"></script>
+</body>
+</html>

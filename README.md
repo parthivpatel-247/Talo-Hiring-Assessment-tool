@@ -158,7 +158,7 @@ an account in several teams (turning it off, its password) needs a manager of al
 
 ## Live interviews (Associate and Senior CXE)
 
-Support's hiring roles for experienced hires, brought over from Touchstone. Phases 1 and 2 are in: **Admin → Live interviews**.
+Support's hiring roles for experienced hires, brought over from Touchstone. Phases 1 to 3 are in: **Admin → Live interviews**.
 
 - **Hiring roles:** each role (Associate CXE, Senior CXE) has a clock, a blueprint of slots (one case per slot,
   categories kept distinct), preferred difficulties and "what we check at this level". Each slot shows how many active
@@ -181,7 +181,21 @@ Support's hiring roles for experienced hires, brought over from Touchstone. Phas
 - Data: `live_templates`, `live_cases`, `live_candidates` and `live_ai_runs` (every AI call: who, for whom, the model,
   the result or error) in the Support database, created on first use. Resume PDFs are in `resume_files` under
   `live/<id>.pdf` (the campus 15-day sweep doesn't touch them). The prompts are in `settings`.
-- Next phases: the live test with the interviewer's watch view, then marking, verdicts and the board.
+- **The live test (phase 3):** on a candidate, **Issue a test** draws one case per slot of their hiring role (categories
+  kept distinct, never a case they've seen, preferring the role's difficulties and cases whose tags match the resume and
+  focus note) and makes a link, `/live/#<token>`, that works for 48 hours. Only the manager or the assigned interviewer can
+  issue and run it; one open test per candidate.
+  - **The candidate** opens the link on the call: they see the role, how many cases and how long, and the rules, but not
+    the cases, until they press Begin. One clock for all cases; text saves as they type; copy, cut, paste, drag-drop and
+    right-click are blocked and recorded, as is leaving the tab. They never get the rubric, strong response or red flags.
+    The page checks in every 10 seconds, so the interviewer's changes reach it. At the deadline it hands itself in.
+  - **The interviewer** sees, every 5 seconds: time left, which case they're on, whether they're away from the tab, tab
+    switches, copy/paste attempts, and each answer as it's written. They can add 5 minutes (30 in all), swap a case the
+    candidate hasn't written on (Talo picks, or choose from the list), close the test, or revoke it. A link never used
+    can be sent again fresh. Afterwards: every answer, and a timeline of what happened.
+  - Data: `live_tests`, `live_test_cases` (a frozen copy of each case), `live_answers`, `live_answer_snapshots` (the text
+    every 20 seconds or 20 words) and `live_events`, in the Support database. Removing a candidate removes their tests.
+- Next phase: marking against the rubric, AI suggested marks, verdicts and the board.
 
 ## Invites and reset links
 

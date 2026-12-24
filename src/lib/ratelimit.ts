@@ -345,7 +345,7 @@ async function plainHash(value: string): Promise<string> {
  * hit, or null to carry on.
  *   - RL_IP: every request from one network (a whole college shares one, so this
  *     ceiling is set high; it stops a single script flooding the site).
- *   - RL_CANDIDATE: requests carrying one candidate's sign-in cookie.
+ *   - RL_CANDIDATE: requests carrying one candidate's sign-in cookie, or one live test's link.
  *   - RL_ADMIN: requests carrying one admin sign-in cookie.
  * The cookie value is only used as a counter key here; it is verified as usual by
  * the route itself. Someone dropping the cookie still meets the network ceiling,
@@ -358,6 +358,11 @@ export async function requestGuard(request: Request, env: Env): Promise<Response
   // Support and Writers candidates have their own sign-in cookies (src/lib/teams.ts).
   const cand = cookieValue(request, 'chs_candidate') || cookieValue(request, 'chs_candidate_w');
   if (cand && !(await allowed(env.RL_CANDIDATE, `c:${await plainHash(cand)}`))) {
+    return tooMany('Too many requests. Please wait a few seconds; your answers and time are safe.', 10, 'ceiling');
+  }
+  // A live interview test has no cookie: its link token is the key.
+  const live = new URL(request.url).pathname.match(/^\/api\/live\/([^/]{20,80})/);
+  if (live && !(await allowed(env.RL_CANDIDATE, `l:${await plainHash(live[1])}`))) {
     return tooMany('Too many requests. Please wait a few seconds; your answers and time are safe.', 10, 'ceiling');
   }
   const adm = cookieValue(request, 'chs_admin');

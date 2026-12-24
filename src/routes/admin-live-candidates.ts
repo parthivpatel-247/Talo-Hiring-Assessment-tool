@@ -5,7 +5,7 @@ import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
 import { extractResumeText } from '../lib/resume';
 import { generateLiveProbes } from '../lib/openai';
 import { isMultiTeam } from '../lib/teams';
-import { normalizeProbes, PROBE_RESUME_CHARS, renderPrompt, RESUME_TEXT_MAX, validateCandidate, type Probe } from '../lib/live';
+import { deadlineOf, LIVE_GRACE_MS, normalizeProbes, PROBE_RESUME_CHARS, renderPrompt, RESUME_TEXT_MAX, settleTest, validateCandidate, type LiveTestRow, type Probe } from '../lib/live';
 
 /**
  * Live interviews, phase 2: the candidates (Support team).
@@ -20,7 +20,7 @@ import { normalizeProbes, PROBE_RESUME_CHARS, renderPrompt, RESUME_TEXT_MAX, val
  *   POST   /api/admin/live/candidates              add (manager)
  *   GET    /api/admin/live/candidates/:id          one candidate in full: resume text and probes
  *   PUT    /api/admin/live/candidates/:id          edit (manager); may include resume_text
- *   DELETE /api/admin/live/candidates/:id          remove, with the resume file (manager)
+ *   DELETE /api/admin/live/candidates/:id          remove, with the resume file and their tests (manager)
  *   POST   /api/admin/live/candidates/:id/resume   upload the resume PDF, form field "file" (manager)
  *   GET    /api/admin/live/candidates/:id/resume   the PDF
  *   POST   /api/admin/live/candidates/:id/probes   make the AI probes (manager or the assigned interviewer)
@@ -102,10 +102,21 @@ export async function handleLiveCandidateRoute(
     const rows = isManager
       ? (await env.DB.prepare(`SELECT ${LIST_COLS} FROM live_candidates ORDER BY created_at DESC`).all()).results ?? []
       : (await env.DB.prepare(`SELECT ${LIST_COLS} FROM live_candidates WHERE interviewer_id = ? ORDER BY created_at DESC`).bind(actx.userId ?? '').all()).results ?? [];
+    // Each candidate's latest test, with the clock applied (without writing: a read settles it later).
+    type T = { candidate_id: string; public_id: string; status: string; started_at: number | null; duration_sec: number; extension_sec: number; link_expires_at: number; created_at: number };
+    const tests = (await env.DB.prepare('SELECT candidate_id, public_id, status, started_at, duration_sec, extension_sec, link_expires_at, created_at FROM live_tests ORDER BY created_at').all<T>()).results ?? [];
+    const latest = new Map<string, T>();
+    for (const t of tests) latest.set(t.candidate_id, t);
+    const now = Date.now();
+    const effective = (t: T) => t.status === 'issued' && t.link_expires_at < now ? 'expired'
+      : t.status === 'started' && (deadlineOf(t) ?? 0) + LIVE_GRACE_MS < now ? 'submitted' : t.status;
     const roles = (await env.DB.prepare('SELECT slug, title, level FROM live_templates ORDER BY level, title').all<{ slug: string; title: string; level: string }>()).results ?? [];
     const interviewers = isManager ? await interviewersFor(staffEnv, actx.team) : [];
     return json({
-      candidates: rows.map((r) => ({ ...r, has_resume: !!(r as { has_resume: unknown }).has_resume })),
+      candidates: rows.map((r) => {
+        const t = latest.get((r as { id: string }).id);
+        return { ...r, has_resume: !!(r as { has_resume: unknown }).has_resume, test_status: t ? effective(t) : null, test_reference: t?.public_id ?? null };
+      }),
       roles, interviewers, canEdit: isManager, me: actx.userId,
       ai: !!env.OPENAI_API_KEY,
     });
@@ -143,7 +154,15 @@ export async function handleLiveCandidateRoute(
   if (!row || !mine(row)) return json({ error: 'No such candidate.' }, { status: 404 });
   const sub = m[2] || '';
 
-  if (!sub && method === 'GET') return json({ candidate: fullOut(row) });
+  if (!sub && method === 'GET') {
+    const tests = (await env.DB.prepare('SELECT * FROM live_tests WHERE candidate_id = ? ORDER BY created_at DESC').bind(row.id).all<LiveTestRow>()).results ?? [];
+    const settled = [];
+    for (const t of tests) settled.push(await settleTest(env.DB, t));
+    return json({
+      candidate: fullOut(row),
+      tests: settled.map((t) => ({ id: t.id, reference: t.public_id, status: t.status, created_at: t.created_at, started_at: t.started_at, submitted_at: t.submitted_at, submit_reason: t.submit_reason })),
+    });
+  }
 
   // ---- The resume PDF ----
   if (sub === '/resume' && method === 'GET') {
@@ -262,7 +281,13 @@ export async function handleLiveCandidateRoute(
 
   if (!sub && method === 'DELETE') {
     if (row.resume_key) await deleteFiles(env, row.resume_key).catch(() => {});
-    await env.DB.prepare('DELETE FROM live_candidates WHERE id = ?').bind(row.id).run();
+    // Their tests go too: cases drawn, answers, the text over time and the timeline.
+    const own = '(SELECT id FROM live_tests WHERE candidate_id = ?)';
+    await env.DB.batch([
+      ...['live_test_cases', 'live_answers', 'live_answer_snapshots', 'live_events'].map((tbl) => env.DB.prepare(`DELETE FROM ${tbl} WHERE test_id IN ${own}`).bind(row.id)),
+      env.DB.prepare('DELETE FROM live_tests WHERE candidate_id = ?').bind(row.id),
+      env.DB.prepare('DELETE FROM live_candidates WHERE id = ?').bind(row.id),
+    ]);
     await audit(env, 'live_candidate_delete', null, row.name);
     return json({ ok: true });
   }

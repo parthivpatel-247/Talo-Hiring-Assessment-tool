@@ -9,6 +9,7 @@ import { requestGuard, purgeRateLimits } from './lib/ratelimit';
 import { purgeSigninLeftovers } from './lib/signin';
 import { isMultiTeam, teamEnv } from './lib/teams';
 import { ensureFileTable } from './lib/files';
+import { handleLiveTestRoute } from './routes/live-test';
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -40,6 +41,11 @@ export default {
       }
       if (path.startsWith('/api/candidate/')) {
         return await handleCandidateRoute(request, isMultiTeam(env) ? teamEnv(env, 'support') : env, ctx, path);
+      }
+      // A live interview test (Support): the candidate's page /live/#<token> calls these.
+      if (path.startsWith('/api/live/')) {
+        if (isDocs(env)) return json({ error: 'Not found' }, { status: 404 });
+        return await handleLiveTestRoute(request, isMultiTeam(env) ? teamEnv(env, 'support') : env, path);
       }
       if (path === '/api/health') {
         return json({ ok: true, time: new Date().toISOString() });

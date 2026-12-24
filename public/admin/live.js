@@ -313,10 +313,10 @@
     const all = S.c.candidates;
     const rows = all.filter((c) => !q || [c.name, c.email, c.interviewer_name].some((v) => (v || '').toLowerCase().includes(q)));
     if (!all.length) {
-      tb.innerHTML = `<tr><td colspan="6" class="empty">${S.c.canEdit ? (S.c.roles.length ? 'No candidates yet. Use <b>Add candidate</b>.' : 'Import the bank file below first: a candidate needs a hiring role.') : 'No candidates are assigned to you yet.'}</td></tr>`;
+      tb.innerHTML = `<tr><td colspan="7" class="empty">${S.c.canEdit ? (S.c.roles.length ? 'No candidates yet. Use <b>Add candidate</b>.' : 'Import the bank file below first: a candidate needs a hiring role.') : 'No candidates are assigned to you yet.'}</td></tr>`;
       return;
     }
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="6" class="empty">No candidate matches.</td></tr>'; return; }
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="7" class="empty">No candidate matches.</td></tr>'; return; }
     tb.innerHTML = rows.map((c) => `
       <tr data-cand="${esc(c.id)}" class="${c.id === S.cOpen ? 'on' : ''}" tabindex="0">
         <td><span>${esc(c.name)}</span><span class="sub">${esc(c.email || c.phone || '')}</span></td>
@@ -324,6 +324,7 @@
         <td>${c.interviewer_name ? esc(c.interviewer_name) : '<span class="muted">Not assigned</span>'}</td>
         <td>${c.has_resume ? (c.resume_chars >= 200 ? '<span class="pill ok">PDF</span>' : '<span class="pill warn">No text</span>') : (c.resume_chars >= 200 ? '<span class="pill ok">Text</span>' : '<span class="muted">None</span>')}</td>
         <td>${c.probe_count ? `<span class="pill ok">${c.probe_count}</span>` : '<span class="muted">None</span>'}</td>
+        <td>${testPill(c.test_status)}</td>
         <td>${esc(fmtDate(c.created_at))}</td>
       </tr>`).join('');
     tb.querySelectorAll('tr[data-cand]').forEach((tr) => {
@@ -347,7 +348,8 @@
 
   async function openCand(id) {
     try {
-      const { candidate: c } = await api(`/api/admin/live/candidates/${encodeURIComponent(id)}`);
+      const { candidate: c, tests } = await api(`/api/admin/live/candidates/${encodeURIComponent(id)}`);
+      stopWatch();
       S.cOpen = id; renderCands();
       $('live-c-editor').classList.add('hidden');
       const edit = S.c.canEdit;
@@ -356,6 +358,7 @@
       const hasText = (c.resume_text || '').trim().length >= 50;
       $('live-c-body').innerHTML = `
         <div class="meta muted" style="font-size:12.5px">${esc(roleTitle(c.role))} · interviewer ${c.interviewer_name ? esc(c.interviewer_name) : 'not assigned'}${c.email ? ` · ${esc(c.email)}` : ''}${c.phone ? ` · ${esc(c.phone)}` : ''} · added ${esc(fmtDate(c.created_at))}${c.created_by ? ` by ${esc(c.created_by)}` : ''}</div>
+        <div class="live-sec live-test" id="lcc-test"></div>
         <div class="live-sec"><h4>Focus note</h4>${c.focus_note ? `<div class="live-md">${md(c.focus_note)}</div>` : '<p class="muted" style="margin:0">None.</p>'}</div>
         <div class="live-sec"><h4>Resume</h4>
           <div class="live-resume-row">
@@ -380,7 +383,8 @@
           <div id="lcc-probes-list">${c.probes.map(probeHtml).join('')}</div>
         </div>`;
       $('live-c-card').classList.remove('hidden');
-      $('lcc-close').addEventListener('click', () => { $('live-c-card').classList.add('hidden'); S.cOpen = null; renderCands(); });
+      $('lcc-close').addEventListener('click', () => { stopWatch(); $('live-c-card').classList.add('hidden'); S.cOpen = null; renderCands(); });
+      initTests(c, tests || []);
       $('lcc-probes').addEventListener('click', () => makeProbes(c));
       if (edit) {
         $('lcc-edit').addEventListener('click', () => openCandEditor(c));
@@ -426,7 +430,7 @@
     if (!confirm(`Remove ${c.name}? Their resume and probes are deleted too. This can't be undone.`)) return;
     try {
       await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
-      $('live-c-card').classList.add('hidden'); S.cOpen = null; await refreshCands();
+      stopWatch(); $('live-c-card').classList.add('hidden'); S.cOpen = null; await refreshCands();
       setNotice('live-c-status', `${c.name} removed.`, 'ok');
     } catch (e) { setNotice('live-c-status', e.message, 'warn'); }
   }
@@ -474,6 +478,212 @@
     } catch (e) { setNotice('lce-status', e.message, 'warn'); }
     finally { btn.disabled = false; }
   });
+
+
+  /* ---- The live test (phase 3): issue, watch, run ---- */
+  const TEST_LABEL = { issued: 'Link sent', started: 'In progress', submitted: 'Handed in', expired: 'Link expired', revoked: 'Revoked' };
+  const TEST_PILL = { issued: 'warn', started: 'ok', submitted: 'ok', expired: 'muted', revoked: 'muted' };
+  function testPill(st) { return st ? `<span class="pill ${TEST_PILL[st] || 'muted'}">${esc(TEST_LABEL[st] || st)}</span>` : '<span class="muted">Not sent</span>'; }
+  const REASON = { candidate: 'by the candidate', timeout: 'when time ran out', interviewer: 'closed by the interviewer' };
+  const EVENT_LABEL = {
+    issued: 'Link issued', opened: 'Opened the link', started: 'Started the clock', view: 'Looked at case', blur: 'Left the tab', focus: 'Came back',
+    paste_blocked: 'Tried to paste', copy_blocked: 'Tried to copy', cut_blocked: 'Tried to cut', drop_blocked: 'Tried to drop text in', contextmenu_blocked: 'Right-clicked',
+    submit: 'Handed in', extend: 'Time added', revoke: 'Revoked', reissue: 'New link', swap: 'Case swapped',
+  };
+  const W = { testId: null, timer: null, cand: null, data: null, offset: 0, tick: null };
+  function stopWatch() { clearInterval(W.timer); clearInterval(W.tick); W.timer = W.tick = null; W.testId = null; }
+
+  function initTests(c, tests) {
+    W.cand = c; W.tests = tests;
+    const open = tests.find((t) => t.status === 'issued' || t.status === 'started');
+    const latest = open || tests[0];
+    if (latest) loadTest(latest.id); else renderNoTest();
+  }
+
+  function pastList(currentId) {
+    const others = (W.tests || []).filter((t) => t.id !== currentId);
+    if (!others.length) return '';
+    return `<div class="lt-past"><span class="muted">Earlier tests:</span> ${others.map((t) => `<button type="button" class="linkish" data-test="${esc(t.id)}">${esc(t.reference)} · ${esc(TEST_LABEL[t.status] || t.status)} · ${esc(fmtDate(new Date(t.created_at).toISOString()))}</button>`).join(' ')}</div>`;
+  }
+  function wirePast() { document.querySelectorAll('#lcc-test [data-test]').forEach((b) => b.addEventListener('click', () => loadTest(b.dataset.test))); }
+
+  function renderNoTest() {
+    const box = $('lcc-test'); if (!box) return;
+    box.innerHTML = `<h4>Live test</h4>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">Issuing draws one case per slot of ${esc(roleTitle(W.cand.role))} (never a case this person has already seen) and makes a link that works for ${48} hours. Send it on the call; the clock starts when they press Begin.</p>
+      <div class="btn-row" style="margin-top:0"><button class="primary sm" type="button" id="lt-issue">Issue a test</button></div>
+      <div id="lt-status" class="notice hidden"></div>${pastList(null)}`;
+    $('lt-issue').addEventListener('click', issue);
+    wirePast();
+  }
+
+  async function issue() {
+    const btn = $('lt-issue'); if (btn) btn.disabled = true;
+    try {
+      const r = await api(`/api/admin/live/candidates/${encodeURIComponent(W.cand.id)}/tests`, { method: 'POST', body: '{}' });
+      W.tests = [{ id: r.id, reference: r.reference, status: 'issued', created_at: Date.now() }, ...(W.tests || [])];
+      await loadTest(r.id); refreshCands().catch(() => {});
+    } catch (e) { setNotice('lt-status', e.message, 'warn'); if (btn) btn.disabled = false; }
+  }
+
+  async function loadTest(id) {
+    clearInterval(W.timer); clearInterval(W.tick);
+    W.testId = id;
+    try {
+      const d = await api(`/api/admin/live/tests/${encodeURIComponent(id)}`);
+      if (W.testId !== id) return;
+      W.data = d; W.offset = d.server_now - Date.now();
+      renderTest();
+      if (d.test.status === 'issued' || d.test.status === 'started') {
+        W.timer = setInterval(watch, 5000);
+        W.tick = setInterval(tickWatch, 1000);
+      }
+    } catch (e) { const box = $('lcc-test'); if (box) box.innerHTML = `<h4>Live test</h4><p class="muted">${esc(e.message)}</p>`; }
+  }
+
+  async function watch() {
+    const id = W.testId; if (!id) return;
+    try {
+      const w = await api(`/api/admin/live/tests/${encodeURIComponent(id)}/watch`);
+      if (W.testId !== id || !$('lcc-test')) return;
+      W.offset = w.server_now - Date.now();
+      const before = W.data.test.status;
+      W.data.test = w.test; W.data.answers = w.answers; W.data.live = w;
+      if (w.test.status !== before) { await loadTest(id); refreshCands().catch(() => {}); return; }
+      renderLive();
+    } catch (e) { /* the next poll tries again */ }
+  }
+
+  function leftText() {
+    const t = W.data.test;
+    if (!t.deadline) return '';
+    const left = Math.max(0, Math.round((t.deadline - (Date.now() + W.offset)) / 1000));
+    return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  }
+  function tickWatch() { const el = $('lt-left'); if (el && W.data) el.textContent = leftText(); }
+
+  function renderTest() {
+    const box = $('lcc-test'); if (!box || !W.data) return;
+    const d = W.data, t = d.test;
+    const head = `<div class="lt-head"><h4>Live test ${esc(t.reference)}</h4>${testPill(t.status)}</div>`;
+    let body = '';
+    if (t.status === 'issued') {
+      body = `<div class="lt-link"><input type="text" readonly id="lt-link" value="${esc(t.link)}" aria-label="Test link" /><button type="button" class="secondary sm" id="lt-copy">Copy link</button></div>
+        <p class="muted" style="margin:6px 0 10px;font-size:12.5px">Works until ${esc(fmtWhen(new Date(t.link_expires_at).toISOString()))}. The candidate sees the cases only once they press Begin. ${Math.round(t.duration_sec / 60)} minutes on the clock.</p>
+        <div class="lt-cases">${d.cases.map((q) => caseRow(q, null)).join('')}</div>
+        <div class="btn-row"><button type="button" class="secondary sm" id="lt-revoke">Revoke the link</button></div>`;
+    } else if (t.status === 'started') {
+      body = `<div class="lt-watch" id="lt-watch"></div><div class="lt-cases" id="lt-cases"></div>
+        <div class="btn-row"><button type="button" class="secondary sm" id="lt-extend">Add 5 minutes</button><button type="button" class="secondary sm" id="lt-close">Close the test now</button><button type="button" class="secondary sm" id="lt-revoke">Revoke</button></div>`;
+    } else {
+      const reason = t.submit_reason ? ` ${REASON[t.submit_reason] || ''}` : '';
+      const when = t.submitted_at ? ` at ${esc(fmtWhen(new Date(t.submitted_at).toISOString()))}` : '';
+      body = `<p class="muted" style="margin:0 0 10px;font-size:12.5px">${t.status === 'submitted' ? `Handed in${reason}${when}.` : t.status === 'expired' ? 'The link expired before it was used.' : 'This test was revoked.'}${t.started_at ? ` Started ${esc(fmtWhen(new Date(t.started_at).toISOString()))}.` : ''}</p>
+        <div class="lt-cases">${d.cases.map((q) => caseRow(q, d.answers.find((a) => a.position === q.position) || null, true)).join('')}</div>
+        ${timeline(d.events)}
+        <div class="btn-row">${!t.started_at && (t.status === 'expired' || t.status === 'revoked') ? '<button type="button" class="secondary sm" id="lt-reissue">Send a fresh link</button>' : ''}<button type="button" class="primary sm" id="lt-issue">Issue a new test</button></div>`;
+    }
+    box.innerHTML = head + body + '<div id="lt-status" class="notice hidden"></div>' + pastList(t.id);
+    wirePast();
+    const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
+    on('lt-copy', async () => { try { await navigator.clipboard.writeText(t.link); setNotice('lt-status', 'Link copied. Paste it into the call chat.', 'ok'); } catch (e) { $('lt-link').select(); setNotice('lt-status', 'Press Ctrl+C (or Cmd+C) to copy the selected link.', 'warn'); } });
+    on('lt-revoke', () => act('revoke', {}, 'Revoke this test? The link stops working at once. Anything written so far is kept.'));
+    on('lt-close', () => act('force-submit', {}, 'Close the test now? The candidate can\'t write any more; what they wrote is kept.'));
+    on('lt-extend', () => act('extend', { minutes: 5 }));
+    on('lt-reissue', () => act('reissue', {}));
+    on('lt-issue', issue);
+    wireSwaps();
+    if (t.status === 'started') { W.data.live = W.data.live || null; renderLive(); watch(); }
+  }
+
+  function caseRow(q, ans, full) {
+    const wc = ans ? ans.word_count : 0;
+    const canSwap = (W.data.test.status === 'issued' || W.data.test.status === 'started') && !wc;
+    return `<div class="lt-case" data-pos="${q.position}">
+      <div class="lt-case-h"><b>Case ${q.position}</b><span>${esc(q.title)}</span><span class="muted">${esc(CAT_LABEL[q.category] || q.category)} · ${esc(DIFF_LABEL[q.difficulty] || q.difficulty)}</span>
+        <span class="lt-wc">${ans || full ? `${wc} words` : ''}</span>${canSwap ? `<button type="button" class="secondary sm" data-swap="${q.position}">Swap</button>` : ''}</div>
+      ${full ? (ans && ans.text ? `<pre class="lt-text">${esc(ans.text)}</pre>` : '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Left blank.</p>') : ''}
+      <div class="lt-swap hidden" id="lt-swap-${q.position}"></div>
+    </div>`;
+  }
+
+  function renderLive() {
+    const d = W.data, w = d.live;
+    const wbox = $('lt-watch'), cbox = $('lt-cases'); if (!wbox || !cbox) return;
+    const lastAt = w && w.last_event ? Math.round(((Date.now() + W.offset) - w.last_event.at) / 1000) : null;
+    wbox.innerHTML = `<div class="lt-stat"><span class="n" id="lt-left">${esc(leftText())}</span><span class="l">left${d.test.extension_sec ? ` (incl. +${Math.round(d.test.extension_sec / 60)} min)` : ''}</span></div>
+      <div class="lt-stat"><span class="n">${w ? (w.on_case ? `Case ${w.on_case}` : '—') : '…'}</span><span class="l">${w && w.away ? '<b class="away">away from the tab</b>' : 'looking at'}</span></div>
+      <div class="lt-stat"><span class="n">${w ? w.tab_switches : '…'}</span><span class="l">times left the tab</span></div>
+      <div class="lt-stat"><span class="n">${w ? w.blocked : '…'}</span><span class="l">copy/paste attempts</span></div>
+      <div class="lt-stat wide"><span class="l">Last: ${w && w.last_event ? `${esc(EVENT_LABEL[w.last_event.type] || w.last_event.type)}, ${lastAt < 60 ? `${lastAt}s` : `${Math.round(lastAt / 60)} min`} ago` : '…'}</span></div>`;
+    const openPos = [...document.querySelectorAll('#lt-cases .lt-swap:not(.hidden)')].map((x) => x.id);
+    const scrolls = Object.fromEntries([...document.querySelectorAll('#lt-cases .lt-text')].map((x) => [x.dataset.pos, x.scrollTop]));
+    cbox.innerHTML = d.cases.map((q) => {
+      const a = (d.answers || []).find((x) => x.position === q.position) || null;
+      return caseRow(q, a, false).replace('<div class="lt-swap', `${a && a.text ? `<pre class="lt-text" data-pos="${q.position}">${esc(a.text)}</pre>` : '<p class="muted" style="margin:6px 0 0;font-size:12.5px">Nothing written yet.</p>'}<div class="lt-swap`);
+    }).join('');
+    document.querySelectorAll('#lt-cases .lt-text').forEach((x) => { x.scrollTop = scrolls[x.dataset.pos] != null ? scrolls[x.dataset.pos] : x.scrollHeight; });
+    wireSwaps();
+    openPos.forEach((id) => { const el = $(id); if (el) openSwap(Number(id.split('-').pop()), true); });
+  }
+
+  function wireSwaps() { document.querySelectorAll('#lcc-test [data-swap]').forEach((b) => b.addEventListener('click', () => openSwap(Number(b.dataset.swap)))); }
+
+  async function openSwap(pos, keep) {
+    const el = $(`lt-swap-${pos}`); if (!el) return;
+    if (!keep && !el.classList.contains('hidden')) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    if (keep && W.swapCache && W.swapCache[pos]) { el.innerHTML = W.swapCache[pos]; wireSwapBox(pos); return; }
+    el.innerHTML = '<span class="muted">Loading cases…</span>';
+    try {
+      const o = await api(`/api/admin/live/tests/${encodeURIComponent(W.testId)}/options?position=${pos}`);
+      const opt = (q) => `<option value="${esc(q.id)}">${esc(q.title)} · ${esc(CAT_LABEL[q.category] || q.category)} · ${esc(DIFF_LABEL[q.difficulty] || q.difficulty)}</option>`;
+      const html = `<select id="lt-swap-sel-${pos}"><option value="">Let Talo pick one for this slot</option>${o.same_slot.length ? `<optgroup label="Same slot">${o.same_slot.map(opt).join('')}</optgroup>` : ''}${o.other.length ? `<optgroup label="Other categories">${o.other.map(opt).join('')}</optgroup>` : ''}</select>
+        <button type="button" class="primary sm" id="lt-swap-go-${pos}">Swap case ${pos}</button>`;
+      W.swapCache = W.swapCache || {}; W.swapCache[pos] = html;
+      el.innerHTML = html; wireSwapBox(pos);
+    } catch (e) { el.innerHTML = `<span class="muted">${esc(e.message)}</span>`; }
+  }
+  function wireSwapBox(pos) {
+    const go = $(`lt-swap-go-${pos}`); if (!go) return;
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        const r = await api(`/api/admin/live/tests/${encodeURIComponent(W.testId)}/swap`, { method: 'POST', body: JSON.stringify({ position: pos, case_id: $(`lt-swap-sel-${pos}`).value || undefined }) });
+        W.swapCache = {};
+        await loadTest(W.testId);
+        setNotice('lt-status', `Case ${pos} is now "${r.title}".${W.data.test.status === 'started' ? ' The candidate\'s page shows it within 10 seconds.' : ''}`, 'ok');
+      } catch (e) { go.disabled = false; setNotice('lt-status', e.message, 'warn'); }
+    });
+  }
+
+  async function act(what, body, confirmText) {
+    if (confirmText && !confirm(confirmText)) return;
+    try {
+      const r = await api(`/api/admin/live/tests/${encodeURIComponent(W.testId)}/${what}`, { method: 'POST', body: JSON.stringify(body) });
+      await loadTest(W.testId); refreshCands().catch(() => {});
+      const msg = { extend: 'Added 5 minutes. The candidate\'s clock updates within 10 seconds.', revoke: 'Revoked.', 'force-submit': 'Closed. The candidate\'s page shows it within 10 seconds.', reissue: 'A fresh link is ready: copy it below.' }[what];
+      setNotice('lt-status', msg || 'Done.', 'ok');
+      return r;
+    } catch (e) { setNotice('lt-status', e.message, 'warn'); }
+  }
+
+  function timeline(events) {
+    if (!events || !events.length) return '';
+    const start = (events.find((e) => e.type === 'started') || events[0]).at;
+    const rel = (at) => { const s = Math.round((at - start) / 1000); const sign = s < 0 ? '-' : ''; const a = Math.abs(s); return `${sign}${Math.floor(a / 60)}:${String(a % 60).padStart(2, '0')}`; };
+    const shown = events.filter((e) => e.type !== 'focus');
+    const meta = (e) => {
+      const m = e.meta || {};
+      if (e.type === 'view' || e.type === 'blur') return m.position ? ` (case ${m.position})` : '';
+      if (/_blocked$/.test(e.type)) return `${m.position ? ` on case ${m.position}` : ''}${m.chars ? `, ${m.chars} characters` : ''}`;
+      if (e.type === 'extend') return ` +${m.minutes} min${m.by ? ` by ${m.by}` : ''}`;
+      if (e.type === 'swap') return ` case ${m.position}: ${m.from} → ${m.to}`;
+      if (e.type === 'submit') return m.reason ? ` ${REASON[m.reason] || ''}` : '';
+      return m.by ? ` by ${m.by}` : '';
+    };
+    return `<details class="lt-timeline"><summary>Timeline (${shown.length})</summary><ol>${shown.map((e) => `<li class="${/_blocked$|^blur$/.test(e.type) ? 'flag' : ''}"><span class="t">${rel(e.at)}</span>${esc(EVENT_LABEL[e.type] || e.type)}${esc(meta(e))}</li>`).join('')}</ol></details>`;
+  }
 
   window.TaloLive = { load };
 })();
