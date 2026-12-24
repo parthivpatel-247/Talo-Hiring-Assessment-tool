@@ -1,5 +1,5 @@
 import type { Env } from '../types';
-import { ensureOnce } from './db';
+import { addColumnTo, ensureOnce } from './db';
 
 /**
  * Live interview tests (from Touchstone): case-based assessments for experienced hires,
@@ -32,6 +32,15 @@ import { ensureOnce } from './db';
  *                           submit, and the interviewer's extend, swap, revoke, reissue
  *
  * Times in these five tables are milliseconds since 1970 (the clock is arithmetic).
+ *
+ * Phase 4: marking.
+ *
+ *   live_marks       per test, case and marker: rubric scores, a written note, the
+ *                    conversation score (0 to 3) and note, and which probes were asked
+ *   live_verdicts    per test and marker: no / hold / hire / strong, strengths, concerns,
+ *                    on-call readiness
+ *   live_ai_reviews  the AI's suggested marks for a case, with quotes from the answer
+ *   live_candidates  gains decision, decision_note, decided_by, decided_at (the manager's call)
  *
  * Tables are created on first use, so a deploy works before any migration is applied,
  * and an older release simply never reads them.
@@ -202,6 +211,43 @@ export async function ensureLiveSchema(env: Env): Promise<void> {
       ),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_live_events ON live_events(test_id, at)'),
       env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_marks (
+           test_id TEXT NOT NULL,
+           position INTEGER NOT NULL,
+           scorer_id TEXT NOT NULL,
+           scorer_name TEXT NOT NULL DEFAULT '',
+           scores_json TEXT NOT NULL DEFAULT '{}',
+           note TEXT NOT NULL DEFAULT '',
+           conversation_score INTEGER,
+           conversation_note TEXT NOT NULL DEFAULT '',
+           asked_json TEXT NOT NULL DEFAULT '[]',
+           updated_at INTEGER NOT NULL,
+           PRIMARY KEY (test_id, position, scorer_id))`
+      ),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_verdicts (
+           test_id TEXT NOT NULL,
+           scorer_id TEXT NOT NULL,
+           scorer_name TEXT NOT NULL DEFAULT '',
+           verdict TEXT NOT NULL DEFAULT '',
+           strengths TEXT NOT NULL DEFAULT '',
+           concerns TEXT NOT NULL DEFAULT '',
+           oncall TEXT NOT NULL DEFAULT '',
+           note TEXT NOT NULL DEFAULT '',
+           submitted_at INTEGER NOT NULL,
+           PRIMARY KEY (test_id, scorer_id))`
+      ),
+      env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS live_ai_reviews (
+           test_id TEXT NOT NULL,
+           position INTEGER NOT NULL,
+           review_json TEXT NOT NULL,
+           model TEXT NOT NULL,
+           run_by TEXT,
+           at INTEGER NOT NULL,
+           PRIMARY KEY (test_id, position))`
+      ),
+      env.DB.prepare(
         `CREATE TABLE IF NOT EXISTS live_ai_runs (
            id INTEGER PRIMARY KEY AUTOINCREMENT,
            kind TEXT NOT NULL,
@@ -215,6 +261,12 @@ export async function ensureLiveSchema(env: Env): Promise<void> {
       ),
       env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)'),
     ]);
+  });
+  // Phase 4 columns on a table made in phase 2 (a deployed database already has it).
+  await ensureOnce(env.DB, 'live.decision', async () => {
+    for (const col of ["decision TEXT NOT NULL DEFAULT ''", "decision_note TEXT NOT NULL DEFAULT ''", 'decided_by TEXT', 'decided_at INTEGER']) {
+      await addColumnTo(env.DB, `ALTER TABLE live_candidates ADD COLUMN ${col}`);
+    }
   });
 }
 
@@ -532,3 +584,87 @@ export const isLiveToken = (t: string) => /^[A-Za-z0-9_-]{40,64}$/.test(t);
 /** Events a candidate's page may send (everything else is written by the server). */
 export const CANDIDATE_EVENTS = ['view', 'blur', 'focus', 'paste_blocked', 'copy_blocked', 'cut_blocked', 'drop_blocked', 'contextmenu_blocked'] as const;
 export const BLOCKED_EVENTS = ['paste_blocked', 'copy_blocked', 'cut_blocked', 'drop_blocked'] as const;
+
+/* ------------------------------------------------------------------ *
+ * Phase 4: marking and the score (ported from Touchstone's score.ts)
+ * ------------------------------------------------------------------ */
+
+export const VERDICTS = ['no', 'hold', 'hire', 'strong'] as const;
+export const ONCALL = ['yes', 'unsure', 'no'] as const;
+export const DECISIONS = ['advance', 'hold', 'reject'] as const;
+export const DISAGREE_POINTS = 25;           // markers this far apart are flagged
+
+export interface ScoreCaseInput { position: number; rubric: Criterion[]; weight: number }
+export interface ScoreMarkInput { position: number; scores: Record<string, number>; conversation_score: number | null }
+export interface CaseScore { position: number; written: number | null; conversation: number | null; combined: number | null; written_complete: boolean }
+export interface TestScore { total: number | null; cases: CaseScore[]; complete: boolean }
+
+/**
+ * One case: written = rubric marks / rubric maximum; conversation = 0..3 / 3. The case
+ * is the mean of the two when both are marked, otherwise whichever is.
+ */
+export function scoreCase(c: ScoreCaseInput, m: ScoreMarkInput | undefined): CaseScore {
+  const max = c.rubric.reduce((s, r) => s + r.max, 0);
+  const have = m ? c.rubric.filter((r) => typeof m.scores[r.id] === 'number') : [];
+  const written = m && have.length > 0 && max > 0 ? have.reduce((s, r) => s + Math.min(r.max, Math.max(0, m.scores[r.id])), 0) / max : null;
+  const conversation = m && m.conversation_score != null ? Math.min(3, Math.max(0, m.conversation_score)) / 3 : null;
+  const combined = written != null && conversation != null ? (written + conversation) / 2 : written ?? conversation;
+  return { position: c.position, written, conversation, combined, written_complete: have.length === c.rubric.length && c.rubric.length > 0 };
+}
+
+/** The test, out of 100: the weighted mean of the cases that have any marks. */
+export function scoreTest(cases: ScoreCaseInput[], marks: ScoreMarkInput[]): TestScore {
+  const byPos = new Map(marks.map((m) => [m.position, m]));
+  const scored = cases.map((c) => scoreCase(c, byPos.get(c.position)));
+  const marked = scored.filter((s) => s.combined != null);
+  const weightOf = (p: number) => cases.find((c) => c.position === p)?.weight ?? 1;
+  let total: number | null = null;
+  if (marked.length) {
+    const w = marked.reduce((s, x) => s + weightOf(x.position), 0);
+    total = Math.round((marked.reduce((s, x) => s + x.combined! * weightOf(x.position), 0) / w) * 100);
+  }
+  return { total, cases: scored, complete: scored.length > 0 && scored.every((s) => s.written_complete && s.conversation != null) };
+}
+
+/** The candidate's score: the mean of the markers who gave a verdict, or else of anyone with marks. */
+export function combineScores(people: { total: number | null; has_verdict: boolean }[]): { score: number | null; basis: 'verdicts' | 'marks' | 'none'; n: number; spread: number | null } {
+  const withVerdict = people.filter((p) => p.has_verdict && p.total != null);
+  const pick = withVerdict.length ? withVerdict : people.filter((p) => p.total != null);
+  if (!pick.length) return { score: null, basis: 'none', n: 0, spread: null };
+  const totals = pick.map((p) => p.total!);
+  return {
+    score: Math.round(totals.reduce((a, b) => a + b, 0) / totals.length), basis: withVerdict.length ? 'verdicts' : 'marks', n: pick.length,
+    spread: totals.length > 1 ? Math.max(...totals) - Math.min(...totals) : null,
+  };
+}
+
+export interface PrecheckEvidence { criterion: string; label: string; score: number; quote: string; quote_found: boolean; reason: string }
+export interface PrecheckReview { suggested: Record<string, number>; evidence: PrecheckEvidence[]; follow_ups: string[]; summary: string }
+
+const squash = (t: string) => t.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim();
+
+/**
+ * The AI's suggested marks in a safe shape: only this case's criteria, each score held to
+ * 0..its maximum, and every quote checked against the answer (a quote the answer doesn't
+ * contain is flagged, so nobody marks on words the candidate never wrote).
+ */
+export function normalizePrecheck(raw: unknown, rubric: Criterion[], answer: string): PrecheckReview {
+  const o = (raw ?? {}) as Record<string, unknown>;
+  const list = Array.isArray(o.evidence) ? o.evidence : [];
+  const hay = squash(answer);
+  const evidence: PrecheckEvidence[] = [];
+  const suggested: Record<string, number> = {};
+  for (const r of rubric) {
+    const e = (list.find((x) => (x as { criterion?: unknown })?.criterion === r.id) ?? null) as Record<string, unknown> | null;
+    if (!e) continue;
+    const score = Math.max(0, Math.min(r.max, Math.round(Number(e.score) || 0)));
+    const quote = str(e.quote).trim().slice(0, 600);
+    const q = squash(quote.replace(/^["'\u201c]|["'\u201d]$/g, '').replace(/\.\.\.|\u2026/g, ' '));
+    // The opening of the quote (up to 80 characters) must appear in the answer as written.
+    const found = q.length >= 8 && hay.includes(q.slice(0, 80));
+    suggested[r.id] = score;
+    evidence.push({ criterion: r.id, label: r.label, score, quote, quote_found: found, reason: str(e.reason).trim().slice(0, 800) });
+  }
+  const follow_ups = (Array.isArray(o.follow_ups) ? o.follow_ups : []).map((f) => str(f).trim().slice(0, 400)).filter(Boolean).slice(0, 6);
+  return { suggested, evidence, follow_ups, summary: str(o.summary).trim().slice(0, 1200) };
+}

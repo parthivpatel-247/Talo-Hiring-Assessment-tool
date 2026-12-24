@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=26" />
+  <link rel="stylesheet" href="/admin/admin.css?v=27" />
 </head>
 <body>
   <!-- Login -->
@@ -474,20 +474,25 @@
               <h2>Candidates</h2>
               <div class="r">
                 <input type="search" id="live-c-search" class="people-search" placeholder="Search name, email or interviewer" aria-label="Search candidates" />
+                <button class="secondary sm hidden" id="live-c-export" type="button">Export CSV</button>
                 <button class="primary sm mgr-only" id="live-c-new" type="button">Add candidate</button>
               </div>
             </div>
             <div class="card-body" style="padding-bottom:0"><div id="live-c-status" class="notice hidden"></div><p class="muted hidden" id="live-c-scope" style="margin:0 0 10px;font-size:12.5px">You see the candidates assigned to you.</p></div>
             <div class="table-wrap">
               <table id="live-c-table">
-                <thead><tr><th>Candidate</th><th>Hiring role</th><th>Interviewer</th><th>Resume</th><th>Probes</th><th>Test</th><th>Added</th></tr></thead>
-                <tbody><tr><td colspan="7" class="empty">Loading…</td></tr></tbody>
+                <thead><tr><th>Candidate</th><th>Hiring role</th><th>Interviewer</th><th>Prep</th><th>Test</th><th class="tnum">Score</th><th>Decision</th></tr></thead>
+                <tbody><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
               </table>
             </div>
           </section>
           <section class="card hidden" id="live-c-card">
             <div class="card-head"><h2 id="live-c-title">Candidate</h2><div class="r" id="live-c-actions"></div></div>
             <div class="card-body" id="live-c-body"></div>
+          </section>
+          <section class="card hidden" id="live-mark-card">
+            <div class="card-head"><h2 id="live-mark-title">Marking</h2><div class="r" id="live-mark-actions"></div></div>
+            <div class="card-body" id="live-mark-body"></div>
           </section>
           <section class="card hidden" id="live-c-editor">
             <div class="card-head"><h2 id="live-c-ed-title">Add a candidate</h2></div>
@@ -594,6 +599,6 @@
   </div>
 
   <script src="/admin/admin.js?v=68"></script>
-  <script src="/admin/live.js?v=3"></script>
+  <script src="/admin/live.js?v=4"></script>
 </body>
 </html>

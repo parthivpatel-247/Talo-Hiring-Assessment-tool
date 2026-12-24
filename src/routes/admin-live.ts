@@ -2,6 +2,7 @@ import type { Env } from '../types';
 import { adminWho, json, type AdminContext } from '../lib/auth';
 import { handleLiveCandidateRoute } from './admin-live-candidates';
 import { handleLiveTestAdminRoute } from './admin-live-tests';
+import { handleLiveMarkingRoute } from './admin-live-marking';
 import { newId } from '../lib/db';
 import { isDocs } from '../lib/team';
 import {
@@ -25,7 +26,8 @@ import {
  *   PUT  /api/admin/live/prompts/:key      { body } (manager)
  *   POST /api/admin/live/import            { templates, cases, prompts, overwrite? } (manager)
  *
- * Candidates (phase 2) are in admin-live-candidates.ts, tests (phase 3) in admin-live-tests.ts. Interviewers reach these routes
+ * Candidates (phase 2) are in admin-live-candidates.ts, tests (phase 3) in admin-live-tests.ts,
+ * marking and the board (phase 4) in admin-live-marking.ts. Interviewers reach these routes
  * past admin.ts's view-only gate: each route here says what they may do.
  */
 
@@ -85,6 +87,8 @@ export async function handleLiveAdminRoute(request: Request, env: Env, staffEnv:
   if (path !== '/api/admin/live' && !path.startsWith('/api/admin/live/')) return null;
   if (isDocs(env)) return json({ error: 'Live interviews are part of Support hiring.' }, { status: 404 });
   await ensureLiveSchema(env);
+  const marking = await handleLiveMarkingRoute(request, env, staffEnv, path, actx, audit);
+  if (marking) return marking;
   const test = await handleLiveTestAdminRoute(request, env, staffEnv, path, actx, audit);
   if (test) return test;
   const cand = await handleLiveCandidateRoute(request, env, staffEnv, path, actx, audit);

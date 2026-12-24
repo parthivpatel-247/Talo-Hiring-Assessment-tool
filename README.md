@@ -158,7 +158,7 @@ an account in several teams (turning it off, its password) needs a manager of al
 
 ## Live interviews (Associate and Senior CXE)
 
-Support's hiring roles for experienced hires, brought over from Touchstone. Phases 1 to 3 are in: **Admin → Live interviews**.
+Support's hiring roles for experienced hires, brought over from Touchstone. All four phases are in: **Admin → Live interviews**.
 
 - **Hiring roles:** each role (Associate CXE, Senior CXE) has a clock, a blueprint of slots (one case per slot,
   categories kept distinct), preferred difficulties and "what we check at this level". Each slot shows how many active
@@ -195,7 +195,23 @@ Support's hiring roles for experienced hires, brought over from Touchstone. Phas
     can be sent again fresh. Afterwards: every answer, and a timeline of what happened.
   - Data: `live_tests`, `live_test_cases` (a frozen copy of each case), `live_answers`, `live_answer_snapshots` (the text
     every 20 seconds or 20 words) and `live_events`, in the Support database. Removing a candidate removes their tests.
-- Next phase: marking against the rubric, AI suggested marks, verdicts and the board.
+- **Marking (phase 4):** **Mark this test** (or **Open marking** during the call) opens each case with the answer, the
+  case, the strong response and the red flags.
+  - Per case: the rubric (0 to each criterion's top mark), a note, the conversation (0 to 3, how well they defended and
+    extended it) with a note, and which questions were asked (resume probes and the AI's follow-ups). Marks save as you go.
+  - **Suggest marks (AI)**, once handed in: a score per criterion with the words from the answer that justify it, up to
+    four follow-up questions and a summary. A quote the answer doesn't contain is flagged. **Use these marks** copies the
+    scores in; the marker decides.
+  - **Verdict** per marker: no hire, hold, hire or strong hire; on-call readiness; strengths and concerns.
+  - **Blind marking:** an interviewer sees other markers' marks only after giving their own verdict. Managers and owners
+    see everything. Panel members don't mark live tests.
+  - **The score**, out of 100: per case, the written marks (share of the rubric's top marks) and the conversation (of 3)
+    are averaged; the test is the weighted mean of the cases (slot weights); the candidate's score is the mean of the
+    markers who gave a verdict (or of everyone with marks, until someone does). Markers 25 or more points apart are flagged.
+  - **Decision** (manager): advance, hold or reject, with a note; shown to the team.
+  - **Export CSV** (manager): one row per live test: times, tab switches, copy/paste attempts, score, each marker's score,
+    verdict and on-call call, and the decision. Cells that would start a spreadsheet formula are made plain text.
+  - Data: `live_marks`, `live_verdicts`, `live_ai_reviews`, and decision columns on `live_candidates` (added on first use).
 
 ## Invites and reset links
 

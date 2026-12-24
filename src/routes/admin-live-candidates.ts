@@ -5,6 +5,7 @@ import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
 import { extractResumeText } from '../lib/resume';
 import { generateLiveProbes } from '../lib/openai';
 import { isMultiTeam } from '../lib/teams';
+import { liveBoard } from './admin-live-marking';
 import { deadlineOf, LIVE_GRACE_MS, normalizeProbes, PROBE_RESUME_CHARS, renderPrompt, RESUME_TEXT_MAX, settleTest, validateCandidate, type LiveTestRow, type Probe } from '../lib/live';
 
 /**
@@ -33,13 +34,15 @@ type CandRow = {
   interviewer_id: string | null; interviewer_name: string; focus_note: string;
   resume_key: string | null; resume_filename: string | null; resume_size: number; resume_text: string | null; resume_at: string | null;
   probes_json: string | null; probes_at: string | null; probes_by: string | null; status: string;
+  decision: string; decision_note: string; decided_by: string | null; decided_at: number | null;
   created_by: string | null; created_at: string; updated_at: string; updated_by: string | null;
 };
 type Staff = { id: string; name: string; email: string; role: string };
 
 const LIST_COLS = `id, name, email, phone, template_slug, level, interviewer_id, interviewer_name, focus_note, resume_filename, resume_size,
   resume_at, (resume_key IS NOT NULL) AS has_resume, LENGTH(COALESCE(resume_text, '')) AS resume_chars, probes_at, probes_by,
-  (CASE WHEN probes_json IS NULL THEN 0 ELSE json_array_length(probes_json) END) AS probe_count, status, created_by, created_at, updated_at`;
+  (CASE WHEN probes_json IS NULL THEN 0 ELSE json_array_length(probes_json) END) AS probe_count, status, created_by, created_at, updated_at,
+  decision, decision_note, decided_by, decided_at`;
 
 const PROBE_COOLDOWN_MS = 20_000;
 const NO_CASES = 'None were provided: the test has not been issued yet.';
@@ -81,6 +84,7 @@ function fullOut(r: CandRow) {
     // Probes made before the latest resume was uploaded are out of date.
     probes_stale: !!(r.probes_at && r.resume_at && r.probes_at < r.resume_at),
     status: r.status, created_by: r.created_by, created_at: r.created_at, updated_at: r.updated_at, updated_by: r.updated_by,
+    decision: r.decision ?? '', decision_note: r.decision_note ?? '', decided_by: r.decided_by, decided_at: r.decided_at,
   };
 }
 
@@ -112,10 +116,16 @@ export async function handleLiveCandidateRoute(
       : t.status === 'started' && (deadlineOf(t) ?? 0) + LIVE_GRACE_MS < now ? 'submitted' : t.status;
     const roles = (await env.DB.prepare('SELECT slug, title, level FROM live_templates ORDER BY level, title').all<{ slug: string; title: string; level: string }>()).results ?? [];
     const interviewers = isManager ? await interviewersFor(staffEnv, actx.team) : [];
+    const board = await liveBoard(env, actx);
     return json({
       candidates: rows.map((r) => {
         const t = latest.get((r as { id: string }).id);
-        return { ...r, has_resume: !!(r as { has_resume: unknown }).has_resume, test_status: t ? effective(t) : null, test_reference: t?.public_id ?? null };
+        const b = board.get((r as { id: string }).id);
+        return {
+          ...r, has_resume: !!(r as { has_resume: unknown }).has_resume, test_status: t ? effective(t) : null, test_reference: t?.public_id ?? null,
+          score: b?.score ?? null, score_basis: b?.basis ?? 'none', markers: b?.markers ?? 0, disagree: !!b?.disagree, spread: b?.spread ?? null,
+          verdicts: b?.verdicts.map((v) => ({ name: v.name, verdict: v.verdict, oncall: v.oncall })) ?? [], blind: !!b?.blind,
+        };
       }),
       roles, interviewers, canEdit: isManager, me: actx.userId,
       ai: !!env.OPENAI_API_KEY,
@@ -284,7 +294,7 @@ export async function handleLiveCandidateRoute(
     // Their tests go too: cases drawn, answers, the text over time and the timeline.
     const own = '(SELECT id FROM live_tests WHERE candidate_id = ?)';
     await env.DB.batch([
-      ...['live_test_cases', 'live_answers', 'live_answer_snapshots', 'live_events'].map((tbl) => env.DB.prepare(`DELETE FROM ${tbl} WHERE test_id IN ${own}`).bind(row.id)),
+      ...['live_test_cases', 'live_answers', 'live_answer_snapshots', 'live_events', 'live_marks', 'live_verdicts', 'live_ai_reviews'].map((tbl) => env.DB.prepare(`DELETE FROM ${tbl} WHERE test_id IN ${own}`).bind(row.id)),
       env.DB.prepare('DELETE FROM live_tests WHERE candidate_id = ?').bind(row.id),
       env.DB.prepare('DELETE FROM live_candidates WHERE id = ?').bind(row.id),
     ]);
