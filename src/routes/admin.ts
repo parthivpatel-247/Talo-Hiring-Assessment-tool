@@ -14,7 +14,7 @@ import { ensurePart3Schema, seedDefaultPart3 } from '../lib/part3bank';
 import { getAssessmentMinutes } from '../lib/timer';
 import { isDocs } from '../lib/team';
 import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
-import { handleAdminAuthRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
+import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, membershipsOf, roleIn, setMembership, removeMembership } from '../lib/staff';
@@ -594,6 +594,9 @@ export async function handleAdminRoute(
     await audit(tenv, 'member_add', null, `${name} <${email}> (${r})`);
     return json({ ok: true });
   }
+  // A one-use password reset link for one person (manager; see admin-auth.ts).
+  const resetRes = await handleResetLinkRoute(request, env, path, AUTH_DEPS, { role, userId: actx.userId ?? null, team, tenv });
+  if (resetRes) return resetRes;
   const memberMatch = path.match(/^\/api\/admin\/members\/([^/]+)$/);
   if (memberMatch && (request.method === 'POST' || request.method === 'DELETE')) {
     if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });

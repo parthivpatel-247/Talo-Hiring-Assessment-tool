@@ -17,6 +17,8 @@ import { isTeamId, TEAM_IDS, type TeamId } from './teams';
  */
 
 export const INVITE_DAYS = 7;
+/** How long a password reset link works. */
+export const RESET_MINUTES = 60;
 export const CODE_MINUTES = 10;
 export const CODE_MAX_ATTEMPTS = 5;
 export const CODE_SENDS_PER_WINDOW = 3;
@@ -34,6 +36,10 @@ export async function ensureSigninSchema(env: Env): Promise<void> {
     // Two teams on one site: which team an invite is for (older invites: Support).
     const icols = new Set(((await authDb(env).prepare('PRAGMA table_info(admin_invites)').all<{ name: string }>()).results ?? []).map((c) => c.name));
     if (icols.size && !icols.has('team')) await addColumnTo(authDb(env), "ALTER TABLE admin_invites ADD COLUMN team TEXT NOT NULL DEFAULT 'support'");
+    // Password reset links share this table: kind 'reset' rows are for one account
+    // (user_id). Older rows, and older releases reading this table, see 'invite'.
+    if (icols.size && !icols.has('kind')) await addColumnTo(authDb(env), "ALTER TABLE admin_invites ADD COLUMN kind TEXT NOT NULL DEFAULT 'invite'");
+    if (icols.size && !icols.has('user_id')) await addColumnTo(authDb(env), 'ALTER TABLE admin_invites ADD COLUMN user_id TEXT');
     await authDb(env).batch([
       authDb(env).prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_users_google ON admin_users(google_sub) WHERE google_sub IS NOT NULL'),
       authDb(env).prepare(
@@ -49,7 +55,9 @@ export async function ensureSigninSchema(env: Env): Promise<void> {
            used_by TEXT,
            revoked_at TEXT,
            emailed INTEGER NOT NULL DEFAULT 0,
-           team TEXT NOT NULL DEFAULT 'support')`
+           team TEXT NOT NULL DEFAULT 'support',
+           kind TEXT NOT NULL DEFAULT 'invite',
+           user_id TEXT)`
       ),
       authDb(env).prepare('CREATE INDEX IF NOT EXISTS idx_admin_invites_email ON admin_invites(email)'),
       authDb(env).prepare(
@@ -170,10 +178,50 @@ export async function createInvite(env: Env, email: string, role: 'manager' | 'm
 /** The invite behind a token if it can still be used (not used, revoked or expired). */
 export async function pendingInviteByToken(env: Env, token: unknown): Promise<InviteRow | null> {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
-  const row = await authDb(env).prepare('SELECT * FROM admin_invites WHERE token_hash = ?').bind(await sha256b64url(token)).first<InviteRow>();
+  const row = await authDb(env).prepare("SELECT * FROM admin_invites WHERE token_hash = ? AND COALESCE(kind, 'invite') = 'invite'").bind(await sha256b64url(token)).first<InviteRow>();
   if (!row || row.used_at || row.revoked_at || !(row.expires_at > new Date().toISOString())) return null;
   row.team = isTeamId(row.team) ? row.team : 'support';
   return row;
+}
+
+/* ------------------------------------------------------------------ *
+ * Password reset links (a manager makes one; the person sets a new password)
+ * ------------------------------------------------------------------ */
+
+export interface ResetRow { id: string; user_id: string; email: string; expires_at: string; invited_by: string | null }
+
+/**
+ * Makes a one-use reset link for one account and returns its secret token (shown
+ * once, never stored). Any older reset link for that account stops working.
+ */
+export async function createResetLink(env: Env, userId: string, email: string, createdBy: string): Promise<{ token: string; expiresAt: string; id: string }> {
+  const token = randomToken(32);
+  const now = new Date();
+  const id = newId('rst');
+  const expiresAt = new Date(now.getTime() + RESET_MINUTES * 60_000).toISOString();
+  await authDb(env).batch([
+    authDb(env).prepare("UPDATE admin_invites SET revoked_at = ? WHERE kind = 'reset' AND user_id = ? AND used_at IS NULL AND revoked_at IS NULL").bind(now.toISOString(), userId),
+    authDb(env).prepare("INSERT INTO admin_invites (id, token_hash, email, role, invited_by, created_at, expires_at, kind, user_id) VALUES (?, ?, ?, 'member', ?, ?, ?, 'reset', ?)")
+      .bind(id, await sha256b64url(token), email, createdBy, now.toISOString(), expiresAt, userId),
+  ]);
+  return { token, expiresAt, id };
+}
+
+/** The reset link behind a token if it can still be used. */
+export async function pendingResetByToken(env: Env, token: unknown): Promise<ResetRow | null> {
+  if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
+  const row = await authDb(env).prepare("SELECT id, user_id, email, expires_at, invited_by, used_at, revoked_at FROM admin_invites WHERE token_hash = ? AND kind = 'reset'")
+    .bind(await sha256b64url(token)).first<ResetRow & { used_at: string | null; revoked_at: string | null }>();
+  if (!row || !row.user_id || row.used_at || row.revoked_at || !(row.expires_at > new Date().toISOString())) return null;
+  return { id: row.id, user_id: row.user_id, email: row.email, expires_at: row.expires_at, invited_by: row.invited_by };
+}
+
+/** Marks a reset link used, atomically: false if another request used it first. */
+export async function useResetLink(env: Env, id: string): Promise<boolean> {
+  const now = new Date().toISOString();
+  const r = await authDb(env).prepare("UPDATE admin_invites SET used_at = ? WHERE id = ? AND kind = 'reset' AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?")
+    .bind(now, id, now).run();
+  return !!r.meta?.changes;
 }
 
 /** Marks the invite used, atomically: false if another request used it first. */

@@ -602,17 +602,13 @@ if ($('ss-domains-save')) $('ss-domains-save').addEventListener('click', async (
   } catch (e) { setNotice('ss-status', e.message, 'warn'); }
 });
 
-/* ---- Invite links (manager): a one-use link, accepted by signing in with Google ---- */
+/* ---- Invite links (manager): a one-use link, accepted with a password, Google or an emailed code ---- */
 async function loadInvites() {
   const tb = document.querySelector('#invite-table tbody');
   if (!tb) return;
   try {
-    const { invites, methods } = await api('/api/admin/invites');
-    const canAccept = !!(methods && (methods.google || methods.emailCode));
-    $('invite-setup').classList.toggle('hidden', canAccept);
-    $('inv-btn').disabled = !canAccept;
-    // Without Google or email, a password login is the way to add people: show that tab.
-    if (!canAccept) showAddTab('password');
+    // An invite works without Google or email: the person sets their own password.
+    const { invites } = await api('/api/admin/invites');
     PENDING_INVITES = (invites || []).filter((i) => i.status === 'pending').length;
     renderAccessStats();
     renderInvites(invites || []);
@@ -726,7 +722,8 @@ function renderMembers() {
             <button class="kebab" data-kebab aria-label="Actions for ${escapeHtml(m.username)}">${svg('dots', 16)}</button>
             <div class="menu" hidden>
               <button data-mrole="${escapeHtml(m.id)}" data-cur="${escapeHtml(m.role)}">${svg('star', 15)} ${m.role === 'manager' ? 'Make panel member' : 'Make manager'}</button>
-              <button data-mpass="${escapeHtml(m.id)}" data-google="${m.google ? 1 : 0}">${svg('rotate', 15)} ${m.google ? 'Use a password instead' : 'Reset password'}</button>
+              <button data-mreset="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-google="${m.google ? 1 : 0}">${svg('send', 15)} Send a reset link</button>
+              <button data-mpass="${escapeHtml(m.id)}" data-google="${m.google ? 1 : 0}">${svg('rotate', 15)} ${m.google ? 'Use a password instead' : 'Set a new password'}</button>
               ${me ? '' : `<button data-mtoggle="${escapeHtml(m.id)}" data-active="${m.active ? 1 : 0}">${svg(m.active ? 'ban' : 'check', 15)} ${m.active ? 'Disable account' : 'Enable account'}</button>
               <div class="sep"></div>
               <button class="danger" data-mdel="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-others="${inOthers ? 1 : 0}">${svg(inOthers ? 'x' : 'trash', 15)} ${removeLabel}</button>`}
@@ -743,6 +740,7 @@ function renderMembers() {
     if (!on && !confirm('Disable this account? They are signed out now and cannot sign in to any team until enabled again.')) return;
     memberUpdate(b.dataset.mtoggle, { active: on });
   }));
+  tb.querySelectorAll('[data-mreset]').forEach((b) => b.addEventListener('click', () => makeResetLink(b.dataset.mreset, b.dataset.user, b.dataset.google === '1')));
   tb.querySelectorAll('[data-mpass]').forEach((b) => b.addEventListener('click', () => {
     const lead = b.dataset.google === '1' ? 'This account signs in with Google. Setting a password switches it to password sign-in instead.\n\n' : '';
     const pw = prompt(lead + 'New password for this person (at least 10 characters):');
@@ -760,6 +758,28 @@ function renderMembers() {
   }));
 }
 if ($('people-search')) $('people-search').addEventListener('input', () => renderMembers());
+// A one-use link (1 hour) for the person to choose their own new password.
+async function makeResetLink(id, name, google) {
+  const lead = google ? `${name} signs in with Google. The link switches them to a password.\n\n` : '';
+  if (!confirm(`${lead}Make a password reset link for ${name}? It works once, for 1 hour, and any older link stops working.`)) return;
+  $('reset-out').classList.add('hidden');
+  try {
+    const r = await api(`/api/admin/members/${id}/reset-link`, { method: 'POST', body: '{}' });
+    $('m-status').classList.add('hidden');
+    $('reset-out-text').textContent = r.emailed
+      ? `Reset link for ${name} emailed. It works once, for ${r.minutes || 60} minutes. You can also copy it:`
+      : `Reset link for ${name}. Send it to them (for example on Slack). It works once, for ${r.minutes || 60} minutes:`;
+    $('reset-out-link').value = r.link;
+    $('reset-out').classList.remove('hidden');
+    $('reset-out').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) { setNotice('m-status', e.message, 'warn'); }
+}
+if ($('reset-out-copy')) $('reset-out-copy').addEventListener('click', async () => {
+  const inp = $('reset-out-link');
+  try { await navigator.clipboard.writeText(inp.value); $('reset-out-copy').textContent = 'Copied'; }
+  catch (e) { inp.focus(); inp.select(); $('reset-out-copy').textContent = 'Press Ctrl+C'; }
+  setTimeout(() => { $('reset-out-copy').textContent = 'Copy'; }, 2000);
+});
 async function memberUpdate(id, body) {
   try { await api(`/api/admin/members/${id}`, { method: 'POST', body: JSON.stringify(body) }); setNotice('m-status', 'Saved.', 'ok'); await loadMembers(); }
   catch (e) { setNotice('m-status', e.message, 'warn'); }
@@ -857,8 +877,18 @@ const SIGNIN_ERRORS = {
   not_configured: 'Google sign-in is not set up on this site.',
   code_off: 'Sign-in with an emailed code is not available on this site.',
   code_wrong: 'That code is wrong or has expired. Use the code in the latest email, or send a new one.',
+  reset_invalid: 'This reset link has expired, been used or been replaced. Ask a manager for a new one.',
+  use_google: 'This account signs in with Google. Use "Continue with Google" to accept the invite.',
 };
 let INVITE_TOKEN = '';
+let RESET_TOKEN = '';
+let JOIN_EXISTING = false;
+// A reset link is /admin/#reset=<token> (kept in the fragment, like an invite).
+function readResetFromUrl() {
+  const m = /(?:^#|&)reset=([A-Za-z0-9_-]{20,100})/.exec(location.hash || '');
+  return m ? m[1] : '';
+}
+function clearLinkFromUrl() { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
 let SIGNIN_OPTS = { google: false, emailCode: false };
 // The invite link is /admin/#invite=<token>: the token stays in the fragment, so it
 // is never sent to the server in a URL or a Referer.
@@ -884,32 +914,118 @@ async function setupSignin() {
   SIGNIN_OPTS = opts;
   $('google-block').classList.toggle('hidden', !opts.google);
   $('mode-toggle').classList.toggle('hidden', !opts.emailCode);
+  RESET_TOKEN = INVITE_TOKEN ? '' : readResetFromUrl();
+  if (RESET_TOKEN) return setupReset();
   if (!INVITE_TOKEN) return;
   const banner = $('invite-banner');
   try {
     const inv = await api('/api/admin/auth/invite/lookup', { method: 'POST', body: JSON.stringify({ token: INVITE_TOKEN }) });
     const roleText = inv.role === 'manager' ? 'a manager' : 'a panel member';
-    const how = inv.google && inv.emailCode ? `Continue with Google using the account for ${inv.email}, or get a code emailed to it.`
-      : inv.google ? `Continue with Google using the account for ${inv.email}.`
-      : inv.emailCode ? `Get a sign-in code emailed to ${inv.email}.` : '';
-    banner.textContent = how
-      ? `You're invited to Talo admin (${inv.siteName}) as ${roleText}. ${how}`
-      : `You're invited as ${roleText}, but this site has no way to accept invites yet. Ask the manager who invited you.`;
-    banner.className = how ? 'notice ok' : 'notice warn';
-    document.body.classList.add('signin-invite');
+    const by = inv.invitedBy ? ` ${inv.invitedBy} invited you.` : '';
+    document.body.classList.add('signin-invite', 'signin-join');
+    $('join-email').value = inv.email;
+    $('join-btn').textContent = `Join ${inv.siteName}`;
+    $('or-sep').querySelector('span').textContent = 'or';
+    JOIN_EXISTING = inv.account === 'password';
+    if (inv.account === 'disabled') {
+      banner.textContent = `You're invited to ${inv.siteName} as ${roleText}, but the Talo account for ${inv.email} is turned off. Ask a manager to turn it on.`;
+      banner.className = 'notice warn';
+      $('join-block').classList.add('hidden'); $('google-block').classList.add('hidden');
+      document.body.classList.remove('signin-join');
+      $('password-block').classList.add('hidden');
+      return;
+    }
+    if (inv.account === 'google') {
+      banner.textContent = `You're invited to ${inv.siteName} as ${roleText}.${by} Your Talo account signs in with Google: continue with the Google account for ${inv.email} to join.`;
+      banner.className = 'notice ok';
+      document.body.classList.remove('signin-join');
+      $('password-block').classList.add('hidden');
+      $('or-sep').classList.add('hidden');
+      return;
+    }
+    banner.textContent = JOIN_EXISTING
+      ? `You're invited to ${inv.siteName} as ${roleText}.${by} You already have a Talo account: enter its password to add this team to it.`
+      : `You're invited to ${inv.siteName} as ${roleText}.${by} Set your name and a password to join${inv.google ? ', or continue with Google' : ''}.`;
+    banner.className = 'notice ok';
+    // An existing account confirms with its password: no name, no second password box.
+    $('join-name-wrap').hidden = JOIN_EXISTING;
+    $('join-again-wrap').hidden = JOIN_EXISTING;
+    $('join-password-label').textContent = JOIN_EXISTING ? 'Your Talo password' : 'Choose a password';
+    $('join-password').autocomplete = JOIN_EXISTING ? 'current-password' : 'new-password';
+    if (inv.google) $('or-sep').querySelector('span').textContent = JOIN_EXISTING ? 'or' : 'or set a password';
     if (inv.emailCode) {
+      $('join-code').classList.remove('hidden');
       $('login-email').value = inv.email;
       $('login-email').readOnly = true;
-      setCodeMode(true);
-    } else {
-      document.body.classList.add('signin-invite-nocode');
     }
+    setTimeout(() => (JOIN_EXISTING ? $('join-password') : $('join-name')).focus(), 0);
   } catch (e) {
     banner.textContent = e.message;
     banner.className = 'notice warn';
     INVITE_TOKEN = '';
   }
 }
+async function acceptInvite() {
+  const name = $('join-name').value.trim();
+  const password = $('join-password').value;
+  $('login-error').textContent = '';
+  if (!JOIN_EXISTING) {
+    if (!name) { $('login-error').textContent = 'Enter your name.'; return; }
+    if (password.length < 10) { $('login-error').textContent = 'Use a password of at least 10 characters.'; return; }
+    if (password !== $('join-password2').value) { $('login-error').textContent = "The two passwords don't match."; return; }
+  } else if (!password) { $('login-error').textContent = 'Enter the password of your Talo account.'; return; }
+  $('join-btn').disabled = true;
+  try {
+    await api('/api/admin/auth/invite/accept', { method: 'POST', body: JSON.stringify(JOIN_EXISTING ? { token: INVITE_TOKEN, password } : { token: INVITE_TOKEN, name, password }) });
+    clearLinkFromUrl(); INVITE_TOKEN = '';
+    document.body.classList.remove('signin-invite', 'signin-join', 'signin-code');
+    await enterDashboard();
+  } catch (e) { $('login-error').textContent = e.message; }
+  finally { $('join-btn').disabled = false; }
+}
+$('join-btn').addEventListener('click', acceptInvite);
+['join-name', 'join-password', 'join-password2'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') acceptInvite(); }));
+$('join-code').addEventListener('click', () => {
+  const on = !document.body.classList.contains('signin-code');
+  setCodeMode(on);
+  $('join-code').textContent = on ? 'Set a password instead' : 'Email me a sign-in code instead';
+});
+
+async function setupReset() {
+  const banner = $('invite-banner');
+  try {
+    const r = await api('/api/admin/auth/reset/lookup', { method: 'POST', body: JSON.stringify({ token: RESET_TOKEN }) });
+    document.body.classList.add('signin-reset');
+    banner.textContent = `Choose a new password for ${r.name}. The link works once.`;
+    banner.className = 'notice ok';
+    $('reset-email').value = r.email;
+    setTimeout(() => $('reset-password').focus(), 0);
+  } catch (e) {
+    banner.textContent = e.message;
+    banner.className = 'notice warn';
+    RESET_TOKEN = '';
+    clearLinkFromUrl();
+  }
+}
+async function saveReset() {
+  const password = $('reset-password').value;
+  $('login-error').textContent = '';
+  if (password.length < 10) { $('login-error').textContent = 'Use a password of at least 10 characters.'; return; }
+  if (password !== $('reset-password2').value) { $('login-error').textContent = "The two passwords don't match."; return; }
+  $('reset-btn').disabled = true;
+  try {
+    const r = await api('/api/admin/auth/reset', { method: 'POST', body: JSON.stringify({ token: RESET_TOKEN, password }) });
+    clearLinkFromUrl(); RESET_TOKEN = '';
+    document.body.classList.remove('signin-reset');
+    if (r.signedIn) { await enterDashboard(); return; }
+    const banner = $('invite-banner');
+    banner.textContent = r.message || 'Your password is saved.';
+    banner.className = 'notice ok';
+  } catch (e) { $('login-error').textContent = e.message; }
+  finally { $('reset-btn').disabled = false; }
+}
+$('reset-btn').addEventListener('click', saveReset);
+['reset-password', 'reset-password2'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') saveReset(); }));
 /* Email-code sign-in: ask for a code, then type it. */
 function setCodeMode(on) {
   document.body.classList.toggle('signin-code', on);
@@ -944,8 +1060,8 @@ async function verifyCode() {
   $('code-verify').disabled = true;
   try {
     await api('/api/admin/auth/email/verify', { method: 'POST', body: JSON.stringify(INVITE_TOKEN ? { email, code, invite: INVITE_TOKEN } : { email, code }) });
-    if (INVITE_TOKEN) { try { history.replaceState(null, '', location.pathname); } catch (e) {} INVITE_TOKEN = ''; }
-    document.body.classList.remove('signin-code', 'signin-invite', 'signin-invite-nocode');
+    if (INVITE_TOKEN) { clearLinkFromUrl(); INVITE_TOKEN = ''; }
+    document.body.classList.remove('signin-code', 'signin-invite', 'signin-invite-nocode', 'signin-join');
     await enterDashboard();
   } catch (e) { $('login-error').textContent = e.message; }
   finally { $('code-verify').disabled = false; }
@@ -2089,6 +2205,6 @@ $('export-full') && $('export-full').addEventListener('click', () => exportCsv('
 
 (async () => {
   // Opening an invite link shows the invite, even in a browser already signed in.
-  if (readInviteFromUrl()) { await setupSignin(); return; }
+  if (readInviteFromUrl() || readResetFromUrl()) { await setupSignin(); return; }
   try { await api('/api/admin/candidates'); await enterDashboard(); } catch { await setupSignin(); }
 })();

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=21" />
+  <link rel="stylesheet" href="/admin/admin.css?v=22" />
 </head>
 <body>
   <!-- Login -->
@@ -50,6 +50,43 @@
             </div>
           </div>
           <button id="mode-toggle" class="linkbtn hidden" type="button">Email me a sign-in code instead</button>
+        </div>
+        <!-- Invite link: join with your own password (new account), or confirm an existing account's password. -->
+        <div id="join-block" class="hidden">
+          <div id="join-new">
+            <label class="field" for="join-email">Email</label>
+            <input type="email" id="join-email" readonly autocomplete="username" />
+            <div style="height:12px"></div>
+            <div id="join-name-wrap">
+              <label class="field" for="join-name">Your name</label>
+              <input type="text" id="join-name" maxlength="64" autocomplete="name" placeholder="First and last name" />
+              <div style="height:12px"></div>
+            </div>
+            <label class="field" for="join-password" id="join-password-label">Choose a password</label>
+            <input type="password" id="join-password" autocomplete="new-password" placeholder="At least 10 characters" />
+            <div id="join-again-wrap">
+              <div style="height:12px"></div>
+              <label class="field" for="join-password2">Type it again</label>
+              <input type="password" id="join-password2" autocomplete="new-password" />
+            </div>
+            <div style="height:14px"></div>
+            <button id="join-btn" class="primary block" type="button">Join</button>
+          </div>
+          <button id="join-code" class="linkbtn hidden" type="button">Email me a sign-in code instead</button>
+        </div>
+        <!-- Password reset link: choose a new password. -->
+        <div id="reset-block" class="hidden">
+          <label class="field" for="reset-email">Email</label>
+          <input type="email" id="reset-email" readonly autocomplete="username" />
+          <div style="height:12px"></div>
+          <label class="field" for="reset-password">New password</label>
+          <input type="password" id="reset-password" autocomplete="new-password" placeholder="At least 10 characters" />
+          <div style="height:12px"></div>
+          <label class="field" for="reset-password2">Type it again</label>
+          <input type="password" id="reset-password2" autocomplete="new-password" />
+          <div style="height:10px"></div>
+          <p class="muted" style="font-size:12px;margin:0 0 12px">This signs you out on every other device.</p>
+          <button id="reset-btn" class="primary block" type="button">Save and sign in</button>
         </div>
         <div class="error" id="login-error" role="alert"></div>
       </div>
@@ -350,6 +387,10 @@
               </div>
             </div>
             <div id="m-status" class="notice hidden" style="margin:12px 20px 0"></div>
+            <div id="reset-out" class="notice ok hidden" style="margin:12px 20px 0" role="status">
+              <div id="reset-out-text"></div>
+              <div class="reset-link-box"><input type="text" id="reset-out-link" readonly aria-label="Reset link" /><button type="button" class="secondary" id="reset-out-copy">Copy</button></div>
+            </div>
             <div class="table-wrap">
               <table id="member-table" class="people-table">
                 <thead><tr><th>Person</th><th>Teams and roles</th><th>Signs in with</th><th>Status</th><th>Last sign-in</th><th style="text-align:right"><span class="sr-only">Actions</span></th></tr></thead>
@@ -368,8 +409,8 @@
             </div>
             <div class="card-body">
               <div id="add-pane-invite" role="tabpanel" aria-labelledby="add-tab-invite">
-                <p class="muted" style="margin:0 0 14px">A one-use link for one email, valid for 7 days. They open it and sign in with Google, or with a code emailed to them: no password to share. Managers have full access; panel members can view, grade, shortlist, reject and export.</p>
-                <div id="invite-setup" class="notice warn hidden" style="margin:0 0 14px">Invites need Google sign-in or an email provider, and neither is set up yet. Use <strong>Password login</strong> for now, or see the README to set one up.</div>
+                <p class="muted" style="margin:0 0 14px">A one-use link for one email, valid for 7 days. They open it and set their own name and password (or use Google, when it is set up): you never see or share a password. Managers have full access; panel members can view, grade, shortlist, reject and export.</p>
+
                 <div class="qform-row">
                   <div><label class="field" for="inv-email">Email</label><input type="email" id="inv-email" placeholder="name@company.com" autocomplete="off" /></div>
                   <div><label class="field" for="inv-role">Role in this team</label><select id="inv-role"><option value="member">Panel member</option><option value="manager">Manager</option></select></div>
@@ -382,7 +423,7 @@
                 </div>
               </div>
               <div id="add-pane-password" role="tabpanel" aria-labelledby="add-tab-password" hidden>
-                <p class="muted" style="margin:0 0 14px">For someone who can't use an invite. They sign in with this email and password. Someone who already has a Talo account (in another team) is added with their existing password: leave the password empty.</p>
+                <p class="muted" style="margin:0 0 14px">When you'd rather choose the password yourself. They sign in with this email and password. Someone who already has a Talo account (in another team) is added with their existing password: leave the password empty.</p>
                 <div class="qform-row">
                   <div><label class="field" for="m-name">Name</label><input type="text" id="m-name" placeholder="e.g. Priya Sharma" autocomplete="off" /></div>
                   <div><label class="field" for="m-email">Email</label><input type="email" id="m-email" placeholder="name@company.com" autocomplete="off" /></div>
@@ -446,6 +487,6 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=66"></script>
+  <script src="/admin/admin.js?v=67"></script>
 </body>
 </html>

@@ -34,10 +34,11 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
 - Accounts with two roles: manager (everything) and panel member (view, grade,
   shortlist). Every sign-in is a named account; sign-in limits and pauses protect
   against guessing.
-- Staff sign-in with Google and with one-time email codes (both optional), and
-  invite links: a manager invites someone by email from **Access**, and they join
-  by signing in with Google or an emailed code for that email (no password to
-  share). See "Google sign-in and email codes" below.
+- Staff sign-in with a password, with Google and with one-time email codes (the
+  last two optional), and invite links: a manager invites someone by email from
+  **Access**, and they join by setting their own name and password on the link's
+  page (or with Google or an emailed code for that email). A manager can also send
+  a one-use **password reset link**. See "Invites and reset links" below.
 - Resumes: upload PDFs, parse emails and names with AI (in parallel), fix an email
   by hand, assign colleges.
 - Question bank: add, bulk-import (JSON), edit marks, enable/disable, soft delete
@@ -140,6 +141,26 @@ Non-secret settings live in `wrangler.toml` (`[vars]` for support, `[env.docs.va
 for writers): `ADMIN_EMAIL`, `PANEL_EMAIL`, `OPENAI_MODEL`, default question counts,
 marks and durations, data retention days, grading and parsing concurrency. Most of
 the assessment settings can also be changed by a manager in the admin.
+
+## Invites and reset links
+
+These work with nothing extra set up (no Google, no email provider).
+
+- **Invite:** **Access → Add people → Invite link**. The link works once, for 7 days,
+  and only for the invited email. The person opens it, types their name and a
+  password (twice) and is signed in to that team in the invited role. Someone who
+  already has a Talo account (for example in the other team) enters that account's
+  password instead, and the invite adds the team. An account that signs in with
+  Google accepts with Google.
+- **Reset link:** in the person's **⋮** menu, **Send a reset link**. It works once,
+  for 1 hour; a newer link replaces an older one. Setting the new password signs
+  the person out everywhere else and switches a Google-linked account to password
+  sign-in. Only the main manager (`ADMIN_EMAIL`) can make one for another manager,
+  and the config sign-ins (`ADMIN_EMAIL`, `PANEL_EMAIL`) never get one: their
+  passwords are Worker secrets.
+- Only a hash of each link's secret is stored. Without an email provider, copy the
+  link and send it (for example on Slack); with one, it is emailed too. Opening
+  too many wrong links from one network pauses that network for 15 minutes.
 
 ## Google sign-in and email codes for staff (optional)
 

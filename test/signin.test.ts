@@ -298,9 +298,9 @@ describe('Google sign-in: which account', () => {
 });
 
 describe('Invite links', () => {
-  it('need Google sign-in set up, and only a manager can make or see them', async () => {
+  it('work without Google or email (the person sets a password), and only a manager can make or see them', async () => {
     const mgr = await adminCookie();
-    expect((await req('/api/admin/invites', jpost({ email: 'new@gmail.com' }, mgr))).status).toBe(400);
+    expect((await req('/api/admin/invites', jpost({ email: 'new@gmail.com' }, mgr))).status).toBe(200);
     const pnl = await panelCookie();
     expect((await greq('/api/admin/invites', { headers: { Cookie: pnl } })).status).toBe(403);
     expect((await greq('/api/admin/invites', jpost({ email: 'new@gmail.com' }, pnl))).status).toBe(403);
@@ -544,7 +544,7 @@ describe('Email codes', () => {
     const invMail = sentEmails.find((m) => m.to === 'neha@corp.example')!;
     expect(invMail.subject).toBe("You're invited to Talo admin (Support hiring)");
     expect(invMail.text).toContain(ib.link);
-    expect(invMail.text).toContain('Sign in with a code we email to neha@corp.example.');
+    expect(invMail.text).toContain('Set your own password on the page, or sign in with a code we email to that address.');
     expect(invMail.html).toContain(ib.link.replace(/&/g, '&amp;'));
     // No code without the invite (no account yet), nor for another email with it.
     await start('neha@corp.example');

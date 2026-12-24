@@ -422,3 +422,13 @@ body.signin-code #code-fields { display: block !important; }
   #people-card .card-head .r .people-search { flex: 1; }
 }
 #view-access .menu button { white-space: nowrap; text-align: left; }
+/* Invite and reset links on the sign-in page */
+body.signin-join #password-block, body.signin-join #mode-toggle { display: none; }
+body.signin-join #join-block { display: block !important; }
+body.signin-join.signin-code #password-block { display: block; }
+body.signin-join.signin-code #join-new { display: none; }
+body.signin-reset #password-block, body.signin-reset #google-block, body.signin-reset #mode-toggle { display: none; }
+body.signin-reset #reset-block { display: block !important; }
+#join-email[readonly], #reset-email[readonly] { opacity: .85; cursor: default; }
+.reset-link-box { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.reset-link-box input { flex: 1; min-width: 0; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; }

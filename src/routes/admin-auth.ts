@@ -1,19 +1,22 @@
 import type { Env } from '../types';
 import {
   clearAdminSession, clearOAuthCookie, createAdminSession, createOAuthCookie, hashPassword, json, readOAuthCookie,
-  timingSafeEqual, withCookie, adminWho, type AdminRole,
+  revokeUserSessions, timingSafeEqual, verifyPassword, withCookie, adminWho, type AdminRole,
 } from '../lib/auth';
 import { googleAuthUrl, googleConfigured, googleExchange, GoogleSignInError, randomToken } from '../lib/google';
 import { emailConfigured, htmlEscape, sendEmail } from '../lib/email';
 import {
   checkEmailCode, CODE_MINUTES, createInvite, emailDomain, ensureSigninSchema, getSigninSettings, INVITE_DAYS, issueEmailCode,
-  pendingInviteByToken, saveSigninSettings, teamsJoinableBy, useInvite, type InviteRow,
+  createResetLink, pendingInviteByToken, pendingResetByToken, RESET_MINUTES, saveSigninSettings, teamsJoinableBy, useInvite, useResetLink, type InviteRow,
 } from '../lib/signin';
 import { homeTeam, isMultiTeam, teamEnv, teamsOf, TEAM_NAMES, type TeamId } from '../lib/teams';
 import { ensureTeams, membershipsOf, roleIn, setMembership } from '../lib/staff';
 import { authDb, newId } from '../lib/db';
 import { isDocs } from '../lib/team';
-import { bucket, ensureRateLimitTable, longestBlock, recordFailure, signinNetwork, tooMany, waitText } from '../lib/ratelimit';
+import {
+  adminSigninBegin, adminSigninFailed, adminSigninSucceeded, bucket, ensureRateLimitTable, longestBlock, recordFailure, signinNetwork,
+  tooMany, unlockAdminAccount, waitText,
+} from '../lib/ratelimit';
 
 /**
  * Staff sign-in routes (both sites): Google sign-in, one-time email codes and invite links.
@@ -22,7 +25,11 @@ import { bucket, ensureRateLimitTable, longestBlock, recordFailure, signinNetwor
  *   GET  /api/admin/auth/options          which sign-in methods this site offers
  *   POST /api/admin/auth/google/start     → { url } of Google's account chooser
  *   GET  /api/admin/auth/google/callback  Google sends the browser back here
- *   POST /api/admin/auth/invite/lookup    who an invite link is for
+ *   POST /api/admin/auth/invite/lookup    who an invite link is for (and whether that email has an account)
+ *   POST /api/admin/auth/invite/accept    { token, name, password } joins with a new password account,
+ *                                         or { token, password } adds the team to an existing account
+ *   POST /api/admin/auth/reset/lookup     who a password reset link is for
+ *   POST /api/admin/auth/reset            { token, password } sets a new password and signs in
  *   POST /api/admin/auth/email/start      { email, invite? } → emails a 6-digit code (same answer either way)
  *   POST /api/admin/auth/email/verify     { email, code, invite? } → signs in
  *
@@ -32,6 +39,7 @@ import { bucket, ensureRateLimitTable, longestBlock, recordFailure, signinNetwor
  *   POST /api/admin/invites/:id/revoke    withdraw a pending invite
  *   POST /api/admin/invites/:id/resend    replace it with a fresh link (the old one stops working)
  *   GET/POST /api/admin/signin-settings   the email-code switch and the join-by-domain list
+ *   POST /api/admin/members/:id/reset-link a one-use password reset link (1 hour), emailed if email is set up
  *
  * Accounts are matched by Google's permanent id (sub) once linked. An existing
  * account is linked by email only when Google is the authority for that address
@@ -72,7 +80,34 @@ export const SIGNIN_ERRORS: Record<string, string> = {
   not_configured: 'Google sign-in is not set up on this site.',
   code_off: 'Sign-in with an emailed code is not available on this site.',
   code_wrong: 'That code is wrong or has expired. Use the code in the latest email, or send a new one.',
+  reset_invalid: 'This reset link has expired, been used or been replaced. Ask a manager for a new one.',
+  use_google: 'This account signs in with Google. Use "Continue with Google" to accept the invite.',
 };
+
+// Invite and reset links, per network: wrong or dead links opened in 15 minutes
+// before that network is paused for 15 minutes (a link has 256 random bits, so this
+// only slows down someone poking at the endpoint).
+export const LINK_FAILS_PER_NETWORK = 30;
+const LINK_NET_WINDOW = 15 * 60;
+const LINK_PAUSED = (s: number) => `Too many invalid links were opened from this network. Please wait ${waitText(s)}.`;
+
+/** Refuse while this network is paused for bad links. Returns the bucket to count failures in. */
+async function linkGuard(env: Env, request: Request): Promise<{ refused: Response } | { bucket: string }> {
+  await ensureRateLimitTable(env);
+  const b = await bucket(env, 'adm-link-fail', signinNetwork(request));
+  const paused = await longestBlock(env, [b]);
+  if (paused > 0) return { refused: tooMany(LINK_PAUSED(paused), paused) };
+  return { bucket: b };
+}
+async function linkFailed(env: Env, b: string, code: 'invite_invalid' | 'reset_invalid'): Promise<Response> {
+  const r = await recordFailure(env, b, LINK_FAILS_PER_NETWORK, LINK_NET_WINDOW, LINK_NET_WINDOW);
+  if (r.locked) return tooMany(LINK_PAUSED(LINK_NET_WINDOW), LINK_NET_WINDOW);
+  return json({ error: SIGNIN_ERRORS[code], code }, { status: 404 });
+}
+function passwordProblem(p: unknown): string | null {
+  if (typeof p !== 'string' || p.length < 10 || p.length > 256) return 'Use a password of 10 to 256 characters.';
+  return null;
+}
 
 // Email codes, per network (a whole campus can share one): codes asked for, and
 // wrong codes typed, in 15 minutes before that network is paused for 15 minutes.
@@ -146,6 +181,25 @@ async function createAccount(env: Env, ident: SigninIdentity, role: AdminRole, t
     return r.meta?.changes ? id : null;
   } catch (err) {
     // The unique Google id or display name was taken by a sign-in running at the same moment.
+    if (/UNIQUE|constraint/i.test(String(err))) return null;
+    throw err;
+  }
+}
+
+/** A new account that signs in with its own password (invite accepted with a password). */
+async function createPasswordAccount(env: Env, email: string, name: string, password: string, role: AdminRole): Promise<string | null> {
+  const id = newId('usr');
+  const { salt, hash } = await hashPassword(password);
+  let display = name.slice(0, 64);
+  if (await authDb(env).prepare('SELECT 1 FROM admin_users WHERE username = ?').bind(display).first()) display = `${display} (${email})`.slice(0, 64);
+  if (await authDb(env).prepare('SELECT 1 FROM admin_users WHERE username = ?').bind(display).first()) display = `${display.slice(0, 55)} ${id.slice(-8)}`;
+  try {
+    const r = await authDb(env).prepare(
+      `INSERT INTO admin_users (id, username, email, pass_salt, pass_hash, role, active)
+       SELECT ?1, ?2, ?3, ?4, ?5, ?6, 1 WHERE NOT EXISTS (SELECT 1 FROM admin_users WHERE email = ?3)`
+    ).bind(id, display, email, salt, hash, role).run();
+    return r.meta?.changes ? id : null;
+  } catch (err) {
     if (/UNIQUE|constraint/i.test(String(err))) return null;
     throw err;
   }
@@ -318,9 +372,117 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
     const b = await request.json<{ token?: unknown }>().catch(() => ({} as { token?: unknown }));
     await deps.ensureAuthSchema(env);
     await ensureSigninSchema(env);
+    const guard = await linkGuard(env, request);
+    if ('refused' in guard) return guard.refused;
     const inv = await pendingInviteByToken(env, b.token);
-    if (!inv) return json({ error: SIGNIN_ERRORS.invite_invalid, code: 'invite_invalid' }, { status: 404 });
-    return json({ email: inv.email, role: inv.role, expiresAt: inv.expires_at, siteName: isMultiTeam(env) ? TEAM_NAMES[inv.team] : siteName(env), google: googleConfigured(env), emailCode: await emailCodeAvailable(env) });
+    if (!inv) return linkFailed(env, guard.bucket, 'invite_invalid');
+    await ensureTeams(env);
+    const acct = await authDb(env).prepare('SELECT active, google_sub FROM admin_users WHERE email = ? OR (email IS NULL AND lower(username) = ?) ORDER BY email IS NULL LIMIT 1')
+      .bind(inv.email, inv.email).first<{ active: number; google_sub: string | null }>();
+    return json({
+      email: inv.email, role: inv.role, team: inv.team, expiresAt: inv.expires_at, invitedBy: inv.invited_by,
+      siteName: isMultiTeam(env) ? TEAM_NAMES[inv.team] : siteName(env), google: googleConfigured(env), emailCode: await emailCodeAvailable(env),
+      // What the invite page offers: a new account sets a name and password; an existing
+      // account confirms with its password (or Google, when it is linked to Google).
+      account: acct ? (acct.active ? (acct.google_sub ? 'google' : 'password') : 'disabled') : 'none',
+    });
+  }
+
+  if (path === '/api/admin/auth/invite/accept' && request.method === 'POST') {
+    const b = await request.json<{ token?: unknown; name?: unknown; password?: unknown }>().catch(() => ({} as { token?: unknown; name?: unknown; password?: unknown }));
+    await deps.ensureAuthSchema(env);
+    await ensureSigninSchema(env);
+    await ensureTeams(env);
+    const guard = await linkGuard(env, request);
+    if ('refused' in guard) return guard.refused;
+    const inv = await pendingInviteByToken(env, b.token);
+    if (!inv) return linkFailed(env, guard.bucket, 'invite_invalid');
+    const panelEmail = cfgEmail(env.PANEL_EMAIL);
+    if (panelEmail && inv.email === panelEmail) return json({ error: SIGNIN_ERRORS.shared_account, code: 'shared_account' }, { status: 403 });
+    const password = typeof b.password === 'string' ? b.password : '';
+    const multi = isMultiTeam(env);
+    const existing = await authDb(env).prepare(`SELECT ${USER_COLS}, pass_salt, pass_hash FROM admin_users WHERE email = ? OR (email IS NULL AND lower(username) = ?) ORDER BY email IS NULL LIMIT 1`)
+      .bind(inv.email, inv.email).first<UserRow & { pass_salt: string; pass_hash: string }>();
+    let userId: string;
+    let deviceCookie: string | null = null;
+    if (existing) {
+      // Already has a Talo account (for example in the other team): prove it is theirs.
+      if (!existing.active) return json({ error: SIGNIN_ERRORS.disabled, code: 'disabled' }, { status: 403 });
+      if (existing.google_sub) return json({ error: SIGNIN_ERRORS.use_google, code: 'use_google' }, { status: 409 });
+      if (!password || password.length > 1024) return json({ error: 'Enter the password of your Talo account.' }, { status: 400 });
+      const account = `u:${existing.id}`;
+      const begun = await adminSigninBegin(env, request, account);
+      if ('refused' in begun) return begun.refused;
+      if (!(await verifyPassword(password, existing.pass_salt, existing.pass_hash))) {
+        return adminSigninFailed(env, begun.state, inv.email, newId);
+      }
+      if (!(await useInvite(env, inv.id, inv.email))) return linkFailed(env, guard.bucket, 'invite_invalid');
+      if (multi) await setMembership(env, existing.id, inv.team, inv.role);
+      else await authDb(env).prepare('UPDATE admin_users SET role = ?, email = COALESCE(email, ?) WHERE id = ?').bind(inv.role, inv.email, existing.id).run();
+      deviceCookie = await adminSigninSucceeded(env, request, begun.state, account);
+      userId = existing.id;
+    } else {
+      const name = String(b.name ?? '').trim().replace(/\s+/g, ' ');
+      if (!name || name.length > 64) return json({ error: 'Enter your name (up to 64 characters).' }, { status: 400 });
+      const bad = passwordProblem(b.password);
+      if (bad) return json({ error: bad }, { status: 400 });
+      // Claim the invite first, atomically: of two tabs accepting at once, one wins.
+      if (!(await useInvite(env, inv.id, inv.email))) return linkFailed(env, guard.bucket, 'invite_invalid');
+      const made = await createPasswordAccount(env, inv.email, name, password, multi && inv.team !== 'support' ? 'member' : inv.role);
+      if (!made) return json({ error: SIGNIN_ERRORS.expired_attempt, code: 'expired_attempt' }, { status: 409 });
+      userId = made;
+      if (multi) await setMembership(env, userId, inv.team, inv.role);
+    }
+    await authDb(env).prepare('UPDATE admin_invites SET used_by = ? WHERE id = ?').bind(userId, inv.id).run();
+    await deps.audit(teamEnv(env, inv.team), 'invite_accept', null, `${inv.email} joined as ${inv.role === 'manager' ? 'manager' : 'panel member'} (${existing ? 'existing account' : 'password'})`);
+    const cookie = await startSession(env, request, deps, { role: inv.role, userId, team: multi ? inv.team : undefined }, 'password', inv.email);
+    const res = withCookie(json({ ok: true, role: inv.role, team: inv.team }), cookie);
+    return deviceCookie ? withCookie(res, deviceCookie) : res;
+  }
+
+  if (path === '/api/admin/auth/reset/lookup' && request.method === 'POST') {
+    const b = await request.json<{ token?: unknown }>().catch(() => ({} as { token?: unknown }));
+    await deps.ensureAuthSchema(env);
+    await ensureSigninSchema(env);
+    const guard = await linkGuard(env, request);
+    if ('refused' in guard) return guard.refused;
+    const r = await pendingResetByToken(env, b.token);
+    if (!r) return linkFailed(env, guard.bucket, 'reset_invalid');
+    const u = await authDb(env).prepare('SELECT username, active FROM admin_users WHERE id = ?').bind(r.user_id).first<{ username: string; active: number }>();
+    if (!u?.active) return json({ error: SIGNIN_ERRORS.disabled, code: 'disabled' }, { status: 403 });
+    return json({ email: r.email, name: u.username, expiresAt: r.expires_at, siteName: isMultiTeam(env) ? 'Talo' : siteName(env) });
+  }
+
+  if (path === '/api/admin/auth/reset' && request.method === 'POST') {
+    const b = await request.json<{ token?: unknown; password?: unknown }>().catch(() => ({} as { token?: unknown; password?: unknown }));
+    await deps.ensureAuthSchema(env);
+    await ensureSigninSchema(env);
+    await ensureTeams(env);
+    const guard = await linkGuard(env, request);
+    if ('refused' in guard) return guard.refused;
+    const r = await pendingResetByToken(env, b.token);
+    if (!r) return linkFailed(env, guard.bucket, 'reset_invalid');
+    const bad = passwordProblem(b.password);
+    if (bad) return json({ error: bad }, { status: 400 });
+    const u = await authDb(env).prepare('SELECT id, role, active, email FROM admin_users WHERE id = ?').bind(r.user_id).first<{ id: string; role: string; active: number; email: string | null }>();
+    if (!u?.active) return json({ error: SIGNIN_ERRORS.disabled, code: 'disabled' }, { status: 403 });
+    const cfg = [cfgEmail(env.ADMIN_EMAIL), cfgEmail(env.PANEL_EMAIL)].filter(Boolean);
+    if (cfg.includes(cfgEmail(u.email || ''))) return json({ error: SIGNIN_ERRORS.reset_invalid, code: 'reset_invalid' }, { status: 404 });
+    if (!(await useResetLink(env, r.id))) return linkFailed(env, guard.bucket, 'reset_invalid');
+    const { salt, hash } = await hashPassword(b.password as string);
+    // A new password switches the account to password sign-in (as when a manager sets one).
+    await authDb(env).prepare('UPDATE admin_users SET pass_salt = ?, pass_hash = ?, google_sub = NULL WHERE id = ?').bind(salt, hash, u.id).run();
+    await revokeUserSessions(env, u.id); // every other browser is signed out
+    await unlockAdminAccount(env, `u:${u.id}`).catch(() => {});
+    const multi = isMultiTeam(env);
+    const mem = multi ? await membershipsOf(env, u.id) : [];
+    for (const t of multi ? mem.map((m) => m.team) : [homeTeam(env)]) {
+      await deps.audit(teamEnv(env, t), 'password_reset', null, `${r.email} set a new password with a reset link`);
+    }
+    if (multi && !mem.length) return json({ ok: true, signedIn: false, message: 'Your password is saved. You are not in any team yet: ask a manager to add you.' });
+    const role: AdminRole = multi ? (mem[0].role === 'manager' ? 'manager' : 'member') : (u.role === 'manager' ? 'manager' : 'member');
+    const cookie = await startSession(env, request, deps, { role, userId: u.id, team: multi ? mem[0].team : undefined }, 'password', r.email);
+    return withCookie(json({ ok: true, signedIn: true, role }), cookie);
   }
 
   if (path === '/api/admin/auth/google/start' && request.method === 'POST') {
@@ -416,17 +578,11 @@ function publicInvite(r: InviteRow, nowIso: string) {
   return { id: r.id, email: r.email, role: r.role, team: r.team ?? 'support', invitedBy: r.invited_by, createdAt: r.created_at, expiresAt: r.expires_at, usedAt: r.used_at, revokedAt: r.revoked_at, emailed: !!r.emailed, status: inviteStatus(r, nowIso) };
 }
 
-/** Can an invited person sign in at all on this site right now? */
-async function inviteMethodsAvailable(env: Env): Promise<boolean> {
-  return googleConfigured(env) || (await emailCodeAvailable(env));
-}
-
 async function howToJoin(env: Env, email: string): Promise<string> {
   const google = googleConfigured(env);
   const code = await emailCodeAvailable(env);
-  if (google && code) return `Sign in with the Google account for ${email}, or with a code we email to that address.`;
-  if (google) return `Sign in with the Google account for ${email}.`;
-  return `Sign in with a code we email to ${email}.`;
+  const ways = [google ? `the Google account for ${email}` : '', code ? 'a code we email to that address' : ''].filter(Boolean);
+  return ways.length ? `Set your own password on the page, or sign in with ${ways.join(' or ')}.` : 'Set your name and your own password on the page.';
 }
 
 async function sendInviteEmail(env: Env, invite: InviteRow, link: string, inviter: string): Promise<boolean> {
@@ -454,7 +610,7 @@ async function sendInviteEmail(env: Env, invite: InviteRow, link: string, invite
 async function issueInvite(env: Env, request: Request, email: string, role: AdminRole, team: TeamId) {
   const inviter = await adminWho(env, request);
   // One live link per email and team: an older pending invite stops working.
-  await authDb(env).prepare("UPDATE admin_invites SET revoked_at = ? WHERE email = ? AND COALESCE(team, 'support') = ? AND used_at IS NULL AND revoked_at IS NULL")
+  await authDb(env).prepare("UPDATE admin_invites SET revoked_at = ? WHERE email = ? AND COALESCE(team, 'support') = ? AND COALESCE(kind, 'invite') = 'invite' AND used_at IS NULL AND revoked_at IS NULL")
     .bind(new Date().toISOString(), email, team).run();
   const { invite, token } = await createInvite(env, email, role, inviter, team);
   const link = `${new URL(request.url).origin}/admin/#invite=${token}`;
@@ -504,7 +660,7 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
 
   if (isInvites && request.method === 'GET') {
     const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-    const rows = (await authDb(env).prepare("SELECT * FROM admin_invites WHERE created_at > ? AND COALESCE(team, 'support') = ? ORDER BY created_at DESC LIMIT 100").bind(since, team).all<InviteRow>()).results ?? [];
+    const rows = (await authDb(env).prepare("SELECT * FROM admin_invites WHERE created_at > ? AND COALESCE(team, 'support') = ? AND COALESCE(kind, 'invite') = 'invite' ORDER BY created_at DESC LIMIT 100").bind(since, team).all<InviteRow>()).results ?? [];
     return json({ invites: rows.map((r) => publicInvite(r, nowIso)), team, methods: { google: googleConfigured(env), email: emailConfigured(env), emailCode: await emailCodeAvailable(env) } });
   }
 
@@ -513,9 +669,6 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
     const email = String(b.email ?? '').trim().toLowerCase();
     const r: AdminRole = b.role === 'manager' ? 'manager' : 'member';
     if (!email || email.length > 200 || !EMAIL_RE.test(email)) return json({ error: 'A valid email address is required.' }, { status: 400 });
-    if (!(await inviteMethodsAvailable(env))) {
-      return json({ error: 'Set up Google sign-in or email first: people accept an invite by signing in with Google or with an emailed code. Until then, use "Create a login with a password".' }, { status: 400 });
-    }
     if ([cfgEmail(env.ADMIN_EMAIL), cfgEmail(env.PANEL_EMAIL)].filter(Boolean).includes(email)) {
       return json({ error: 'That email is a config sign-in for this site; it does not need an invite.' }, { status: 400 });
     }
@@ -527,7 +680,7 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
 
   if (inviteAction && request.method === 'POST') {
     const id = inviteAction[1];
-    const row = await authDb(env).prepare("SELECT * FROM admin_invites WHERE id = ? AND COALESCE(team, 'support') = ?").bind(id, team).first<InviteRow>();
+    const row = await authDb(env).prepare("SELECT * FROM admin_invites WHERE id = ? AND COALESCE(team, 'support') = ? AND COALESCE(kind, 'invite') = 'invite'").bind(id, team).first<InviteRow>();
     if (!row) return json({ error: 'Invite not found.' }, { status: 404 });
     row.team = team;
     if (inviteStatus(row, nowIso) !== 'pending' && inviteAction[2] === 'revoke') {
@@ -540,7 +693,6 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
     }
     // resend: a used invite is done; a revoked or expired one may be sent again.
     if (row.used_at) return json({ error: 'This invite was already used.' }, { status: 409 });
-    if (!(await inviteMethodsAvailable(env))) return json({ error: 'Set up Google sign-in or email first.' }, { status: 400 });
     if (await alreadyHasAccess(env, row.email, team)) return json({ error: 'This person already has access.' }, { status: 409 });
     const { invite, link, emailed } = await issueInvite(env, request, row.email, row.role, team);
     await deps.audit(tenv, 'invite_resend', null, `${row.email}${emailed ? ' (emailed)' : ''}`);
@@ -553,4 +705,64 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
 /** What the admin page shows about sign-in (both sites). */
 export function signinInfo(env: Env): { google: boolean; email: boolean } {
   return { google: googleConfigured(env), email: emailConfigured(env) };
+}
+
+/**
+ * Manager: a one-use password reset link for one person (POST /api/admin/members/:id/reset-link).
+ * Same rules as a manager setting a password: the person must be in this team, and on
+ * a two-team site the manager must manage every team the person is in. A manager's
+ * link can only be made by the main manager (ADMIN_EMAIL). Config sign-ins (the main
+ * manager and the shared panel login) keep their password in the Worker's secrets.
+ */
+export async function handleResetLinkRoute(
+  request: Request, env: Env, path: string, deps: AuthDeps,
+  who: { role: AdminRole; userId: string | null; team: TeamId; tenv: Env },
+): Promise<Response | null> {
+  const m = path.match(/^\/api\/admin\/members\/([^/]+)\/reset-link$/);
+  if (!m) return null;
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, { status: 405 });
+  if (who.role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
+  await deps.ensureAuthSchema(env);
+  await ensureSigninSchema(env);
+  const id = m[1];
+  const target = await authDb(env).prepare('SELECT id, username, email, role, active FROM admin_users WHERE id = ?').bind(id)
+    .first<{ id: string; username: string; email: string | null; role: string; active: number }>();
+  const multi = isMultiTeam(env);
+  if (!target || (multi && !(await roleIn(env, id, who.team)))) return json({ error: 'This person is not in this team.' }, { status: 404 });
+  const email = cfgEmail(target.email || '');
+  if (!email) return json({ error: 'This account has no email address, so it cannot get a reset link. Set a password for it instead.' }, { status: 400 });
+  if ([cfgEmail(env.ADMIN_EMAIL), cfgEmail(env.PANEL_EMAIL)].filter(Boolean).includes(email)) {
+    return json({ error: "This is a config sign-in: its password is the Worker secret (ADMIN_PASSWORD or PANEL_PASSWORD), so change it with wrangler secret put." }, { status: 400 });
+  }
+  if (!target.active) return json({ error: 'This account is turned off. Turn it on first.' }, { status: 409 });
+  const mem = multi ? await membershipsOf(env, id) : [];
+  if (multi) {
+    for (const x of mem) {
+      if (!who.userId || (await roleIn(env, who.userId, x.team)) !== 'manager') {
+        return json({ error: `This person is also in ${TEAM_NAMES[x.team]}, where you are not a manager. Ask a manager of ${TEAM_NAMES[x.team]}.` }, { status: 403 });
+      }
+    }
+  }
+  const targetIsManager = multi ? mem.some((x) => x.role === 'manager') : target.role === 'manager';
+  if (targetIsManager && who.userId !== id) {
+    const me = who.userId ? await authDb(env).prepare('SELECT email FROM admin_users WHERE id = ?').bind(who.userId).first<{ email: string | null }>() : null;
+    if (!me || !cfgEmail(env.ADMIN_EMAIL) || cfgEmail(me.email || '') !== cfgEmail(env.ADMIN_EMAIL)) {
+      return json({ error: 'Only the main manager can make a reset link for another manager.' }, { status: 403 });
+    }
+  }
+  const inviter = await adminWho(env, request);
+  const { token, expiresAt } = await createResetLink(env, id, email, inviter);
+  const link = `${new URL(request.url).origin}/admin/#reset=${token}`;
+  let emailed = false;
+  if (emailConfigured(env)) {
+    emailed = await sendEmail(env, {
+      to: email,
+      subject: 'Set a new password for Talo admin',
+      text: `${inviter} made a link for you to set a new Talo admin password:\n\n${link}\n\nIt works once, for ${RESET_MINUTES} minutes. Setting a new password signs you out on every other device. If you did not ask for this, ignore this email and tell your manager.`,
+      html: `<p>${htmlEscape(inviter)} made a link for you to set a new Talo admin password.</p><p><a href="${htmlEscape(link)}">Set a new password</a> (works once, for ${RESET_MINUTES} minutes).</p><p style="color:#777">Setting a new password signs you out on every other device. If you did not ask for this, ignore this email and tell your manager.</p>`,
+      idempotencyKey: `talo-reset/${randomToken(12)}`,
+    }).catch(() => false);
+  }
+  await deps.audit(who.tenv, 'reset_link_create', null, `${target.username} <${email}>${emailed ? ' (emailed)' : ''}`);
+  return json({ ok: true, link, expiresAt, emailed, minutes: RESET_MINUTES });
 }
