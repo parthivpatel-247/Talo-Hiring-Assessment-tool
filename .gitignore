@@ -25,5 +25,8 @@ dist-docs/
 /question_bank*.csv
 /question_bank*.sql
 /writers-question-bank*.json
+# Live interview case banks (rubrics, strong responses, red flags).
+/touchstone-bank*.json
+/live-bank*.json
 /backup*.sql
 /*-pre-*.sql

@@ -15,6 +15,7 @@ import { getAssessmentMinutes } from '../lib/timer';
 import { isDocs } from '../lib/team';
 import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
 import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
+import { handleLiveAdminRoute } from './admin-live';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
@@ -709,6 +710,10 @@ export async function handleAdminRoute(
   // Indexes + rotation tables (runs once per Worker instance, then is a no-op).
   await ensurePerfSchema(env);
   await ensureManagerEditCols(env); // manual marks + revoke status (once per instance)
+
+  // Live interviews (Support): hiring roles, the case bank and the AI prompts. See admin-live.ts.
+  const liveRes = await handleLiveAdminRoute(request, env, path, role, audit);
+  if (liveRes) return liveRes;
 
   // Open / close the test (both sites, manager only). Closed = nobody NEW can start;
   // candidates already in the test carry on. Writers starts closed, support open.

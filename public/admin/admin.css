@@ -436,3 +436,53 @@ body.signin-reset #reset-block { display: block !important; }
 .person .owner-tag { background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 999px; }
 body.interviewer #export-summary, body.interviewer #export-full, body.interviewer [data-shortlist], body.interviewer [data-reject],
 body.interviewer #analyze-btn, body.interviewer .panel-act { display: none !important; }
+/* ===== Live interviews ===== */
+#view-live > .card + .card, #view-live > .stats + .card { margin-top: 18px; }
+#view-live .table-wrap { position: relative; }
+.live-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.live-filters label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.live-filters select { padding: 5px 8px; font-size: 13px; }
+#live-table tbody tr { cursor: pointer; }
+#live-table tbody tr:hover { background: var(--hover); }
+#live-table tbody tr.on { background: var(--accent-soft); }
+#live-table .sub { display: block; font-size: 11.5px; color: var(--faint); font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+.live-role { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; }
+.live-role + .live-role { margin-top: 12px; }
+.live-role h3 { margin: 0; font-size: 15px; }
+.live-role .meta { font-size: 12.5px; color: var(--muted); margin: 2px 0 10px; }
+.live-slots { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.live-slot { border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; }
+.live-slot b { font-weight: 600; }
+.live-slot.empty { border-color: var(--danger); background: var(--danger-soft); color: var(--danger); }
+.live-role details { margin-top: 6px; }
+.live-role summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); }
+.live-role textarea { width: 100%; min-height: 140px; margin-top: 8px; }
+.live-role .row { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin-top: 8px; font-size: 13px; }
+.live-role .row input[type=number] { width: 80px; }
+.live-md p { margin: 0 0 10px; }
+.live-md ul { margin: 0 0 10px; padding-left: 20px; }
+.live-sec { margin-top: 16px; }
+.live-sec > h4 { margin: 0 0 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.live-ex { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin-bottom: 10px; }
+.live-ex .cap { display: flex; gap: 8px; padding: 7px 12px; font-size: 12.5px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.live-ex pre { margin: 0; padding: 10px 12px; font: 12px/1.55 'IBM Plex Mono', ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); color: var(--code-ink); max-height: 320px; overflow: auto; }
+.live-rubric { margin: 0; padding-left: 18px; font-size: 13.5px; }
+.live-rubric li { margin-bottom: 4px; }
+.live-staff { border: 1px dashed var(--border); border-radius: 10px; padding: 10px 12px; background: var(--surface-2); }
+.live-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.live-tags span { font: 11.5px 'IBM Plex Mono', ui-monospace, monospace; padding: 1px 7px; border-radius: 6px; border: 1px solid var(--border); }
+.live-ed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0 8px; font-size: 13px; }
+.live-ed-head .muted { font-size: 12px; }
+.live-ed-head button { margin-left: auto; }
+.live-ed-item { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: grid; gap: 8px; }
+.live-ed-item .two { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr) 120px auto; gap: 8px; align-items: end; }
+.live-ed-item .rub { display: grid; grid-template-columns: minmax(0,1fr) 90px auto; gap: 8px; align-items: end; }
+.live-ed-item textarea { min-height: 90px; font: 12px/1.5 'IBM Plex Mono', ui-monospace, monospace; }
+#live-editor-card label.field { margin-top: 12px; }
+#live-prompts textarea { width: 100%; min-height: 220px; font: 12px/1.55 'IBM Plex Mono', ui-monospace, monospace; }
+.live-prompt + .live-prompt { margin-top: 18px; }
+@media (max-width: 720px) {
+  .live-ed-item .two, .live-ed-item .rub { grid-template-columns: minmax(0,1fr); }
+  #live-bank-card .card-head .r { width: 100%; }
+  #live-bank-card .card-head .r .people-search { flex: 1; }
+}

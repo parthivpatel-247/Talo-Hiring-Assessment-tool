@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=23" />
+  <link rel="stylesheet" href="/admin/admin.css?v=24" />
 </head>
 <body>
   <!-- Login -->
@@ -110,6 +110,7 @@
       <div class="nav-label">Console</div>
       <button class="nav-item on" data-view="overview" data-icon="grid">Overview</button>
       <button class="nav-item" data-view="questions" data-icon="list">Question bank <span class="badge-n" id="nav-q">0</span></button>
+      <button class="nav-item support-only" data-view="live" data-icon="bolt">Live interviews</button>
       <button class="nav-item mgr-only" data-view="resumes" data-icon="file">Resumes</button>
       <button class="nav-item mgr-only" data-view="access" data-icon="users">Access</button>
       <button class="nav-item" data-view="activity" data-icon="clock">Activity log</button>
@@ -465,6 +466,72 @@
         </section>
 
         <!-- Activity -->
+        <!-- Live interviews (Support): hiring roles for experienced hires, the case bank and the AI prompts. live.js -->
+        <section class="view hidden" id="view-live">
+          <div class="stats access-stats" id="live-stats" aria-live="polite"></div>
+          <section class="card" id="live-roles-card">
+            <div class="card-head"><h2>Hiring roles</h2><div class="r muted" style="font-size:12.5px;align-self:center">Each role draws one case per slot when a test is issued</div></div>
+            <div class="card-body" id="live-roles"><p class="muted" style="margin:0">Loading…</p></div>
+          </section>
+          <section class="card" id="live-bank-card">
+            <div class="card-head">
+              <h2>Case bank</h2>
+              <div class="r">
+                <input type="search" id="live-search" class="people-search" placeholder="Search title or tag" aria-label="Search cases" />
+                <button class="secondary sm mgr-only" id="live-import-btn" type="button">Import bank file</button>
+                <button class="primary sm mgr-only" id="live-new-btn" type="button">New case</button>
+                <input type="file" id="live-import-file" accept="application/json,.json" hidden />
+              </div>
+            </div>
+            <div class="card-body" style="padding-bottom:0">
+              <div class="live-filters">
+                <label>Level <select id="live-f-level"></select></label>
+                <label>Category <select id="live-f-cat"></select></label>
+                <label>Difficulty <select id="live-f-diff"></select></label>
+                <label>Status <select id="live-f-status"><option value="active">Active</option><option value="retired">Retired</option><option value="">All</option></select></label>
+              </div>
+              <div id="live-status" class="notice hidden"></div>
+            </div>
+            <div class="table-wrap">
+              <table id="live-table">
+                <thead><tr><th>Case</th><th>Level</th><th>Category</th><th>Difficulty</th><th class="tnum">Used</th><th>Status</th></tr></thead>
+                <tbody><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card hidden" id="live-case-card">
+            <div class="card-head"><h2 id="live-case-title">Case</h2><div class="r" id="live-case-actions"></div></div>
+            <div class="card-body" id="live-case-body"></div>
+          </section>
+          <section class="card hidden" id="live-editor-card">
+            <div class="card-head"><h2 id="live-editor-title">New case</h2></div>
+            <div class="card-body">
+              <div class="qform-row">
+                <div><label class="field" for="le-level">Level</label><select id="le-level"></select></div>
+                <div><label class="field" for="le-cat">Category</label><select id="le-cat"></select></div>
+                <div><label class="field" for="le-diff">Difficulty</label><select id="le-diff"></select></div>
+                <div><label class="field" for="le-hint">Time hint (minutes)</label><input type="number" id="le-hint" min="3" max="20" value="10" /></div>
+              </div>
+              <label class="field" for="le-title">Title</label><input type="text" id="le-title" maxlength="90" placeholder="A source that was healthy last night is unreachable" />
+              <label class="field" for="le-tags">Tags (comma-separated technology words)</label><input type="text" id="le-tags" placeholder="postgres, aws, networking" />
+              <label class="field" for="le-body">Scenario (what the candidate reads)</label><textarea id="le-body" rows="6"></textarea>
+              <div class="live-ed-head"><b>Exhibits</b><span class="muted">1 to 4: logs, code, JSON or text the candidate works from</span><button type="button" class="secondary sm" id="le-add-ex">Add exhibit</button></div>
+              <div id="le-exhibits"></div>
+              <label class="field" for="le-ask">The ask (what the candidate must write)</label><textarea id="le-ask" rows="3"></textarea>
+              <div class="live-ed-head"><b>Rubric</b><span class="muted">3 to 5 criteria, each marked 0 to its top mark (usually 3)</span><button type="button" class="secondary sm" id="le-add-rub">Add criterion</button></div>
+              <div id="le-rubric"></div>
+              <label class="field" for="le-strong">What a strong response reaches (interviewers only)</label><textarea id="le-strong" rows="4"></textarea>
+              <label class="field" for="le-red">Red flags (interviewers only)</label><textarea id="le-red" rows="3"></textarea>
+              <div class="btn-row"><button class="primary" id="le-save" type="button">Save case</button><button class="secondary" id="le-cancel" type="button">Cancel</button></div>
+              <div id="le-status" class="notice hidden"></div>
+            </div>
+          </section>
+          <section class="card" id="live-prompts-card">
+            <div class="card-head"><h2>AI prompts</h2><div class="r muted" style="font-size:12.5px;align-self:center">Used for resume probes and suggested marks</div></div>
+            <div class="card-body" id="live-prompts"><p class="muted" style="margin:0">Loading…</p></div>
+          </section>
+        </section>
+
         <section class="view hidden" id="view-activity">
           <section class="card">
             <div class="card-head"><h2>Flags</h2><div class="r muted" style="font-size:12.5px;align-self:center">Students who may need a closer look</div></div>
@@ -488,5 +555,6 @@
   </div>
 
   <script src="/admin/admin.js?v=68"></script>
+  <script src="/admin/live.js?v=1"></script>
 </body>
 </html>

@@ -156,6 +156,25 @@ One sign-in page (`/admin/`) for everyone. What a person sees depends on their r
 An owner's account (password, reset link, status, deletion) can be changed only by an owner. A change that affects
 an account in several teams (turning it off, its password) needs a manager of all of them, or an owner.
 
+## Live interviews (Associate and Senior CXE)
+
+Support's hiring roles for experienced hires, brought over from Touchstone. Phase 1 is in: **Admin → Live interviews**.
+
+- **Hiring roles:** each role (Associate CXE, Senior CXE) has a clock, a blueprint of slots (one case per slot,
+  categories kept distinct), preferred difficulties and "what we check at this level". Each slot shows how many active
+  cases can fill it; a slot with none is marked.
+- **Case bank:** scenario, 1 to 4 exhibits (logs, code, JSON, text), the ask, a rubric of 3 to 5 criteria (0 to 3 by
+  default), what a strong response reaches, and red flags. Managers add, edit (the version goes up) and retire cases;
+  everyone in Support can read them. The rubric, strong response and red flags are for interviewers only and are never
+  sent to a candidate.
+- **AI prompts:** the resume-probes and suggested-marks prompts, editable by a manager.
+- **Import bank file:** loads a JSON file of roles, cases and prompts (Touchstone's bank as `touchstone-bank.json`).
+  Running it again changes only what changed; a case edited in Talo is kept; an edited role profile and existing prompts
+  are kept. The bank file holds model answers: keep it out of git (`.gitignore` covers `touchstone-bank*.json`).
+- Data: `live_templates` and `live_cases` in the Support database (created on first use), the prompts in `settings`.
+- Next phases: candidate setup with AI resume probes, the live test with the interviewer's watch view, then marking,
+  verdicts and the board.
+
 ## Invites and reset links
 
 These work with nothing extra set up (no Google, no email provider).

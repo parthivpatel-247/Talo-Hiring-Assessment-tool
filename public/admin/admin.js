@@ -160,6 +160,7 @@ const VIEWS = {
   overview: { title: 'Overview', sub: 'Campus drive · Batch 2026' },
   questions: { title: 'Question bank', sub: 'SQL & Python problems' },
   resumes: { title: 'Resumes', sub: 'Upload & parse candidate resumes' },
+  live: { title: 'Live interviews', sub: 'Associate and Senior CXE: hiring roles, cases and AI prompts' },
   access: { title: 'Access', sub: 'People, roles, invites and sign-in' },
   activity: { title: 'Activity log', sub: 'Recent admin actions' },
 };
@@ -180,6 +181,7 @@ function showView(name) {
   if (switching && name === 'activity') { refreshFlags().catch(() => {}); refreshAudit().catch(() => {}); }
   if (switching && name === 'questions') refreshQuestions().catch(() => {});
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
+  if (switching && name === 'live' && window.TaloLive) window.TaloLive.load();
   const meta = VIEWS[name] || VIEWS.overview;
   $('page-title').textContent = meta.title;
   $('page-sub').textContent = `${meta.sub} · ${MY_OWNER ? 'Owner' : roleName(TEAM_ROLE)}`;
