@@ -25,12 +25,26 @@
   }
   const opts = (map, list, sel, all) => (all ? `<option value="">${all}</option>` : '') + list.map((v) => `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(map[v] || v)}</option>`).join('');
 
+  /* ---- Tabs: Candidates, Hiring roles, Case bank, AI prompts ---- */
+  function setTab(t) {
+    const view = $('view-live');
+    view.dataset.tab = t;
+    view.querySelectorAll('[data-ltab-go]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.ltabGo === t)));
+  }
+  document.querySelectorAll('#view-live [data-ltab-go]').forEach((b) => b.addEventListener('click', () => { closeMarking(); setTab(b.dataset.ltabGo); }));
+
+  // The sticky top bar's height, for whatever sticks or scrolls below it.
+  const setTopbarH = () => { const tb = document.querySelector('.topbar'); document.documentElement.style.setProperty('--topbar-h', `${tb ? tb.offsetHeight : 0}px`); };
+  window.addEventListener('resize', setTopbarH);
+
   async function load() {
+    setTopbarH();
     try {
       const [meta, list] = await Promise.all([api('/api/admin/live'), api('/api/admin/live/cases')]);
       S.meta = meta; S.cases = list.cases || [];
       fillFilters();
       renderStats(); renderRoles(); renderTable(); loadPrompts();
+      $('ltab-bank-n').textContent = String(S.meta.counts.active || 0);
     } catch (e) { setNotice('live-status', e.message, 'warn'); }
     loadCands();
   }
@@ -55,7 +69,7 @@
       tile(S.meta.roles.length, 'Hiring roles', 'users', '#6d5ef0') +
       tile(c.byLevel.associate || 0, 'Active associate cases', 'list', '#2f5fd0') +
       tile(c.byLevel.senior || 0, 'Active senior cases', 'list', '#0f8a43') +
-      tile(blocked ? `${blocked}` : '0', blocked ? 'Roles with an empty slot' : 'Every slot can be filled', blocked ? 'ban' : 'check', blocked ? '#ca3b30' : '#0f8a43');
+      tile(blocked, 'Roles with an empty slot', blocked ? 'ban' : 'check', blocked ? '#ca3b30' : '#0f8a43');
   }
 
   function renderRoles() {
@@ -299,12 +313,15 @@
     try {
       S.c = await api('/api/admin/live/candidates');
       $('live-cands-card').classList.remove('hidden');
+      $('ltab-candidates').classList.remove('hidden');
       $('live-c-scope').classList.toggle('hidden', S.c.canEdit);
       $('live-c-export').classList.toggle('hidden', !S.c.canEdit);
       renderCands();
     } catch (e) {
       // Panel members have no live candidates: the card is simply not shown.
       $('live-cands-card').classList.add('hidden'); $('live-c-card').classList.add('hidden'); $('live-c-editor').classList.add('hidden');
+      $('ltab-candidates').classList.add('hidden');
+      if ($('view-live').dataset.tab === 'candidates') setTab('roles');
     }
   }
 
@@ -385,7 +402,8 @@
           <div id="lcc-probes-list">${c.probes.map(probeHtml).join('')}</div>
         </div>`;
       $('live-c-card').classList.remove('hidden');
-      $('lcc-close').addEventListener('click', () => { stopWatch(); closeMarking(); $('live-c-card').classList.add('hidden'); S.cOpen = null; renderCands(); });
+      $('live-split').classList.add('has-detail');
+      $('lcc-close').addEventListener('click', () => { stopWatch(); closeMarking(); $('live-c-card').classList.add('hidden'); $('live-split').classList.remove('has-detail'); S.cOpen = null; renderCands(); });
       initTests(c, tests || []);
       renderDecision(c);
       $('lcc-probes').addEventListener('click', () => makeProbes(c));
@@ -407,7 +425,8 @@
           } catch (e) { setNotice('lcc-r-status', e.message, 'warn'); }
         });
       }
-      $('live-c-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Side by side on a wide screen (nothing to scroll to); stacked below the list otherwise.
+      if (window.innerWidth < 1280) $('live-c-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { setNotice('live-c-status', e.message, 'warn'); }
   }
 
@@ -433,7 +452,7 @@
     if (!confirm(`Remove ${c.name}? Their resume and probes are deleted too. This can't be undone.`)) return;
     try {
       await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
-      stopWatch(); $('live-c-card').classList.add('hidden'); S.cOpen = null; await refreshCands();
+      stopWatch(); $('live-c-card').classList.add('hidden'); $('live-split').classList.remove('has-detail'); S.cOpen = null; await refreshCands();
       setNotice('live-c-status', `${c.name} removed.`, 'ok');
     } catch (e) { setNotice('live-c-status', e.message, 'warn'); }
   }
@@ -456,7 +475,7 @@
     $('lce-file').value = '';
     $('lce-file-row').classList.toggle('hidden', !!c);
     $('lce-status').classList.add('hidden');
-    $('live-c-card').classList.add('hidden');
+    $('live-c-card').classList.add('hidden'); $('live-split').classList.remove('has-detail');
     $('live-c-editor').classList.remove('hidden');
     $('live-c-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
     setTimeout(() => $('lce-name').focus(), 300);
@@ -729,15 +748,26 @@
   }
 
   const M = { testId: null, d: null, timers: {} };
-  function closeMarking() { M.testId = null; M.d = null; const card = $('live-mark-card'); if (card) card.classList.add('hidden'); }
+  function closeMarking() {
+    const was = !!M.testId;
+    M.testId = null; M.d = null;
+    const card = $('live-mark-card'); if (card) card.classList.add('hidden');
+    $('view-live').classList.remove('marking');
+    if (was && $('live-c-card') && !$('live-c-card').classList.contains('hidden')) $('live-c-card').scrollIntoView({ block: 'start' });
+  }
 
   async function openMarking(testId, keepScroll) {
     try {
       const d = await api(`/api/admin/live/tests/${encodeURIComponent(testId)}/marking`);
+      if (M.testId !== testId) M.pos = (d.cases[0] || {}).position || 1;
       M.testId = testId; M.d = d;
+      // Marking is a page of its own: the rest of Live interviews steps aside.
+      setTab('candidates');
+      $('view-live').classList.add('marking');
+      setTopbarH();
       renderMarking();
       $('live-mark-card').classList.remove('hidden');
-      if (!keepScroll) $('live-mark-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (!keepScroll) window.scrollTo({ top: 0 });
     } catch (e) { setNotice('lt-status', e.message, 'warn'); }
   }
 
@@ -761,15 +791,17 @@
 
   function renderMarking() {
     const d = M.d;
-    $('live-mark-title').textContent = `Marking ${d.test.reference} · ${d.candidate.name}`;
-    $('live-mark-actions').innerHTML = `<span class="lm-total" id="lm-total"></span><button class="secondary sm" type="button" id="lm-close">Close</button>`;
+    $('live-mark-title').innerHTML = `<nav class="lm-crumbs" aria-label="Breadcrumb"><button type="button" class="linkish" id="lm-back-live">Live interviews</button><span aria-hidden="true">/</span><button type="button" class="linkish" id="lm-back-cand">${esc(d.candidate.name)}</button><span aria-hidden="true">/</span><span>Marking ${esc(d.test.reference)}</span></nav>`;
+    $('live-mark-actions').innerHTML = `<span class="lm-total" id="lm-total"></span><button class="secondary sm" type="button" id="lm-close">Back to ${esc(d.candidate.name)}</button>`;
     $('lm-close').addEventListener('click', closeMarking);
+    $('lm-back-cand').addEventListener('click', closeMarking);
+    $('lm-back-live').addEventListener('click', () => { closeMarking(); $('live-c-card').classList.add('hidden'); $('live-split').classList.remove('has-detail'); stopWatch(); S.cOpen = null; renderCands(); window.scrollTo({ top: 0 }); });
     const probes = d.candidate.probes || [];
     const caseHtml = (c) => {
       const m = myMark(c.position);
       const rv = (d.reviews.find((r) => r.position === c.position) || {}).review;
       const fups = rv ? rv.follow_ups : [];
-      return `<section class="lm-case" data-pos="${c.position}">
+      return `<section class="lm-case${c.position === M.pos ? ' on' : ''}" data-pos="${c.position}" role="tabpanel">
         <div class="lm-case-h"><h3>Case ${c.position}: ${esc(c.title)}</h3><span class="muted">${esc(CAT_LABEL[c.category] || c.category)} · ${esc(DIFF_LABEL[c.difficulty] || c.difficulty)}${c.weight !== 1 ? ` · weight ${c.weight}` : ''}</span><span class="lm-saved" id="lm-saved-${c.position}"></span></div>
         <div class="lm-grid">
           <div>
@@ -802,6 +834,7 @@
     const oc = (d.mine && d.mine.oncall) || '';
     $('live-mark-body').innerHTML = `
       <p class="muted" style="margin:0 0 10px;font-size:12.5px">Your marks save as you go. ${d.unlocked ? (S.c.canEdit ? 'As a manager you see everyone\'s marks.' : 'You have given your verdict, so you see everyone\'s marks.') : 'Marking is blind: you see other markers\' marks after you give your verdict.'}</p>
+      <div class="lm-tabs" role="tablist" aria-label="Cases">${d.cases.map((c) => `<button type="button" role="tab" data-lm-tab="${c.position}" aria-selected="${c.position === M.pos}">Case ${c.position}<span class="st" id="lm-st-${c.position}">${caseState(c)}</span></button>`).join('')}</div>
       ${d.cases.map(caseHtml).join('')}
       <section class="lm-verdict">
         <h3>Your verdict</h3>
@@ -814,6 +847,18 @@
       <section class="lm-people" id="lm-people">${peopleHtml()}</section>`;
     wireMarking();
     showTotal();
+  }
+
+  /** marked: every criterion and the conversation; started: some of it; blank: nothing yet. */
+  function caseState(c) {
+    const m = myMark(c.position);
+    const n = c.rubric.filter((r) => typeof m.scores[r.id] === 'number').length + (m.conversation_score != null ? 1 : 0);
+    return n === 0 ? 'not marked' : n === c.rubric.length + 1 ? 'marked' : 'started';
+  }
+  function showCase(pos) {
+    M.pos = pos;
+    document.querySelectorAll('#live-mark-body .lm-case').forEach((x) => x.classList.toggle('on', Number(x.dataset.pos) === pos));
+    document.querySelectorAll('#live-mark-body [data-lm-tab]').forEach((b) => b.setAttribute('aria-selected', String(Number(b.dataset.lmTab) === pos)));
   }
 
   function aiHtml(c, rv) {
@@ -831,13 +876,16 @@
     const c = d.combined;
     return `<h3>Everyone's marks</h3>
       ${c.spread != null && c.spread >= 25 ? `<div class="notice warn">Markers are ${c.spread} points apart: talk it through before deciding.</div>` : ''}
-      <table class="lm-table"><thead><tr><th>Marker</th><th class="tnum">Score</th><th>Verdict</th><th>On-call</th><th>Strengths</th><th>Concerns</th></tr></thead><tbody>
+      <div class="table-wrap"><table class="lm-table"><thead><tr><th>Marker</th><th class="tnum">Score</th><th>Verdict</th><th>On-call</th><th>Strengths</th><th>Concerns</th></tr></thead><tbody>
       ${d.people.map((p) => `<tr><td>${esc(p.name)}${p.complete ? '' : '<span class="sub">marking not finished</span>'}</td><td class="tnum">${p.total ?? '—'}</td><td>${p.verdict ? `<span class="pill ${VERDICT_PILL[p.verdict]}">${VERDICT_LABEL[p.verdict]}</span>` : '<span class="muted">—</span>'}</td><td>${esc(ONCALL_LABEL[p.oncall] || '—')}</td><td>${esc(p.strengths)}</td><td>${esc(p.concerns)}</td></tr>`).join('')}
-      </tbody></table>
+      </tbody></table></div>
       <p class="muted" style="font-size:12.5px;margin:6px 0 0">Candidate score: <b>${c.score ?? '—'}</b>${c.score != null ? ` (mean of ${c.n} marker${c.n === 1 ? '' : 's'}${c.basis === 'marks' ? ' with marks; nobody has given a verdict yet' : ' with a verdict'})` : ''}.</p>`;
   }
 
-  function showTotal() { const el = $('lm-total'); if (el) { const t = myTotal(); el.innerHTML = t == null ? '<span class="muted">Not marked yet</span>' : `Your score <b>${t}</b>/100`; } }
+  function showTotal() {
+    const el = $('lm-total'); if (el) { const t = myTotal(); el.innerHTML = t == null ? '<span class="muted">Not marked yet</span>' : `Your score <b>${t}</b> / 100`; }
+    if (M.d) M.d.cases.forEach((c) => { const st = $(`lm-st-${c.position}`); if (st) st.textContent = caseState(c); });
+  }
 
   function setMine(pos, patch) {
     const d = M.d;
@@ -857,6 +905,7 @@
   }
 
   function wireMarking() {
+    document.querySelectorAll('#live-mark-body [data-lm-tab]').forEach((b) => b.addEventListener('click', () => showCase(Number(b.dataset.lmTab))));
     document.querySelectorAll('#live-mark-body .lm-case').forEach((sec) => {
       const pos = Number(sec.dataset.pos);
       sec.querySelectorAll('[data-crit] button').forEach((b) => b.addEventListener('click', () => {

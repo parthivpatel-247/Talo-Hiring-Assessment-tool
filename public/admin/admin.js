@@ -274,7 +274,8 @@ async function loadConfig({ preserveEdits = false } = {}) {
     const th = document.querySelector('#question-table thead th:nth-child(4)'); if (th) th.textContent = 'Word limit';
     const pb = $('process-btn'); if (pb && !pb.disabled) pb.textContent = 'Parse resumes';
   }
-  const who = document.querySelector('.who'); if (who) who.textContent = IS_MANAGER ? 'Manager' : 'Panel member';
+  const who = $('side-who');
+  if (who) who.innerHTML = `<b>${escapeHtml(TEAM_SHORT[CURRENT_TEAM] || (IS_DOCS ? 'Writers' : 'Support'))} hiring</b>${escapeHtml(MY_OWNER ? 'Owner' : roleName(TEAM_ROLE))}`;
   populateCollegeControls();
   if (!(preserveEdits && isCollegeEditorDirty())) renderCollegeEditor();
   populateCategorySelect();

@@ -62,6 +62,19 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   full detail), and interview guides built from each candidate's resume and answers
   (support).
 
+## Look (Ledger)
+
+Every page uses the Talo design system's Ledger look: ink blue on white, mint for good news, IBM Plex Sans (and
+IBM Plex Mono for scores, timers, ids and code), sentence case everywhere, light by default with dark kept (the
+moon/sun button). The admin's colours are the CSS variables at the top of `public/admin/admin.css`; the candidate
+pages' are at the top of `public/styles.css`; the live-test page has its own in `public/live/live.css`. Every page
+runs the same small inline theme script, so `public/_headers` allows one script hash.
+
+- **Admin:** a left sidebar (team, views, who you are), the page title above, cards up to 1240px wide. Live interviews
+  has tabs (Candidates, Hiring roles, Case bank, AI prompts); on a wide screen the selected candidate sits beside the
+  list; marking opens as a page of its own with a breadcrumb, your score pinned at the top and a tab per case.
+- **Candidate pages** (`/`, `/writers/`, `/live/`): one centred column, the timer as a plain box, no gradients.
+
 ## Technology stack
 
 - **Runtime:** Cloudflare Workers (TypeScript), one Worker per site.

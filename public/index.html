@@ -8,7 +8,10 @@
     try { document.documentElement.dataset.theme = localStorage.getItem('talo-theme') || 'light'; }
     catch (e) { document.documentElement.dataset.theme = 'light'; }
   </script>
-  <link rel="stylesheet" href="/styles.css?v=18" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=19" />
 </head>
 <body>
   <div id="timer" class="timer hidden"></div>
@@ -25,11 +28,7 @@
     <section id="login-section" class="card hero brandhero">
       <div class="brand-lockup">
         <div class="brand-mark">
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="3.5" y="13" width="4" height="7.5" rx="2" fill="white" fill-opacity="0.7"/>
-            <rect x="10" y="8.5" width="4" height="12" rx="2" fill="white" fill-opacity="0.9"/>
-            <rect x="16.5" y="3.5" width="4" height="17" rx="2" fill="white"/>
-          </svg>
+          <svg viewBox="0 0 32 32" width="30" height="30" fill="none" aria-hidden="true"><path d="M8 11h12M8 16h9M8 21h6" stroke="var(--on-accent)" stroke-width="2.2" stroke-linecap="round"/><path d="m17 21 3 3 5-7" stroke="var(--mint)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         <div class="brand-text">
           <span class="brand-name">Talo</span>
@@ -56,11 +55,7 @@
     <section id="overview-section" class="card hidden">
       <div class="brand-lockup small">
         <div class="brand-mark">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="3.5" y="13" width="4" height="7.5" rx="2" fill="white" fill-opacity="0.7"/>
-            <rect x="10" y="8.5" width="4" height="12" rx="2" fill="white" fill-opacity="0.9"/>
-            <rect x="16.5" y="3.5" width="4" height="17" rx="2" fill="white"/>
-          </svg>
+          <svg viewBox="0 0 32 32" width="30" height="30" fill="none" aria-hidden="true"><path d="M8 11h12M8 16h9M8 21h6" stroke="var(--on-accent)" stroke-width="2.2" stroke-linecap="round"/><path d="m17 21 3 3 5-7" stroke="var(--mint)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         <div class="brand-text"><span class="brand-name">Talo</span><span class="brand-by">by Hevo</span></div>
       </div>

@@ -1,66 +1,71 @@
-/* ---- Talo theme tokens ----
-   Light = "Lavender Mist" (chosen concept). Dark = "Slate".
+/* ---- Talo theme tokens: the Ledger look (Talo design system) ----
+   Ink blue on clean white, mint for good news, IBM Plex Sans and Mono.
    The theme is chosen by data-theme on <html> (set by a tiny head script +
    the toggle button); default is light. */
 :root, :root[data-theme="light"] {
-  --ink: #1E1B2E;
-  --ink-soft: #3A3550;
-  --muted: #6B6785;
-  --line: #ECE8FA;
-  --line-soft: #F5F2FE;
-  --accent: #6C70EE;
-  --accent-dark: #5A5EE0;
-  --accent-text: #7C3AED;
-  --accent-soft: #F1EEFE;
-  --ok: #16a34a; --ok-soft: #dcfce7;
-  --warn: #b45309; --warn-soft: #fef3c7;
-  --danger: #dc2626; --danger-soft: #fee2e2;
-  --bg: linear-gradient(160deg, #F3F1FE 0%, #FBF6FC 100%);
+  --ink: #111a2e;
+  --ink-soft: #2c364d;
+  --muted: #4f5b72;
+  --line: #dde2ec;
+  --line-soft: #eef2f8;
+  --line-strong: #7e89a1;
+  --accent: #1f3f99;
+  --accent-dark: #17307a;
+  --accent-text: #1f3f99;
+  --accent-soft: #eaf0fb;
+  --on-accent: #ffffff;
+  --mint: #249e70;
+  --ok: #17714d; --ok-soft: #e2f4ec;
+  --warn: #8a5300; --warn-soft: #fbefd6;
+  --danger: #b3261e; --danger-soft: #fbe7e5;
+  --bg: #f6f8fc;
   --card: #ffffff;
-  --card-border: #ECE8FA;
-  --chip-bg: #F5F2FE; --chip-border: #ECE8FA; --chip-text: #544F6E;
-  --input-bg: #ffffff; --input-border: #E2DCF5;
-  --code-bg: #0b1220; --code-ink: #e2e8f0;
-  --glow1: rgba(129,140,248,0.20);
-  --glow2: rgba(216,169,230,0.18);
-  --glow3: rgba(167,139,250,0.12);
-  --grid-line: rgba(124,58,237,0.05);
-  --brand-grad: linear-gradient(135deg, #7C83F3, #A78BFA);
-  --strip-grad: linear-gradient(90deg, #8B90F8, #A78BFA, #E0A9E4);
-  --btn-grad: linear-gradient(135deg, #6C70EE, #9575F5);
-  --btn-shadow: 0 10px 24px rgba(129,140,248,0.4);
-  --shadow: 0 1px 3px rgba(30,27,46,0.06), 0 1px 2px rgba(30,27,46,0.04);
-  --shadow-lg: 0 24px 60px rgba(99,102,241,0.14);
-  --radius: 14px;
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --mono: "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  --card-border: #dde2ec;
+  --chip-bg: #eef2f8; --chip-border: #dde2ec; --chip-text: #4f5b72;
+  --input-bg: #ffffff; --input-border: #7e89a1;
+  --code-bg: #0f1522; --code-ink: #dbe3f2;
+  --glow1: transparent; --glow2: transparent; --glow3: transparent; --grid-line: transparent;
+  --brand-grad: #1f3f99;
+  --strip-grad: #1f3f99;
+  --btn-grad: #1f3f99;
+  --btn-shadow: none;
+  --shadow: 0 1px 2px rgba(17,26,46,0.06);
+  --shadow-lg: 0 1px 2px rgba(17,26,46,0.06);
+  --radius: 8px;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root[data-theme="dark"] {
-  --ink: #F1F5F9;
-  --ink-soft: #CBD5E1;
-  --muted: #9AA6BB;
-  --line: rgba(255,255,255,0.10);
-  --line-soft: rgba(148,163,184,0.12);
-  --accent: #7C83F3;
-  --accent-dark: #9575F5;
-  --accent-text: #A5B4FC;
-  --accent-soft: rgba(99,102,241,0.18);
-  --ok: #34d399; --ok-soft: rgba(16,185,129,0.16);
-  --warn: #fcd34d; --warn-soft: rgba(217,119,6,0.16);
-  --danger: #f87171; --danger-soft: rgba(239,68,68,0.16);
-  --bg: #1B2233;
-  --card: rgba(35,43,61,0.92);
-  --card-border: rgba(255,255,255,0.10);
-  --chip-bg: rgba(148,163,184,0.14); --chip-border: rgba(255,255,255,0.08); --chip-text: #CBD5E1;
-  --input-bg: rgba(20,26,40,0.7); --input-border: rgba(255,255,255,0.12);
-  --code-bg: #070B16; --code-ink: #e2e8f0;
-  --glow1: rgba(129,140,248,0.24);
-  --glow2: rgba(216,169,230,0.16);
-  --glow3: rgba(56,189,248,0.12);
-  --grid-line: rgba(148,163,184,0.06);
-  --shadow: 0 1px 3px rgba(0,0,0,0.4);
-  --shadow-lg: 0 26px 60px rgba(2,6,23,0.5);
+  color-scheme: dark;
+  --ink: #e7ebf4;
+  --ink-soft: #c9d0de;
+  --muted: #a2acc2;
+  --line: #28324a;
+  --line-soft: #10172a;
+  --line-strong: #68738f;
+  --accent: #8fa9f5;
+  --accent-dark: #b3c5fa;
+  --accent-text: #8fa9f5;
+  --accent-soft: #1b2645;
+  --on-accent: #0a1638;
+  --mint: #4fd39f;
+  --ok: #6fd3a5; --ok-soft: #12302a;
+  --warn: #e5b25a; --warn-soft: #33270f;
+  --danger: #f08a82; --danger-soft: #3a1a17;
+  --bg: #0d1220;
+  --card: #151c2e;
+  --card-border: #28324a;
+  --chip-bg: #10172a; --chip-border: #28324a; --chip-text: #a2acc2;
+  --input-bg: #151c2e; --input-border: #68738f;
+  --code-bg: #0a0f1c; --code-ink: #dbe3f2;
+  --glow1: transparent; --glow2: transparent; --glow3: transparent; --grid-line: transparent;
+  --brand-grad: #8fa9f5;
+  --strip-grad: #8fa9f5;
+  --btn-grad: #8fa9f5;
+  --btn-shadow: none;
+  --shadow: none;
+  --shadow-lg: none;
 }
 
 * { box-sizing: border-box; }
@@ -400,3 +405,35 @@ body[data-team="docs"] .qprompt th { text-transform: none; letter-spacing: 0; fo
 .ref-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 button.ref-chip { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink-soft); font-size: 0.78rem; font-weight: 600; cursor: pointer; }
 button.ref-chip:hover, button.ref-chip:focus-visible { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+
+/* ---- Ledger layer: sentence case, flat brand fills, 4px controls, 8px cards ---- */
+h1, h2, .hero-title, .brand-name { letter-spacing: 0; font-weight: 600; }
+h3 { text-transform: none; letter-spacing: 0; font-size: 0.95rem; color: var(--ink); }
+th, .q-topic, .q-subhead, .example .ex-head, .ex-label, .brand-by { text-transform: none; letter-spacing: 0; }
+.brand-by { font-size: 0.8rem; font-weight: 400; }
+.ambient { display: none; }
+.brandhero::before { display: none; }
+.brand-mark { border-radius: 8px; box-shadow: none; background: var(--accent); }
+.topbar .logo { background: var(--accent); }
+.stat .n { font-family: var(--mono); font-weight: 500; letter-spacing: 0; }
+.timer { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid #2f6fdb; outline-offset: 2px; }
+:root[data-theme="dark"] :focus-visible { outline-color: #8fb3ff; }
+label.field { font-weight: 500; color: var(--ink); }
+input[type="email"], input[type="password"], input[type="text"], input[type="file"], textarea, select { border-radius: 4px; }
+input:focus, textarea:focus, select:focus { box-shadow: 0 0 0 1px var(--accent); }
+button { color: var(--on-accent); border-radius: 4px; font-weight: 500; min-height: 44px; }
+button:active { transform: none; }
+.brandhero button.block:hover, #begin-part1-btn:hover, #part2-begin-btn:hover,
+#part1-submit-btn:hover, #part2-submit-btn:hover, #part1-fullscreen-btn:hover { filter: none; background: var(--accent-dark); }
+button.secondary { border-color: var(--line-strong); color: var(--ink); }
+button.danger { color: #fff; }
+:root[data-theme="dark"] button.danger { color: #0a1638; }
+button.ghost { color: var(--accent-text); }
+.timer { border-radius: 4px; font-size: 1.05rem; font-weight: 500; background: var(--card); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: none; }
+.timer::before { background: var(--mint); }
+.timer.low { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+.timer.low::before { background: var(--danger); }
+.theme-toggle { box-shadow: none; border-color: var(--line-strong); border-radius: 4px; }
+.card { box-shadow: var(--shadow); }
+.brandhero { box-shadow: var(--shadow); }
