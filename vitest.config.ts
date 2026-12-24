@@ -13,6 +13,11 @@ export default defineWorkersConfig({
       workers: {
         wrangler: { configPath: './wrangler.toml' },
         miniflare: {
+          // The test runtime bundled with @cloudflare/vitest-pool-workers 0.8 supports dates up to
+          // 2025-05-08 and fell back to it anyway (with a warning on every run). Production keeps
+          // wrangler.toml's compatibility_date. Moving the tests to the newer runtime means moving
+          // to vitest 4 and @cloudflare/vitest-plugin (which drops fetchMock): a separate change.
+          compatibilityDate: '2025-05-08',
           bindings: {
             ADMIN_EMAIL: 'admin@test.local',
             ADMIN_PASSWORD: 'test-admin-pass',
