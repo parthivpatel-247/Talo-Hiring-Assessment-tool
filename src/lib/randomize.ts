@@ -30,6 +30,11 @@ async function seenQuestionIds(env: Env, candidateId: string): Promise<Set<strin
   }
 }
 
+/** The support bank can't give this candidate a full Part 1 (too few active questions in a
+ *  type, or more "every candidate" questions than the type's count). The candidate is told
+ *  the test isn't ready; the reason, for the manager, goes to the log and the Overview. */
+export class SupportPart1TooSmall extends Error {}
+
 export async function assignPart1Questions(env: Env, candidateId: string): Promise<void> {
   const existing = await env.DB.prepare('SELECT 1 FROM part1_assignments WHERE candidate_id = ?')
     .bind(candidateId)
@@ -61,7 +66,7 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   const draw = async (cat: 'sql' | 'python' | 'dsa' | 'scenario', count: number) => {
     const must = pinned(cat).slice(0, count);
     if (pinned(cat).length > count) {
-      throw new Error(`${cat.toUpperCase()} has ${pinned(cat).length} questions every candidate must get, but each candidate gets only ${count}. Raise the ${cat.toUpperCase()} count in Assessment length or untick some.`);
+      throw new SupportPart1TooSmall(`${cat.toUpperCase()} has ${pinned(cat).length} questions every candidate must get, but each candidate gets only ${count}. Raise the ${cat.toUpperCase()} count in Assessment length or untick some.`);
     }
     const drawn = await pickLeastUsed(env, cat, count - must.length, seen, true, 1);
     pinnedPicked.push(...must);
@@ -74,7 +79,7 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   const scenarioIds = await draw('scenario', scenarioCount);
 
   if (sqlIds.length < sqlCount || pyIds.length < pyCount || dsaIds.length < dsaCount || scenarioIds.length < scenarioCount) {
-    throw new Error(
+    throw new SupportPart1TooSmall(
       `Question bank too small: need ${sqlCount} SQL + ${pyCount} Python + ${dsaCount} DSA + ${scenarioCount} Scenario active questions, ` +
       `have ${sqlIds.length} + ${pyIds.length} + ${dsaIds.length} + ${scenarioIds.length}.`
     );

@@ -2,7 +2,7 @@ import type { Env, Candidate } from '../types';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
 import { getCandidateByEmail, getCandidateById, getAttempt, ensureAttempt, newId, ensureQuestionHintCol, ensureQuestionDeletedCol } from '../lib/db';
-import { assignPart1Questions, assignSupportPart2, SupportPart2TooSmall } from '../lib/randomize';
+import { assignPart1Questions, assignSupportPart2, SupportPart1TooSmall, SupportPart2TooSmall } from '../lib/randomize';
 import { getFeatures, ensureFeatureCols, attemptTwoPart, answerCharCap } from '../lib/features';
 import { getSupportCounts, totalQuestions } from '../lib/supportconfig';
 import { startPart, heartbeat, markSubmitted, logTabSwitch, durationSeconds } from '../lib/timer';
@@ -191,13 +191,25 @@ export async function handleCandidateRoute(
     return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '' }));
   };
 
+  // A bank too small for the set the manager configured: the candidate gets a plain
+  // "not ready" (409) instead of an internal error, and nothing is started. The
+  // manager sees the shortfall on Overview (Test status) and in Assessment length.
+  const assignPart1 = async (): Promise<Response | null> => {
+    try { await assignPart1Questions(env, candidate.id); return null; }
+    catch (err) {
+      if (!(err instanceof SupportPart1TooSmall)) throw err;
+      console.error('Support Part 1 bank too small:', err.message);
+      return json({ error: 'Your assessment is not ready yet. Please tell the invigilator.', notReady: true }, { status: 409 });
+    }
+  };
+
   // Prepare = assign the question set without starting the clock. It never returns
   // the questions: they are sent only once the clock is running (start).
   if (path === '/api/candidate/part1/prepare' && request.method === 'POST') {
     if (closed) return json({ error: 'Your assessment has been submitted.', closed: true }, { status: 409 });
     await ensureQuestionHintCol(env);
     await ensureQuestionDeletedCol(env);
-    await assignPart1Questions(env, candidate.id);
+    const notReady1 = await assignPart1(); if (notReady1) return notReady1;
     return json({ questions: [], ready: true });
   }
 
@@ -211,7 +223,7 @@ export async function handleCandidateRoute(
     }
     await ensureQuestionHintCol(env);
     await ensureQuestionDeletedCol(env);
-    await assignPart1Questions(env, candidate.id);
+    const notReady1 = await assignPart1(); if (notReady1) return notReady1;
     if (!(await bindSitting(env, candidate.id, 'part1', session.sid))) return sittingRefused('other');
     await startPart(env, candidate.id, 'part1');
     const seconds = await durationSeconds(env, 'part1');

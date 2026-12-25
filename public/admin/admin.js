@@ -328,7 +328,7 @@ if ($('features-save-btn')) $('features-save-btn').addEventListener('click', asy
   const btn = $('features-save-btn'); btn.disabled = true;
   try {
     const r = await api('/api/admin/features', { method: 'POST', body: JSON.stringify(body) });
-    FEATURES = r.features; if (r.part2Pool) PART2_POOL = r.part2Pool;
+    FEATURES = r.features; if (r.part2Pool) PART2_POOL = r.part2Pool; renderDocsOpen();
     renderFeatures(false);
     setNotice('features-status', 'Saved. Candidates who start from now get these settings; tests already running keep theirs.', 'ok');
   } catch (e) { setNotice('features-status', e.message, 'warn'); }
@@ -474,7 +474,7 @@ if ($('duration-save-btn')) $('duration-save-btn').addEventListener('click', asy
   try {
     const r = await api('/api/admin/assessment-length', { method: 'POST', body: JSON.stringify({ counts, minutes: mins }) });
     ASSESSMENT_MINUTES = r.assessmentMinutes || mins;
-    SUP_COUNTS = r.counts; SUP_POOL = r.pool;
+    SUP_COUNTS = r.counts; SUP_POOL = r.pool; renderDocsOpen();
     $('duration-input').value = ASSESSMENT_MINUTES;
     renderSupportLength(false);
     const n = SUP_CATS.reduce((s, c) => s + (SUP_COUNTS[c] || 0), 0);
@@ -503,7 +503,37 @@ if ($('pauses-lift-btn')) $('pauses-lift-btn').addEventListener('click', async (
 
 // Open / close the test (both sites). Writers starts closed; support starts open.
 let START_OPEN = false;
+/**
+ * What the question bank is short of for the set each candidate gets (Assessment
+ * length). With a shortfall a candidate can't start: their page says the test isn't
+ * ready. Empty when the bank is big enough.
+ */
+function bankShortfalls() {
+  const out = [];
+  const add = (label, have, need, req) => {
+    if (req > need) out.push(`${label}: ${req} questions are marked for every candidate, but each candidate gets only ${need}`);
+    else if (have < need) out.push(`${label}: ${have} active, each candidate needs ${need}`);
+  };
+  if (IS_DOCS && DOCS && DOCS.pool) {
+    for (const p of ['part1', 'part2']) add(p === 'part1' ? 'Part 1' : 'Part 2', DOCS.pool[p] || 0, DOCS[p].questions, (DOCS.pool.required && DOCS.pool.required[p]) || 0);
+  } else if (!IS_DOCS && SUP_COUNTS && SUP_POOL) {
+    const NAME = { sql: 'SQL', python: 'Python', dsa: 'DSA', scenario: 'Scenario' };
+    for (const c of SUP_CATS) if (SUP_COUNTS[c] > 0 || (SUP_POOL.required[c] || 0) > 0) add(NAME[c], SUP_POOL.active[c] || 0, SUP_COUNTS[c] || 0, SUP_POOL.required[c] || 0);
+    // Part 2 (open book), when it is switched on: candidates stop at Part 2 instead.
+    if (FEATURES && FEATURES.twoPart && PART2_POOL) add('Part 2', PART2_POOL.active || 0, FEATURES.part2Questions || 0, PART2_POOL.required || 0);
+  }
+  return out;
+}
+
 function renderDocsOpen() {
+  const short = bankShortfalls();
+  const warn = $('bank-short');
+  if (warn) {
+    warn.classList.toggle('hidden', !short.length);
+    warn.innerHTML = short.length
+      ? `<b>${short.every((x) => x.startsWith('Part 2')) ? "Candidates can't start Part 2 yet." : "Candidates can't start yet."}</b> The question bank is short: ${short.map(escapeHtml).join('; ')}. Add questions in Question bank, or change the numbers in Resumes → Assessment length.`
+      : '';
+  }
   const open = !!START_OPEN;
   const what = IS_DOCS ? 'Part 1' : 'the test';
   const pill = $('docs-open-pill'), btn = $('docs-open-btn'), note = $('docs-open-note');
@@ -554,7 +584,7 @@ if ($('docs-length-save-btn')) $('docs-length-save-btn').addEventListener('click
   const body = { part1: { questions: v('docs-p1-q'), minutes: v('docs-p1-min') }, part2: { questions: v('docs-p2-q'), minutes: v('docs-p2-min') } };
   try {
     const r = await api('/api/admin/assessment-length', { method: 'POST', body: JSON.stringify(body) });
-    DOCS = r.docs; renderDocsLength(false);
+    DOCS = r.docs; renderDocsLength(false); renderDocsOpen();
     const qs = (n) => `${n} question${n === 1 ? '' : 's'}`;
     setNotice('docs-length-status', `Saved. Part 1: ${qs(DOCS.part1.questions)} in ${DOCS.part1.minutes} min. Part 2: ${qs(DOCS.part2.questions)} in ${DOCS.part2.minutes} min. Candidates who start from now get this.`, 'ok');
   } catch (e) { setNotice('docs-length-status', e.message, 'warn'); }
