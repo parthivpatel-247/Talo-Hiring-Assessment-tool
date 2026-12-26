@@ -4,7 +4,8 @@ import fs from 'fs';
 // Admin candidate filters: clicking a chip must visibly activate it, filter the
 // table, show per-chip counts, and an empty combination must offer "Clear filters".
 const ADMIN_EMAIL = (fs.readFileSync('wrangler.toml', 'utf8').match(/ADMIN_EMAIL\s*=\s*"([^"]+)"/) || [])[1];
-const ADMIN_PASSWORD = (fs.readFileSync('.dev.vars', 'utf8').match(/ADMIN_PASSWORD\s*=\s*"?([^"\n]+)"?/) || [])[1];
+// The test site gets this password from e2e/serve.sh (not from .dev.vars).
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'e2e-admin-pass-12345';
 
 test('status and college chips activate, filter, show counts, and clear', async ({ page }) => {
   await page.goto('/admin/');

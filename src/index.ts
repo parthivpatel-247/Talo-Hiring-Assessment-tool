@@ -9,6 +9,7 @@ import { requestGuard, purgeRateLimits } from './lib/ratelimit';
 import { purgeSigninLeftovers } from './lib/signin';
 import { isMultiTeam, teamEnv } from './lib/teams';
 import { ensureFileTable } from './lib/files';
+import { newId } from './lib/db';
 import { handleLiveTestRoute } from './routes/live-test';
 
 export default {
@@ -103,6 +104,7 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
     }
   } catch (err) {
     console.error('Retention purge postponed: resume files could not be deleted', err);
+    await purgeAudit(env, 'retention_purge_postponed', `${expired.length} candidate(s) older than ${days} days kept until tomorrow: their resume files could not be deleted`);
     return;
   }
   // Every table that holds a candidate's data, so nothing lingers past
@@ -117,4 +119,14 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
     // it follows the same retention period.
     env.DB.prepare("DELETE FROM admin_audit WHERE created_at < datetime('now', ?)").bind(age),
   ]);
+  // The Activity log says the sweep ran and what it removed (as the writers' purge does).
+  if (expired.length) await purgeAudit(env, 'retention_purge', `${expired.length} candidate(s) older than ${days} days deleted`);
+}
+
+/** An Activity log row for the nightly sweep. Best-effort: logging never stops the purge. */
+async function purgeAudit(env: Env, action: string, detail: string): Promise<void> {
+  try {
+    await env.DB.prepare('INSERT INTO admin_audit (id, action, candidate_id, detail) VALUES (?, ?, NULL, ?)')
+      .bind(newId('aud'), action, detail.slice(0, 500)).run();
+  } catch { /* best effort */ }
 }

@@ -299,7 +299,8 @@ testing").
 npm run typecheck      # TypeScript, no emit
 npm test               # security-header check + all Worker tests (vitest, real Workers runtime)
 npm run test:limits    # D1 statements per request stay inside the Workers Free plan limits
-npm run e2e            # Playwright, support site (starts its own local server; needs
+npm run e2e            # Playwright, support site (starts its own local server with
+                       # test-only secrets, so no .dev.vars is needed; needs
                        # `npx playwright install chromium` or PW_CHROMIUM_PATH)
 ```
 
@@ -349,9 +350,6 @@ Some columns are added at runtime by the Worker (never in a migration); see
 - **Resumes must be PDFs** with selectable text (no scanned images, no .docx).
 - **Part 3 (debugging questions)** exists in the database and grading code of the
   support site but has no candidate screens; it is not part of the current test.
-- **One e2e spec is out of date:** `e2e/part1-gate.spec.ts` expects questions to load
-  before the test starts, which the server stopped allowing in the October security
-  audit. The other e2e specs pass.
 - **Keep this repository private.** It contains the support test's question bank
   with answer keys (`scripts/`, `src/lib/part3bank.ts`, and on the `v2` branch).
 

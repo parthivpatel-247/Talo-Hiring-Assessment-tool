@@ -12,7 +12,10 @@ test('overview describes a single closed-book part, not multiple parts', async (
   const overview = page.locator('#overview-section');
   await expect(overview).toContainText('5 questions');
   await expect(overview).toContainText('closed-book');
-  // No stale multi-part / open-book language.
-  await expect(overview).not.toContainText('open book');
-  await expect(overview).not.toContainText('Part 2');
+  // Two parts is off by default: the two-part note (which mentions Part 2 and open
+  // book) is in the page for when it's switched on, but not shown.
+  await expect(page.locator('#two-part-note')).toBeHidden();
+  const visibleText = await overview.innerText();
+  expect(visibleText).not.toContain('open book');
+  expect(visibleText).not.toContain('Part 2');
 });

@@ -242,3 +242,9 @@ INSERT INTO candidates (id,email,name,resume_r2_key,resume_filename,status,colle
  ('e2e-f1','f1@e2e.com','Filter Evaluated','resumes/e2e-f1.pdf','r.pdf','evaluated','College Name 1'),
  ('e2e-f2','f2@e2e.com','Filter Shortlisted','resumes/e2e-f2.pdf','r.pdf','shortlisted',NULL),
  ('e2e-f3','f3@e2e.com','Filter InProgress','resumes/e2e-f3.pdf','r.pdf','in_progress','College Name 1');
+
+-- FRESH candidate for part1-gate.spec.ts: it starts Part 1 (the questions arrive only
+-- at the start), so it can't share e2e-p1 with part2-flow.spec.ts, which needs a
+-- candidate still on the overview.
+INSERT INTO candidates (id,email,name,resume_r2_key,resume_filename,status) VALUES
+ ('e2e-p4','p4@e2e.com','Gate Tester','resumes/e2e-p4.pdf','r.pdf','part2_ready');
