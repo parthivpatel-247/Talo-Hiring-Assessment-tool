@@ -6,6 +6,8 @@ import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
 export default defineWorkersConfig({
   test: {
     include: ['test-limits/**/*.test.ts'],
+    // Keeps the runtime's connections open during long steps (see the file).
+    globalSetup: ['./test/global-setup.ts'],
     poolOptions: {
       workers: {
         isolatedStorage: false,

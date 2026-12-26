@@ -6,6 +6,8 @@ import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config';
 export default defineWorkersConfig({
   test: {
     include: ['test/**/*.test.ts'],
+    // Keeps the runtime's storage connection open during long tests (see the file).
+    globalSetup: ['./test/global-setup.ts'],
     // The whole suite runs in parallel in the Workers runtime; a few tests that make many
     // requests take 1–2 s alone but over 5 s when everything runs at once.
     testTimeout: 20_000,

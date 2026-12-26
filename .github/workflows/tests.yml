@@ -1,0 +1,60 @@
+# Runs every check on each push and pull request: types, the Worker tests, the
+# Free-plan limits check and the browser tests. Nothing here deploys, and no secrets are
+# needed: the tests use their own test-only values (vitest.config.ts, e2e/serve.sh) and a
+# local database, never the real one.
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the older run.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Security headers and Worker tests
+        run: npm test
+
+      - name: Free-plan limits
+        run: npm run test:limits
+
+      - name: Install Chromium for the browser tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npm run e2e
+
+      - name: Keep the browser-test results when they fail
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

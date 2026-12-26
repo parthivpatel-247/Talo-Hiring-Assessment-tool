@@ -124,7 +124,7 @@ docs/                        site guide, version control, data design, security 
 ## Setup
 
 ```bash
-npm ci --legacy-peer-deps                 # see "Known limitations" for the flag
+npm ci                                    # exact versions from package-lock.json
 cp .env.example .dev.vars                 # local secrets
 npm run db:migrate:local                  # Support database (local)
 npm run db:migrate:local:writers          # Writers database (local)
@@ -304,6 +304,11 @@ npm run e2e            # Playwright, support site (starts its own local server w
                        # `npx playwright install chromium` or PW_CHROMIUM_PATH)
 ```
 
+GitHub runs all four on every push and pull request (`.github/workflows/tests.yml`,
+the **Actions** tab), in about 5 minutes. It needs no secrets and never deploys: a red
+run means "don't deploy this yet". `test/global-setup.ts` explains a test-runtime
+setting that keeps long tests from failing with "Network connection lost".
+
 Browser checks against a running local site: `scripts/support-smoke.mjs` (support)
 and `scripts/writers-parity-check.mjs` (Writers page at `/writers/`). Each file's header says how to run it.
 There is no separate linter or formatter configured; the code follows the existing
@@ -339,9 +344,6 @@ Some columns are added at runtime by the Worker (never in a migration); see
 
 ## Known limitations
 
-- **Install needs `--legacy-peer-deps`:** `@cloudflare/vitest-pool-workers` 0.8 declares
-  Vitest up to 3.1 while the project uses 3.2. Tests run correctly; `npm ls` reports the
-  peer ranges as invalid.
 - **Candidates sign in with their email only** (no one-time code). Once a test starts,
   only that browser can continue it, but someone who knows a candidate's email could
   start first.
