@@ -162,3 +162,104 @@ WRITERS_PART2_QUESTIONS_PER_STUDENT = "0"
 
 # The old writers site (`talo-docs` Worker) was shut down and deleted on 26 Nov 2026.
 # Both teams run on Talo above; the Writers data is in DB_WRITERS (talo-docs-db).
+
+# ---------------------------------------------------------------------------
+# Staging: a second, separate Talo for trying a change before it goes live.
+#   https://talo-staging.hevo-talo.workers.dev   (both teams, like production)
+# It has its own empty databases, secrets, sign-ins and rate-limit counters, so
+# nothing done there touches real candidates. First-time setup and every deploy:
+# README, "Staging". Deploy with: npm run deploy:staging
+# Wrangler doesn't copy [vars], databases or rate limits into an environment, so
+# they are repeated here; the vars are generated (scripts/staging-config.mjs) and
+# npm test fails if they ever differ from production's.
+# ---------------------------------------------------------------------------
+[env.staging]
+name = "talo-staging"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "talo-staging-db"
+database_id = "00000000-0000-0000-0000-000000000001"  # replace: npx wrangler d1 create talo-staging-db
+migrations_dir = "migrations"
+
+[[env.staging.d1_databases]]
+binding = "DB_WRITERS"
+database_name = "talo-staging-writers-db"
+database_id = "00000000-0000-0000-0000-000000000002"  # replace: npx wrangler d1 create talo-staging-writers-db
+migrations_dir = "migrations-docs"
+
+# Its own counters (namespace ids 2001-2003), so testing never pauses the live site.
+[[env.staging.ratelimits]]
+name = "RL_IP"
+namespace_id = "2001"
+simple = { limit = 3000, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_CANDIDATE"
+namespace_id = "2002"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_ADMIN"
+namespace_id = "2003"
+simple = { limit = 600, period = 60 }
+
+[env.staging.vars]
+# ---- staging vars: generated from [vars] by scripts/staging-config.mjs; do not edit ----
+OPENAI_MODEL = "gpt-4o-mini"
+ADMIN_EMAIL = "parthiv.patel@hevodata.com"
+PANEL_EMAIL = "panel@hevodata.com"
+PART1_DURATION_MINUTES = "60"
+PART2_DURATION_MINUTES = "15"
+PART3_DURATION_MINUTES = "15"
+DATA_RETENTION_DAYS = "15"
+SQL_QUESTIONS_PER_STUDENT = "2"
+PYTHON_QUESTIONS_PER_STUDENT = "1"
+DSA_QUESTIONS_PER_STUDENT = "1"
+SCENARIO_QUESTIONS_PER_STUDENT = "1"
+PART2_QUESTIONS_PER_STUDENT = "0"
+PART3_BUGGY_PER_STUDENT = "1"
+PART3_SCENARIO_PER_STUDENT = "1"
+SQL_MARKS = "3"
+PYTHON_MARKS = "4"
+DSA_MARKS = "5"
+SCENARIO_MARKS = "5"
+PART2_MARKS = "5"
+PART3_MARKS = "5"
+ANALYSIS_BATCH_SIZE = "4"
+GRADING_BATCH_SIZE = "2"
+GRADING_CONCURRENCY = "2"
+MAX_UPLOAD_FILES = "10"
+RESUME_UPLOAD_CONCURRENCY = "5"
+RESUME_PROCESS_BATCH = "4"
+RESUME_PARSE_CONCURRENCY = "4"
+COLLEGES = "College Name 1"
+STALE_GRACE_MINUTES = "30"
+WRITERS_PART1_DURATION_MINUTES = "30"
+WRITERS_PART2_DURATION_MINUTES = "45"
+WRITERS_DOCS_PART1_QUESTIONS = "4"
+WRITERS_DOCS_PART2_QUESTIONS = "2"
+WRITERS_DOCS_PART1_MARKS = "5"
+WRITERS_DOCS_PART2_MARKS = "10"
+WRITERS_DOCS_WORD_LIMIT = "1000"
+WRITERS_DOCS_PART1_WORD_LIMIT = "500"
+WRITERS_DOCS_MAX_PAUSE_MINUTES = "10"
+WRITERS_DATA_RETENTION_DAYS = "15"
+WRITERS_COLLEGES = "College Name 1"
+WRITERS_STALE_GRACE_MINUTES = "30"
+WRITERS_ANALYSIS_BATCH_SIZE = "4"
+WRITERS_GRADING_BATCH_SIZE = "1"
+WRITERS_GRADING_CONCURRENCY = "1"
+WRITERS_RESUME_PROCESS_BATCH = "2"
+WRITERS_RESUME_PARSE_CONCURRENCY = "2"
+WRITERS_MAX_UPLOAD_FILES = "10"
+WRITERS_RESUME_UPLOAD_CONCURRENCY = "5"
+WRITERS_PART2_MARKS = "10"
+WRITERS_PART3_BUGGY_PER_STUDENT = "0"
+WRITERS_PART3_SCENARIO_PER_STUDENT = "0"
+WRITERS_SQL_QUESTIONS_PER_STUDENT = "0"
+WRITERS_PYTHON_QUESTIONS_PER_STUDENT = "0"
+WRITERS_DSA_QUESTIONS_PER_STUDENT = "0"
+WRITERS_SCENARIO_QUESTIONS_PER_STUDENT = "0"
+WRITERS_PART2_QUESTIONS_PER_STUDENT = "0"
+# ---- end of staging vars ----

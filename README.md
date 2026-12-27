@@ -308,7 +308,10 @@ npm run e2e            # Playwright, support site (starts its own local server w
 GitHub runs all four on every push and pull request (`.github/workflows/tests.yml`,
 the **Actions** tab), in about 5 minutes. It needs no secrets and never deploys: a red
 run means "don't deploy this yet". `test/global-setup.ts` explains a test-runtime
-setting that keeps long tests from failing with "Network connection lost".
+setting that keeps long tests from failing with "Network connection lost". The limits
+suite still sometimes stops with `Timeout calling "onTaskUpdate"` with no test failed
+(a problem in the vitest 3 test tool); `scripts/test-limits.mjs` runs it again in that
+one case only, up to 3 runs.
 
 Browser checks against a running local site: `scripts/support-smoke.mjs` (support)
 and `scripts/writers-parity-check.mjs` (Writers page at `/writers/`). Each file's header says how to run it.
@@ -337,8 +340,54 @@ npx wrangler d1 migrations apply talo-docs-db --remote                  # Writer
 npx wrangler deploy                                                     # Talo (both teams)
 ```
 
+`npm run deploy` does the same as `npx wrangler deploy` without Wrangler's note
+that more than one environment is defined (production is the default either way).
+
 The one-off steps of the merge (including deleting the old talo-docs Worker) are in
 `docs/WRITERS-MERGE.md`.
+
+## Staging
+
+A second, separate Talo at `https://talo-staging.hevo-talo.workers.dev` for trying a
+change before it goes live. It runs the same code and settings, with its own empty
+databases, secrets and sign-ins, so nothing done there touches real candidates or
+staff. It is `[env.staging]` in `wrangler.toml`.
+
+**First time only** (in the repo folder, logged in with `npx wrangler login`):
+
+```bash
+npx wrangler d1 create talo-staging-db            # prints a database_id
+npx wrangler d1 create talo-staging-writers-db    # prints another
+# Put the two ids in wrangler.toml under [env.staging], in place of the 0000… placeholders.
+npx wrangler secret put SESSION_SECRET --env staging   # a new random value: openssl rand -hex 32
+npx wrangler secret put ADMIN_PASSWORD --env staging   # not production's password
+npx wrangler secret put OPENAI_API_KEY --env staging   # production's key, or a separate one with a low limit
+```
+
+Optional, as in production: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` (add
+`https://talo-staging.hevo-talo.workers.dev/api/admin/auth/google/callback` to the
+OAuth client's redirect URIs) and `EMAIL_PROVIDER` / `EMAIL_FROM` / `EMAIL_API_KEY`,
+each with `--env staging`.
+
+**Each time you want to try a change:**
+
+```bash
+npm run migrate:staging     # both staging databases
+npm run deploy:staging      # the code in your folder, to staging only
+```
+
+Then sign in at `https://talo-staging.hevo-talo.workers.dev/admin/` with `ADMIN_EMAIL`
+and the staging `ADMIN_PASSWORD`, add a few questions, upload test resumes (your own,
+or made-up ones), and go through the test as a candidate. When it looks right, commit,
+push and deploy production as usual.
+
+- **Settings:** staging's `[env.staging.vars]` is generated from production's `[vars]`.
+  After changing `[vars]`, run `node scripts/staging-config.mjs`; `npm test` fails until
+  the two match.
+- **Separate from production:** its own databases, sessions (its own `SESSION_SECRET`),
+  sign-in counters and rate-limit counters. The nightly clean-up runs there too.
+- **Costs:** it shares the Cloudflare account's free daily allowance with production
+  (requests and D1 rows), and every OpenAI call made there is billed to that key.
 
 Some columns are added at runtime by the Worker (never in a migration); see
 `docs/VERSION-CONTROL.md` for the list and for branches, tags and rollback.

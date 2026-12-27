@@ -4,8 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
-    "test": "node scripts/check-headers.mjs && vitest run",
+    "deploy": "wrangler deploy --env=\"\"",
+    "deploy:staging": "wrangler deploy --env staging",
+    "migrate:staging": "wrangler d1 migrations apply talo-staging-db --env staging --remote && wrangler d1 migrations apply talo-staging-writers-db --env staging --remote",
+    "test": "node scripts/check-headers.mjs && node scripts/staging-config.mjs --check && vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "migrate:apply": "wrangler d1 migrations apply campus-hiring-assessment-db --remote",
@@ -14,7 +16,7 @@
     "db:migrate:local:writers": "wrangler d1 migrations apply talo-docs-db --local",
     "typecheck": "tsc --noEmit",
     "migrate:writers": "wrangler d1 migrations apply talo-docs-db --remote",
-    "test:limits": "vitest run -c vitest.limits.config.ts"
+    "test:limits": "node scripts/test-limits.mjs"
   },
   "dependencies": {
     "unpdf": "^0.12.1"

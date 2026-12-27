@@ -4,6 +4,17 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.7.7 · Dec 2026
+
+- **Staging site**: `talo-staging.hevo-talo.workers.dev`, with its own databases,
+  secrets and counters (`[env.staging]` in `wrangler.toml`; README, "Staging").
+  `npm run migrate:staging` and `npm run deploy:staging`; `npm run deploy` deploys
+  production without Wrangler's multiple-environments note.
+- Staging's settings are generated from production's (`scripts/staging-config.mjs`);
+  `npm test` fails if they differ.
+- The limits suite reruns only when the test tool itself stops with
+  `Timeout calling "onTaskUpdate"` and no test failed (`scripts/test-limits.mjs`).
+
 ## v1.7.6 · Dec 2026
 
 - New guides: `docs/ADMIN-GUIDE.md` (running a drive), `docs/CANDIDATE-GUIDE.md`
