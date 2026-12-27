@@ -10,7 +10,9 @@ import { ensureFeatureCols } from './features';
  * support_q_<category>. Like the writers site, a change applies to candidates who
  * start after it is saved.
  */
-export const SUPPORT_CATEGORIES = ['sql', 'python', 'dsa', 'scenario'] as const;
+export const SUPPORT_CATEGORIES = ['sql', 'python', 'dsa', 'scenario', 'mcq'] as const;
+/** The written types: everything but multiple choice (Part 2 draws only these). */
+export const WRITTEN_CATEGORIES = ['sql', 'python', 'dsa', 'scenario'] as const;
 export type SupportCategory = (typeof SUPPORT_CATEGORIES)[number];
 export type SupportCounts = Record<SupportCategory, number>;
 
@@ -21,6 +23,7 @@ const ENV_KEYS: Record<SupportCategory, keyof Env> = {
   python: 'PYTHON_QUESTIONS_PER_STUDENT',
   dsa: 'DSA_QUESTIONS_PER_STUDENT',
   scenario: 'SCENARIO_QUESTIONS_PER_STUDENT',
+  mcq: 'MCQ_QUESTIONS_PER_STUDENT',
 };
 
 const settingKey = (c: SupportCategory) => `support_q_${c}`;
@@ -59,8 +62,8 @@ export async function saveSupportCounts(env: Env, counts: SupportCounts): Promis
 
 /** Active questions of each type in the bank, and how many of them every candidate gets. */
 export async function supportPoolCounts(env: Env): Promise<{ active: SupportCounts; required: SupportCounts }> {
-  const active = { sql: 0, python: 0, dsa: 0, scenario: 0 } as SupportCounts;
-  const required = { sql: 0, python: 0, dsa: 0, scenario: 0 } as SupportCounts;
+  const active = { sql: 0, python: 0, dsa: 0, scenario: 0, mcq: 0 } as SupportCounts;
+  const required = { sql: 0, python: 0, dsa: 0, scenario: 0, mcq: 0 } as SupportCounts;
   try {
     await ensureRequiredCol(env);
     await ensureFeatureCols(env);
@@ -90,7 +93,7 @@ export async function supportPart2Pool(env: Env): Promise<{ active: number; requ
     await ensureFeatureCols(env);
     const row = await env.DB.prepare(
       `SELECT COUNT(*) AS n, SUM(CASE WHEN required = 1 THEN 1 ELSE 0 END) AS r FROM question_bank
-        WHERE active = 1 AND deleted_at IS NULL AND COALESCE(part, 1) = 2 AND category IN (${SUPPORT_CATEGORIES.map((c) => `'${c}'`).join(',')})`
+        WHERE active = 1 AND deleted_at IS NULL AND COALESCE(part, 1) = 2 AND category IN (${WRITTEN_CATEGORIES.map((c) => `'${c}'`).join(',')})`
     ).first<{ n: number; r: number | null }>();
     return { active: Number(row?.n) || 0, required: Number(row?.r) || 0 };
   } catch { return { active: 0, required: 0 }; }

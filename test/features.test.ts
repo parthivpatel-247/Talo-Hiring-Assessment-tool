@@ -282,7 +282,7 @@ describe('question sections (sql / python / dsa / scenario)', () => {
     const admin = await adminCookie();
     const cfg = await (await req('/api/admin/config', { headers: { Cookie: admin } })).json<any>();
     const vals = (cfg.questionCategories || []).map((c: any) => c.value).sort();
-    expect(vals).toEqual(['dsa', 'python', 'scenario', 'sql']);
+    expect(vals).toEqual(['dsa', 'mcq', 'python', 'scenario', 'sql']);
     expect(cfg.questionCategories.find((c: any) => c.value === 'dsa').marks).toBe(5);
     expect(cfg.questionCategories.find((c: any) => c.value === 'scenario').marks).toBe(5);
 

@@ -44,6 +44,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
 - Question bank: add, bulk-import (JSON), edit marks, enable/disable, soft delete
   and restore, and mark questions **Every candidate** (always in the set; the rest
   are drawn by least-used rotation, so the bank is used evenly).
+- **Multiple choice** (Support, type MCQ): 2 to 6 options and one right answer, marked
+  instantly with no AI call. Candidates see the options, never which is right. Set how
+  many each candidate gets in Assessment length (MCQ, 0 by default). Bulk import:
+  `{"category":"mcq","prompt":"…","options":["…","…"],"correct":1}` (`correct` counts
+  from 0). Part 1 only. The first multiple-choice question rebuilds the bank's table once
+  to allow the new type, keeping every row, column, index and trigger in one
+  transaction (`src/lib/mcq.ts`); try it on staging first.
 - Assessment length: questions and minutes per part (writers) or per question type
   (support), applied to candidates who start after the change. Open and close the
   test.

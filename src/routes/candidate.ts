@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { MCQ, ensureMcqCols, parseOptions, validChoice } from '../lib/mcq';
 import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
@@ -170,15 +171,18 @@ export async function handleCandidateRoute(
   // Only prompt, category, sample data and hint go to the browser — never the
   // reference answer, expected output, rubric, checkpoints or marks.
   const questionsFor = async () => {
+    await ensureMcqCols(env);
     const rows = await env.DB.prepare(
-      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, pa2.answer_text AS answer
+      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, pa2.answer_text AS answer
        FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers pa2 ON pa2.candidate_id = pa.candidate_id AND pa2.question_id = qb.id
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(candidate.id)
-      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; answer: string | null }>();
-    return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '' }));
+      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; answer: string | null }>();
+    // Multiple choice sends the options, never which one is right (correct_option is not selected).
+    return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '',
+      ...(q.category === MCQ ? { options: parseOptions(q.options_json) } : {}) }));
   };
   // Part 2 (open book): the candidate's copies, with the sample data and hint of the
   // bank question each came from. Never the reference answer, rubric or marks.
@@ -257,12 +261,15 @@ export async function handleCandidateRoute(
     const questionId = body.questionId;
     if (typeof questionId !== 'string' || !questionId || questionId.length > 64) return json({ error: 'questionId required' }, { status: 400 });
     // Ownership: the question must actually be assigned to this candidate.
-    const owned = await env.DB.prepare('SELECT qb.word_limit FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id WHERE pa.candidate_id = ? AND pa.question_id = ?')
+    await ensureMcqCols(env);
+    const owned = await env.DB.prepare('SELECT qb.word_limit, qb.category, qb.options_json FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id WHERE pa.candidate_id = ? AND pa.question_id = ?')
       .bind(candidate.id, questionId)
-      .first<{ word_limit: number | null }>();
+      .first<{ word_limit: number | null; category: string; options_json: string | null }>();
     if (!owned) return json({ error: 'This question is not part of your assessment.' }, { status: 403 });
     if (started && !closed && pastDeadline()) { await finish(); return json({ error: 'Time is up. Your assessment has been submitted.', closed: true }, { status: 409 }); }
     const text = String(body.answerText ?? '').slice(0, answerCharCap(wordLimitOf(owned.word_limit))); // hard server cap
+    // Multiple choice: the answer is the chosen option's number (or nothing).
+    if (owned.category === MCQ && !validChoice(text.trim(), parseOptions(owned.options_json).length)) return json({ error: 'Choose one of the options.' }, { status: 400 });
     // Saved only if, at the moment of writing, the test is running and before its end
     // time. The condition is inside the INSERT, so a request already in flight when
     // the test closed can't slip in.

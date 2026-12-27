@@ -15,7 +15,9 @@ Button and card names below are as they appear on the page.
    for every type. Each candidate gets the counts set in **Resumes → Assessment
    length**, and **Overview** warns you if the bank is too small to draw a set
    ("Candidates can't start yet"). Mark a question **Every candidate** to give it to everyone; the rest
-   are drawn by least-used rotation, so the bank is used evenly.
+   are drawn by least-used rotation, so the bank is used evenly. On Support you can
+   also add multiple-choice questions (type MCQ), marked instantly; set how many each
+   student gets under MCQ in Assessment length.
 3. **Assessment length and settings** (on the **Resumes** page). Set the questions and
    minutes. On Support, **Assessment settings** has the optional second part (open
    book) and "Chosen questions last". Changes apply to candidates who start after you

@@ -22,6 +22,7 @@ import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
+import { MCQ, ensureMcqCols, ensureMcqAllowed, validateMcq, parseOptions, markMcq, choiceLabel } from '../lib/mcq';
 import { pinnedLimitError } from '../lib/pinned';
 import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
 import { getFeatures, saveFeatures, ensureFeatureCols, FEATURE_LIMITS, type Features } from '../lib/features';
@@ -70,10 +71,11 @@ const QUESTION_CATEGORIES: { value: string; label: string; fallbackMarks: number
   { value: 'python', label: 'Python', fallbackMarks: 4 },
   { value: 'dsa', label: 'DSA', fallbackMarks: 5 },
   { value: 'scenario', label: 'Scenario', fallbackMarks: 5 },
+  { value: 'mcq', label: 'MCQ', fallbackMarks: 2 }, // multiple choice, marked instantly (src/lib/mcq.ts)
 ];
 function defaultMarks(env: Env, category: string): number {
   const envMarks: Record<string, string | undefined> = {
-    sql: env.SQL_MARKS, python: env.PYTHON_MARKS, dsa: env.DSA_MARKS, scenario: env.SCENARIO_MARKS,
+    sql: env.SQL_MARKS, python: env.PYTHON_MARKS, dsa: env.DSA_MARKS, scenario: env.SCENARIO_MARKS, mcq: env.MCQ_MARKS,
   };
   const cat = QUESTION_CATEGORIES.find((c) => c.value === category);
   return Number(envMarks[category]) || (cat ? cat.fallbackMarks : 4);
@@ -263,12 +265,17 @@ async function ensureInterviewAnswerCol(env: Env): Promise<void> {
  *  the interview-question generator uses. Part 1 answers are per-trial (a retake
  *  clears them), so this is always the latest attempt. */
 async function assessmentQAForInterview(env: Env, candidateId: string) {
-  const rows = await env.DB.prepare(
-    `SELECT qb.prompt AS question, qb.category AS category, a.answer_text AS answer, COALESCE(a.manual_score, a.ai_score) AS score
+  await ensureMcqCols(env);
+  const raw = await env.DB.prepare(
+    `SELECT qb.prompt AS question, qb.category AS category, a.answer_text AS answer, COALESCE(a.manual_score, a.ai_score) AS score, qb.options_json
      FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
      LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
      WHERE pa.candidate_id = ? ORDER BY pa.position`
-  ).bind(candidateId).all<{ question: string; category: string | null; answer: string | null; score: number | null }>();
+  ).bind(candidateId).all<{ question: string; category: string | null; answer: string | null; score: number | null; options_json: string | null }>();
+  // Multiple choice: the question with its options, and the option chosen.
+  const rows = { results: (raw.results ?? []).map((r) => r.category === MCQ
+    ? { question: `${r.question}\nOptions: ${parseOptions(r.options_json).map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join(' | ')}`, category: r.category, answer: choiceLabel(r.answer, r.options_json) || '(no option chosen)', score: r.score }
+    : r) };
   // Part 2 (open book) answers too, on either site.
   const p2 = await env.DB.prepare(
     `SELECT pq.prompt AS question, 'part2' AS category, a.answer_text AS answer, COALESCE(a.manual_score, a.ai_score) AS score
@@ -820,8 +827,9 @@ export async function handleAdminRoute(
     if (role !== 'manager') return json({ error: MANAGER_ONLY_MESSAGE }, { status: 403 });
     const b = await request.json<{ counts?: Record<string, unknown>; minutes?: unknown }>().catch(() => ({} as any));
     const counts = {} as SupportCounts;
+    const current = await getSupportCounts(env); // a type left out keeps its value (e.g. MCQ from an older page)
     for (const c of SUPPORT_CATEGORIES) {
-      const n = Number(b.counts?.[c]);
+      const n = b.counts?.[c] === undefined ? current[c] : Number(b.counts?.[c]);
       if (!Number.isInteger(n) || n < 0 || n > SUPPORT_LIMITS.maxPerCategory) {
         return json({ error: `${c.toUpperCase()}: enter a whole number of questions from 0 to ${SUPPORT_LIMITS.maxPerCategory}.` }, { status: 400 });
       }
@@ -1188,8 +1196,20 @@ export async function handleAdminRoute(
       required?: boolean;
       part?: unknown;
       wordLimit?: unknown;
+      options?: unknown;
+      correct?: unknown;
     }>().catch(() => ({} as any));
     if (typeof body.prompt !== 'string' || !body.prompt.trim() || typeof body.category !== 'string') return json({ error: 'category and prompt are required' }, { status: 400 });
+    // Multiple choice: options and the right one, Part 1 only, no AI enrichment.
+    let mcq: { options: string[]; correct: number } | null = null;
+    if (body.category === MCQ) {
+      if (isDocs(env)) return json({ error: 'Multiple-choice questions are on the Support test only.' }, { status: 400 });
+      const v = validateMcq(body.options, body.correct);
+      if (!v.ok) return json({ error: v.error }, { status: 400 });
+      if (body.part != null && supportPartOf(body.part) === 2) return json({ error: 'Multiple-choice questions are for Part 1 (closed book) only.' }, { status: 400 });
+      mcq = { options: v.options, correct: v.correct };
+      body.enrich = false;
+    }
     if (body.prompt.length > 20000 || (body.referenceAnswer != null && (typeof body.referenceAnswer !== 'string' || body.referenceAnswer.length > 20000))) {
       return json({ error: 'The question and reference answer must each be under 20,000 characters.' }, { status: 400 });
     }
@@ -1232,11 +1252,14 @@ export async function handleAdminRoute(
     }
 
     await ensureRequiredCol(env);
+    await ensureMcqCols(env);
+    if (mcq) await ensureMcqAllowed(env);
     await env.DB.prepare(
-      `INSERT INTO question_bank (id, category, prompt, reference_answer, sample_data, expected_output, rubric, hint, checkpoints, marks, difficulty, status, active, required, part, word_limit)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)`
+      `INSERT INTO question_bank (id, category, prompt, reference_answer, sample_data, expected_output, rubric, hint, checkpoints, marks, difficulty, status, active, required, part, word_limit, options_json, correct_option)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?, ?, ?)`
     )
-      .bind(id, body.category, body.prompt, body.referenceAnswer ?? null, sampleData, expectedOutput, rubric, hint, checkpoints, marks, body.difficulty ?? 'medium', body.required === true ? 1 : 0, qPart, wl ?? null)
+      .bind(id, body.category, body.prompt, body.referenceAnswer ?? null, sampleData, expectedOutput, rubric, hint, checkpoints, marks, body.difficulty ?? 'medium', body.required === true ? 1 : 0, qPart, wl ?? null,
+        mcq ? JSON.stringify(mcq.options) : null, mcq ? mcq.correct : null)
       .run();
     await audit(env, 'add_question', null, `${body.category.toUpperCase()}${qPart === 2 ? ' · Part 2' : ''} · ${body.prompt.slice(0, 120)}`);
     return json({ ok: true, id, enrichError });
@@ -1249,6 +1272,7 @@ export async function handleAdminRoute(
     await ensureQuestionCheckpointsCol(env);
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(enrichMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
+    if (q.category === MCQ) return json({ error: 'Multiple-choice questions are marked by their right option; there is nothing for AI to add.' }, { status: 400 });
     try {
       const e = await enrichQuestion(env, q.category as 'sql' | 'python' | 'dsa' | 'scenario', q.prompt, q.reference_answer);
       await env.DB.prepare('UPDATE question_bank SET sample_data = ?, expected_output = ?, rubric = ?, hint = ?, checkpoints = ? WHERE id = ?')
@@ -1271,7 +1295,7 @@ export async function handleAdminRoute(
     const batchSize = Number(env.ANALYSIS_BATCH_SIZE) || 4;
     // A DSA/Scenario question with no checkpoints yet also counts as "needs enrichment",
     // so running Enrich-all backfills checkpoints onto the existing bank.
-    const needs = "(rubric IS NULL OR expected_output IS NULL OR sample_data IS NULL OR (category IN ('dsa','scenario') AND (checkpoints IS NULL OR checkpoints = '')))";
+    const needs = "(category <> 'mcq' AND (rubric IS NULL OR expected_output IS NULL OR sample_data IS NULL OR (category IN ('dsa','scenario') AND (checkpoints IS NULL OR checkpoints = ''))))";
     const rows = await env.DB.prepare(
       `SELECT * FROM question_bank WHERE deleted_at IS NULL AND ${needs} LIMIT ?`
     ).bind(batchSize).all<QuestionBankRow>();
@@ -1297,7 +1321,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1314,6 +1338,17 @@ export async function handleAdminRoute(
     if (newPart == null) return json({ error: 'Part must be 1 (closed book) or 2 (open book).' }, { status: 400 });
     const newWl = b.wordLimit === undefined ? (qRow.word_limit ?? null) : wordLimitValue(b.wordLimit);
     if (newWl === undefined) return json({ error: `Word limit must be a whole number from ${FEATURE_LIMITS.minWords} to ${FEATURE_LIMITS.maxWords}, or empty for the default.` }, { status: 400 });
+    await ensureMcqCols(env);
+    let mcqEdit: { options: string[]; correct: number } | null = null;
+    if (q.category === MCQ) {
+      if (newPart === 2) return json({ error: 'Multiple-choice questions are for Part 1 (closed book) only.' }, { status: 400 });
+      if (b.options !== undefined || b.correct !== undefined) {
+        const cur = q as { options_json?: string | null; correct_option?: number | null };
+        const v = validateMcq(b.options !== undefined ? b.options : parseOptions(cur.options_json), b.correct !== undefined ? b.correct : cur.correct_option);
+        if (!v.ok) return json({ error: v.error }, { status: 400 });
+        mcqEdit = { options: v.options, correct: v.correct };
+      }
+    }
     {
       const willPin = b.required == null ? !!(q as { required?: number }).required : b.required;
       const willBeActive = (b.active ?? q.active) === 1 && !(q as { deleted_at?: string | null }).deleted_at;
@@ -1339,7 +1374,8 @@ export async function handleAdminRoute(
         q.id
       )
       .run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit'] as const).filter((k) => b[k] != null);
+    if (mcqEdit) await env.DB.prepare('UPDATE question_bank SET options_json = ?, correct_option = ? WHERE id = ?').bind(JSON.stringify(mcqEdit.options), mcqEdit.correct, q.id).run();
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }
@@ -1397,7 +1433,7 @@ export async function handleAdminRoute(
 
   // Bulk import (used for seeding). Accepts written questions with reference answers.
   if (path === '/api/admin/questions/bulk-import' && request.method === 'POST') {
-    const body = await request.json<{ questions?: { category?: string; prompt?: string; referenceAnswer?: string; marks?: number; difficulty?: string; required?: boolean; part?: unknown; wordLimit?: unknown }[] }>().catch(() => ({} as { questions?: unknown }));
+    const body = await request.json<{ questions?: { category?: string; prompt?: string; referenceAnswer?: string; marks?: number; difficulty?: string; required?: boolean; part?: unknown; wordLimit?: unknown; options?: unknown; correct?: unknown }[] }>().catch(() => ({} as { questions?: unknown }));
     const list = Array.isArray(body.questions) ? body.questions : [];
     // Keep only well-formed entries: a valid category and a non-empty prompt.
     const allowed = new Set(QUESTION_CATEGORIES.map((c) => c.value));
@@ -1407,7 +1443,9 @@ export async function handleAdminRoute(
       && (q.marks == null || marksValue(q.marks) != null)
       && (q.difficulty == null || DIFFICULTIES.has(String(q.difficulty)))
       && supportPartOf(q.part) != null
-      && (q.wordLimit === undefined || wordLimitValue(q.wordLimit) !== undefined));
+      && (q.wordLimit === undefined || wordLimitValue(q.wordLimit) !== undefined)
+      // Multiple choice: valid options and a right one, Part 1 only.
+      && (q.category !== MCQ || (validateMcq(q.options, q.correct).ok && supportPartOf(q.part) === 1)));
     if (!valid.length) {
       return json({ error: `No valid questions to import. Each needs a category (${QUESTION_CATEGORIES.map((c) => `"${c.value}"`).join(', ')}) and a non-empty prompt.` }, { status: 400 });
     }
@@ -1429,13 +1467,20 @@ export async function handleAdminRoute(
     }
     await ensureRequiredCol(env);
     await ensureFeatureCols(env);
+    await ensureMcqCols(env);
+    if (fresh.some((q) => q.category === MCQ)) {
+      if (isDocs(env)) return json({ error: 'Multiple-choice questions are on the Support test only.' }, { status: 400 });
+      await ensureMcqAllowed(env);
+    }
     const stmt = env.DB.prepare(
-      `INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active, required, part, word_limit) VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?)`
+      `INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active, required, part, word_limit, options_json, correct_option) VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?, ?, ?)`
     );
     await env.DB.batch(
-      fresh.map((q) =>
-        stmt.bind(newId('q'), q.category, q.prompt, q.referenceAnswer ?? null, q.marks != null ? marksValue(q.marks) : defaultMarks(env, q.category as string), q.difficulty ?? 'medium', q.required === true ? 1 : 0, supportPartOf(q.part) ?? 1, wordLimitValue(q.wordLimit) ?? null)
-      )
+      fresh.map((q) => {
+        const m = q.category === MCQ ? validateMcq(q.options, q.correct) : null;
+        return stmt.bind(newId('q'), q.category, q.prompt, q.referenceAnswer ?? null, q.marks != null ? marksValue(q.marks) : defaultMarks(env, q.category as string), q.difficulty ?? 'medium', q.required === true ? 1 : 0, supportPartOf(q.part) ?? 1, wordLimitValue(q.wordLimit) ?? null,
+          m && m.ok ? JSON.stringify(m.options) : null, m && m.ok ? m.correct : null);
+      })
     );
     await audit(env, 'bulk_import', null, `${fresh.length} question(s)`);
     return json({ ok: true, imported: fresh.length, duplicates, skipped: list.length - valid.length });
@@ -1539,16 +1584,24 @@ export async function handleAdminRoute(
     if (!candidate) return json({ error: 'Not found' }, { status: 404 });
 
     await ensureFeatureCols(env);
+    await ensureMcqCols(env);
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
-    const part1Answers = await env.DB.prepare(
-      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+    const part1Raw = await env.DB.prepare(
+      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
        FROM part1_assignments pa
        JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(id)
-      .all();
+      .all<Record<string, unknown>>();
+    // Multiple choice reads as the chosen option ("B. …"), with the options and the right one for staff.
+    const part1Answers = {
+      ...part1Raw,
+      results: (part1Raw.results ?? []).map(({ options_json, correct_option, ...r }) => r.category === MCQ
+        ? { ...r, answer_text: choiceLabel(r.answer_text as string | null, options_json as string | null), options: parseOptions(options_json as string | null), correct_option }
+        : r),
+    };
     await ensurePart2AiCol(env);
     await ensureInterviewAnswerCol(env);
     const part2Answers = await env.DB.prepare(
@@ -1619,6 +1672,7 @@ export async function handleAdminRoute(
     // more queries per candidate would pass the Free plan's 50 per request at ~12).
     const sums = await cohortSummaries(env);
     const lines: string[] = [];
+    await ensureMcqCols(env);
     if (fmt === 'summary') {
       lines.push(['College', 'Name', 'Email', 'Status', 'Logins', 'Part1 awarded', 'Part1 max', 'Part2 awarded', 'Part2 max', 'Part3 awarded', 'Part3 max', 'Total awarded', 'Total max', 'P1 tab switches', 'P2 tab switches', 'P3 tab switches', 'Total set by manager'].join(','));
       for (const c of candRows) {
@@ -1645,11 +1699,11 @@ export async function handleAdminRoute(
       };
       const [allP1, allP2, allP3, allIqs] = await Promise.all([
         env.DB.prepare(
-          `SELECT pa.candidate_id, qb.category, qb.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
+          `SELECT pa.candidate_id, qb.category, qb.prompt, qb.options_json, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
            FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
            LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
            ORDER BY pa.candidate_id, pa.position`
-        ).all<any>().then((r) => byCandidate(r.results ?? [])),
+        ).all<any>().then((r) => byCandidate((r.results ?? []).map((q: any) => q.category === MCQ ? { ...q, answer_text: choiceLabel(q.answer_text, q.options_json) } : q))),
         env.DB.prepare(
           `SELECT pq.candidate_id, pq.based_on_skill, pq.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
            FROM part2_questions pq LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
@@ -2118,20 +2172,22 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
   const features = await getFeatures(env);
   // Part 1
   await ensureQuestionCheckpointsCol(env);
+  await ensureMcqCols(env);
   const p1 = await env.DB.prepare(
-    `SELECT qb.id as question_id, qb.category, qb.prompt, qb.reference_answer, qb.sample_data, qb.expected_output, qb.rubric, qb.checkpoints, qb.marks, a.answer_text
+    `SELECT qb.id as question_id, qb.category, qb.prompt, qb.reference_answer, qb.sample_data, qb.expected_output, qb.rubric, qb.checkpoints, qb.marks, qb.options_json, qb.correct_option, a.answer_text
      FROM part1_assignments pa
      JOIN question_bank qb ON qb.id = pa.question_id
      LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
      WHERE pa.candidate_id = ?`
   )
     .bind(candidateId)
-    .all<{ question_id: string; category: 'sql' | 'python' | 'dsa' | 'scenario'; prompt: string; reference_answer: string | null; sample_data: string | null; expected_output: string | null; rubric: string | null; checkpoints: string | null; marks: number; answer_text: string | null }>();
+    .all<{ question_id: string; category: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq'; prompt: string; reference_answer: string | null; sample_data: string | null; expected_output: string | null; rubric: string | null; checkpoints: string | null; marks: number; options_json: string | null; correct_option: number | null; answer_text: string | null }>();
 
   // Grade all of this candidate's Part 1 questions CONCURRENTLY (each is its own
   // OpenAI call) instead of one after another — 5 questions in ~1 call's time.
   await Promise.all((p1.results ?? []).map(async (q) => {
-    const g = await gradeWrittenAnswer(env, {
+    // Multiple choice: marked by the right option, instantly, with no AI call.
+    const g = q.category === MCQ ? { ...markMcq(q.answer_text, parseOptions(q.options_json), q.correct_option, q.marks), aiContentPercent: null } : await gradeWrittenAnswer(env, {
       kind: q.category,
       prompt: q.prompt,
       referenceAnswer: q.reference_answer,

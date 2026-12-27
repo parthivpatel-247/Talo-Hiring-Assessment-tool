@@ -49,6 +49,9 @@ export interface Env {
   PYTHON_QUESTIONS_PER_STUDENT: string;
   DSA_QUESTIONS_PER_STUDENT?: string;
   SCENARIO_QUESTIONS_PER_STUDENT?: string;
+  /** Multiple-choice questions per candidate (src/lib/mcq.ts); 0 or unset = none. */
+  MCQ_QUESTIONS_PER_STUDENT?: string;
+  MCQ_MARKS?: string;
   PART2_QUESTIONS_PER_STUDENT: string;
   PART3_BUGGY_PER_STUDENT?: string;
   PART3_SCENARIO_PER_STUDENT?: string;
@@ -137,7 +140,7 @@ export interface ParsedResume {
 
 export interface QuestionBankRow {
   id: string;
-  category: 'sql' | 'python' | 'dsa' | 'scenario' | 'part1' | 'part2'; // part1/part2: writers site only
+  category: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq' | 'part1' | 'part2'; // part1/part2: writers site only; mcq: support multiple choice
   prompt: string;
   word_limit?: number | null; // writers site only
   reference_answer: string | null;

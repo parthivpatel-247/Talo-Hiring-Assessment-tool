@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.7.11 · Dec 2026
+
+- **Multiple-choice questions** on the Support test (type MCQ): 2 to 6 options, one
+  right answer, marked instantly with no AI cost, counted in Assessment length (0 by
+  default), in the export and the interview guide as the chosen option. The first one
+  rebuilds the question bank's table once to allow the new type (every row, column,
+  index and trigger kept, in one transaction).
+
 ## v1.7.10 · Dec 2026
 
 - **Code at sign-in** for candidates (both teams, a switch in Overview → Emails to

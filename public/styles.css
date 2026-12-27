@@ -437,3 +437,10 @@ button.ghost { color: var(--accent-text); }
 .theme-toggle { box-shadow: none; border-color: var(--line-strong); border-radius: 4px; }
 .card { box-shadow: var(--shadow); }
 .brandhero { box-shadow: var(--shadow); }
+
+/* Multiple-choice questions (Support): one option per row. */
+.mcq-options { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
+.mcq-option { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; line-height: 1.45; background: var(--card); }
+.mcq-option:hover { border-color: var(--line-strong); }
+.mcq-option.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-soft); }
+.mcq-option input { margin-top: 3px; accent-color: var(--accent); }

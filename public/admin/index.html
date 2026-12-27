@@ -249,7 +249,16 @@
               </div>
               <label class="field" for="q-prompt">Question</label>
               <textarea id="q-prompt" placeholder="e.g. Table: orders (order_id, customer_id, amount, status). Write a query to…"></textarea>
-              <div class="support-only">
+              <div class="support-only hidden" id="q-mcq-box">
+                <div style="height:12px"></div>
+                <label class="field" for="q-options">Options (one per line, 2 to 6)</label>
+                <textarea id="q-options" rows="4" placeholder="A LEFT JOIN keeps every row of the left table&#10;An INNER JOIN keeps every row of both tables&#10;…"></textarea>
+                <div style="height:10px"></div>
+                <label class="field" for="q-correct">Right answer</label>
+                <select id="q-correct"><option value="">Type the options first</option></select>
+                <p class="muted" style="margin:6px 0 0;font-size:12.5px">Marked instantly: full marks for the right option, 0 otherwise. Candidates see the options in this order, never which is right. Part 1 only.</p>
+              </div>
+              <div class="support-only" id="q-answer-box">
               <div style="height:12px"></div>
               <label class="field" for="q-answer">Reference answer (recommended)</label>
               <textarea id="q-answer" placeholder="Paste the model answer used for grading (never shown to candidates)."></textarea>
@@ -322,6 +331,7 @@
                     <tr><td><strong>Python</strong></td><td><input type="number" id="sup-q-python" min="0" max="20" step="1" aria-label="Python questions" /></td><td id="sup-pool-python" class="muted">—</td></tr>
                     <tr><td><strong>DSA</strong></td><td><input type="number" id="sup-q-dsa" min="0" max="20" step="1" aria-label="DSA questions" /></td><td id="sup-pool-dsa" class="muted">—</td></tr>
                     <tr><td><strong>Scenario</strong></td><td><input type="number" id="sup-q-scenario" min="0" max="20" step="1" aria-label="Scenario questions" /></td><td id="sup-pool-scenario" class="muted">—</td></tr>
+                    <tr><td><strong>MCQ</strong> <span class="muted" style="font-weight:400">multiple choice, marked instantly</span></td><td><input type="number" id="sup-q-mcq" min="0" max="20" step="1" aria-label="Multiple-choice questions" /></td><td id="sup-pool-mcq" class="muted">—</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -636,7 +646,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=72"></script>
+  <script src="/admin/admin.js?v=73"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

@@ -212,7 +212,7 @@ let ASSESSMENT_MINUTES = 60;
 // Writers site (TEAM = "docs"): two-part writing test. Set from /config.
 let IS_DOCS = false;
 let SUP_COUNTS = null, SUP_POOL = null; // support: questions per type + bank counts
-const SUP_CATS = ['sql', 'python', 'dsa', 'scenario'];
+const SUP_CATS = ['sql', 'python', 'dsa', 'scenario', 'mcq'];
 let DOCS = null; // { part1: {questions, minutes, marks}, part2: {...}, wordLimit, pool: {part1, part2}, limits }
 // Assessment settings (both sites): the feature switches, see src/lib/features.ts.
 let FEATURES = null, FEATURE_LIMITS = null, PART2_POOL = null;
@@ -485,7 +485,22 @@ function updateMarksPlaceholder() {
   const sel = $('q-category'), marks = $('q-marks'); if (!sel || !marks) return;
   const c = CATEGORIES.find((x) => x.value === sel.value);
   marks.placeholder = c ? `auto (${c.label} ${c.marks})` : 'auto';
+  // Multiple choice: options and the right one instead of a reference answer; Part 1 only.
+  const mcq = !IS_DOCS && sel.value === 'mcq';
+  if ($('q-mcq-box')) $('q-mcq-box').classList.toggle('hidden', !mcq);
+  if ($('q-answer-box')) $('q-answer-box').classList.toggle('hidden', mcq);
+  if ($('q-part')) { if (mcq) $('q-part').value = '1'; $('q-part').disabled = mcq; }
+  if ($('q-wordlimit')) $('q-wordlimit').disabled = mcq;
+  const add = $('q-add-btn'); if (add && !add.disabled && !IS_DOCS) add.textContent = mcq ? 'Add question' : 'Add question & enrich with AI';
 }
+function mcqOptionsTyped() { return ($('q-options') ? $('q-options').value : '').split('\n').map((o) => o.trim()).filter(Boolean); }
+function renderCorrectSelect() {
+  const sel = $('q-correct'); if (!sel) return;
+  const opts = mcqOptionsTyped(), prev = sel.value;
+  sel.innerHTML = opts.length ? '<option value="">Choose the right option</option>' + opts.map((o, i) => `<option value="${i}">${String.fromCharCode(65 + i)}. ${escapeHtml(o.length > 80 ? o.slice(0, 80) + '…' : o)}</option>`).join('') : '<option value="">Type the options first</option>';
+  if (prev !== '' && Number(prev) < opts.length) sel.value = prev;
+}
+if ($('q-options')) $('q-options').addEventListener('input', renderCorrectSelect);
 
 /* ---- College editor (manager, on Resumes tab) ---- */
 function collegeRowHtml(name) {
@@ -610,7 +625,7 @@ function bankShortfalls() {
   if (IS_DOCS && DOCS && DOCS.pool) {
     for (const p of ['part1', 'part2']) add(p === 'part1' ? 'Part 1' : 'Part 2', DOCS.pool[p] || 0, DOCS[p].questions, (DOCS.pool.required && DOCS.pool.required[p]) || 0);
   } else if (!IS_DOCS && SUP_COUNTS && SUP_POOL) {
-    const NAME = { sql: 'SQL', python: 'Python', dsa: 'DSA', scenario: 'Scenario' };
+    const NAME = { sql: 'SQL', python: 'Python', dsa: 'DSA', scenario: 'Scenario', mcq: 'MCQ' };
     for (const c of SUP_CATS) if (SUP_COUNTS[c] > 0 || (SUP_POOL.required[c] || 0) > 0) add(NAME[c], SUP_POOL.active[c] || 0, SUP_COUNTS[c] || 0, SUP_POOL.required[c] || 0);
     // Part 2 (open book), when it is switched on: candidates stop at Part 2 instead.
     if (FEATURES && FEATURES.twoPart && PART2_POOL) add('Part 2', PART2_POOL.active || 0, FEATURES.part2Questions || 0, PART2_POOL.required || 0);
@@ -1409,20 +1424,26 @@ $('q-add-btn').addEventListener('click', async () => {
   const btn = $('q-add-btn'); btn.disabled = true; btn.innerHTML = IS_DOCS ? '<span class="spinner"></span> Adding…' : '<span class="spinner"></span> Enriching…';
   try {
     const body = IS_DOCS ? { category, prompt } : { category, prompt, referenceAnswer, difficulty: $('q-difficulty').value, part: Number(($('q-part') && $('q-part').value) || 1) };
+    if (!IS_DOCS && category === 'mcq') {
+      body.options = mcqOptionsTyped(); body.correct = $('q-correct').value === '' ? null : Number($('q-correct').value);
+      delete body.referenceAnswer; delete body.wordLimit;
+    }
     if (marksRaw) body.marks = Number(marksRaw);
-    if ($('q-wordlimit') && $('q-wordlimit').value.trim()) body.wordLimit = Number($('q-wordlimit').value.trim());
+    if ($('q-wordlimit') && $('q-wordlimit').value.trim() && category !== 'mcq') body.wordLimit = Number($('q-wordlimit').value.trim());
     if ($('q-required')) body.required = $('q-required').checked;
     const r = await api('/api/admin/questions', { method: 'POST', body: JSON.stringify(body) });
     if (IS_DOCS) setNotice('qform-status', `Added to ${categoryLabel(category)}.`, 'ok');
     else if (body.part === 2 && !r.enrichError) setNotice('qform-status', 'Added to Part 2 (open book) and enriched.', 'ok');
+    else if (category === 'mcq') setNotice('qform-status', 'Added. It is marked instantly by its right option.', 'ok');
     else setNotice('qform-status', r.enrichError ? `Added, but AI enrichment failed (${r.enrichError}).` : 'Added and enriched.', r.enrichError ? 'warn' : 'ok');
     $('q-prompt').value = ''; $('q-answer').value = ''; $('q-marks').value = '';
+    if ($('q-options')) { $('q-options').value = ''; renderCorrectSelect(); }
     if ($('q-wordlimit')) $('q-wordlimit').value = '';
     if ($('q-required')) $('q-required').checked = false;
     await refreshQuestions();
     loadConfig({ preserveEdits: true }); // refresh the "In the bank" counts
   } catch (err) { setNotice('qform-status', `Error: ${err.message}`, 'warn'); }
-  finally { btn.disabled = false; btn.textContent = IS_DOCS ? 'Add question' : 'Add question & enrich with AI'; }
+  finally { btn.disabled = false; btn.textContent = IS_DOCS ? 'Add question' : 'Add question & enrich with AI'; updateMarksPlaceholder(); }
 });
 let enrichingAll = false;
 $('enrich-all-btn').addEventListener('click', async () => {
@@ -1624,6 +1645,16 @@ function wireQuestionDetail(tbody, questions) {
         await refreshQuestions();
       } catch (err) { st.textContent = `Error: ${err.message}`; save.disabled = false; }
     });
+    const mcqSave = tr.querySelector('[data-mcqsave]');
+    if (mcqSave) mcqSave.addEventListener('click', async () => {
+      const id = mcqSave.dataset.mcqsave, st = $(`qe-status-${id}`);
+      const options = $(`qe-opts-${id}`).value.split('\n').map((o) => o.trim()).filter(Boolean);
+      const body = { options, correct: Number($(`qe-right-${id}`).value) };
+      const marks = $(`qe-marks-${id}`).value.trim(); if (marks) body.marks = Number(marks);
+      mcqSave.disabled = true; st.textContent = 'Saving…';
+      try { await api(`/api/admin/questions/${id}`, { method: 'PUT', body: JSON.stringify(body) }); st.textContent = 'Saved.'; await refreshQuestions(); }
+      catch (err) { st.textContent = `Error: ${err.message}`; mcqSave.disabled = false; }
+    });
     b.textContent = 'Hide';
     tr.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }));
@@ -1687,9 +1718,32 @@ function docsDefaultWords(q) {
 }
 function questionExtraCell(q) {
   if (IS_DOCS) return q.word_limit ? `<span class="tnum">${num(q.word_limit)}</span>` : `<span class="tnum" title="Default word limit for this part">${num(docsDefaultWords(q))}</span>`;
+  if (q.category === 'mcq') return `<span class="muted" title="Multiple choice: nothing to enrich">${mcqOpts(q).length} options</span>`;
   return q.sample_data ? '<span style="color:var(--ok)">✓</span>' : '—';
 }
+function mcqOpts(q) { try { const a = JSON.parse(q.options_json || '[]'); return Array.isArray(a) ? a : []; } catch { return []; } }
+function mcqDetailHtml(q) {
+  const opts = mcqOpts(q), right = q.correct_option == null ? -1 : Number(q.correct_option);
+  return `<div class="qdetail">
+    <h3 style="font-family:'Fraunces';font-size:15px;margin:0 0 8px">MCQ · Part 1 (closed book) · ${num(q.marks)} marks · marked instantly · ${q.required ? 'every candidate gets it' : 'drawn at random'}</h3>
+    <div class="detail-block" style="border:0;margin:0;padding:0"><h3>Question <span class="muted" style="font-weight:400;font-size:12px">— exactly as the candidate sees it</span></h3><div class="cand-preview">${renderRich(q.prompt)}</div></div>
+    <div class="detail-block"><h3>Options <span class="muted" style="font-weight:400;font-size:12px">— the right one is for staff only</span></h3>
+      <ol type="A" style="margin:0;padding-left:22px;line-height:1.8">${opts.map((o, i) => `<li>${escapeHtml(o)}${i === right ? ' <span class="pill ok">right answer</span>' : ''}</li>`).join('')}</ol></div>
+    ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change options, the right answer or marks</h3>
+      <label class="field" for="qe-opts-${q.id}">Options (one per line)</label>
+      <textarea id="qe-opts-${q.id}" rows="4">${escapeHtml(opts.join('\n'))}</textarea>
+      <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:8px">
+        <div><label class="field" for="qe-right-${q.id}">Right answer</label><select id="qe-right-${q.id}">${opts.map((o, i) => `<option value="${i}"${i === right ? ' selected' : ''}>${String.fromCharCode(65 + i)}</option>`).join('')}</select></div>
+        <div><label class="field" for="qe-marks-${q.id}">Marks</label><input type="number" id="qe-marks-${q.id}" min="1" max="100" step="1" value="${num(q.marks)}" style="width:110px" /></div>
+        <button class="primary sm" data-mcqsave="${q.id}">Save</button>
+        <span class="muted" id="qe-status-${q.id}" style="font-size:12.5px"></span>
+      </div>
+      <p class="muted" style="margin:8px 0 0;font-size:12.5px">The right-answer letter follows the order above. Already-graded answers keep their marks until you grade again.</p>
+    </div>` : ''}
+  </div>`;
+}
 function questionDetailHtml(q) {
+  if (!IS_DOCS && q.category === 'mcq') return mcqDetailHtml(q);
   if (IS_DOCS) {
     return `<div class="qdetail">
     <h3 style="font-family:'Fraunces';font-size:15px;margin:0 0 8px">${escapeHtml(categoryLabel(q.category))} · ${num(q.marks)} marks · word limit ${q.word_limit ? num(q.word_limit) : num(docsDefaultWords(q))} · ${q.required ? 'every candidate gets it' : 'drawn at random'}</h3>

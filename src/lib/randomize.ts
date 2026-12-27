@@ -2,7 +2,7 @@ import type { Env } from '../types';
 import { ensurePart3Schema, seedDefaultPart3 } from './part3bank';
 import { ensurePerfSchema, ensureRequiredCol, newId } from './db';
 import { getDocsConfig, DocsPoolTooSmall } from './team';
-import { getSupportCounts, SUPPORT_CATEGORIES } from './supportconfig';
+import { getSupportCounts, WRITTEN_CATEGORIES } from './supportconfig';
 import { getFeatures, ensureFeatureCols } from './features';
 
 /**
@@ -53,12 +53,13 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   const pyCount = counts.python;
   const dsaCount = counts.dsa;
   const scenarioCount = counts.scenario;
+  const mcqCount = counts.mcq;
 
   // Part 1 draws only from Part 1 questions (Part 2 questions sit in the same bank).
   await ensureFeatureCols(env);
   const features = await getFeatures(env);
   const pinnedRows = (await env.DB.prepare(
-    "SELECT id, category FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario') ORDER BY created_at, rowid"
+    "SELECT id, category FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario','mcq') ORDER BY created_at, rowid"
   ).all<{ id: string; category: string }>()).results ?? [];
   const pinned = (cat: string) => pinnedRows.filter((r) => r.category === cat).map((r) => r.id);
   // The optional Part 1 questions of all four types in ONE read (one counter row each),
@@ -67,12 +68,12 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
     `SELECT qb.id AS id, qb.category AS category, COALESCE(u.uses, 0) AS uses
      FROM question_bank qb
      LEFT JOIN question_usage u ON u.question_id = qb.id
-     WHERE qb.category IN ('sql','python','dsa','scenario') AND qb.active = 1 AND qb.deleted_at IS NULL
+     WHERE qb.category IN ('sql','python','dsa','scenario','mcq') AND qb.active = 1 AND qb.deleted_at IS NULL
        AND COALESCE(qb.required, 0) = 0 AND COALESCE(qb.part, 1) = 1`
   ).all<{ id: string; category: string; uses: number }>()).results ?? [];
   const pinnedPicked: string[] = [];
   const drawnPicked: string[] = [];
-  const draw = (cat: 'sql' | 'python' | 'dsa' | 'scenario', count: number) => {
+  const draw = (cat: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq', count: number) => {
     const must = pinned(cat).slice(0, count);
     if (pinned(cat).length > count) {
       throw new SupportPart1TooSmall(`${cat.toUpperCase()} has ${pinned(cat).length} questions every candidate must get, but each candidate gets only ${count}. Raise the ${cat.toUpperCase()} count in Assessment length or untick some.`);
@@ -86,15 +87,16 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   const pyIds = draw('python', pyCount);
   const dsaIds = draw('dsa', dsaCount);
   const scenarioIds = draw('scenario', scenarioCount);
+  const mcqIds = draw('mcq', mcqCount);
 
-  if (sqlIds.length < sqlCount || pyIds.length < pyCount || dsaIds.length < dsaCount || scenarioIds.length < scenarioCount) {
+  if (sqlIds.length < sqlCount || pyIds.length < pyCount || dsaIds.length < dsaCount || scenarioIds.length < scenarioCount || mcqIds.length < mcqCount) {
     throw new SupportPart1TooSmall(
-      `Question bank too small: need ${sqlCount} SQL + ${pyCount} Python + ${dsaCount} DSA + ${scenarioCount} Scenario active questions, ` +
-      `have ${sqlIds.length} + ${pyIds.length} + ${dsaIds.length} + ${scenarioIds.length}.`
+      `Question bank too small: need ${sqlCount} SQL + ${pyCount} Python + ${dsaCount} DSA + ${scenarioCount} Scenario + ${mcqCount} MCQ active questions, ` +
+      `have ${sqlIds.length} + ${pyIds.length} + ${dsaIds.length} + ${scenarioIds.length} + ${mcqIds.length}.`
     );
   }
 
-  const picked = [...sqlIds, ...pyIds, ...dsaIds, ...scenarioIds];
+  const picked = [...sqlIds, ...pyIds, ...dsaIds, ...scenarioIds, ...mcqIds];
   // "Chosen questions last" (Assessment settings): the random questions come first in
   // a shuffled order and the "every candidate" ones last, in the order they were added
   // (as on the writers' site). Off: the whole set is shuffled, as before.
@@ -161,7 +163,7 @@ async function pickLeastUsed(
   // Support: supportPart limits the pool to Part 1 or Part 2 questions; category null
   // (support Part 2) draws across all four types.
   const where = [
-    category ? 'qb.category = ?' : `qb.category IN (${SUPPORT_CATEGORIES.map((c) => `'${c}'`).join(',')})`,
+    category ? 'qb.category = ?' : `qb.category IN (${WRITTEN_CATEGORIES.map((c) => `'${c}'`).join(',')})`,
     'qb.active = 1', 'qb.deleted_at IS NULL',
     ...(optionalOnly ? ['COALESCE(qb.required, 0) = 0'] : []),
     ...(supportPart ? ['COALESCE(qb.part, 1) = ?'] : []),
@@ -372,7 +374,7 @@ export async function assignSupportPart2(env: Env, candidateId: string): Promise
   const f = await getFeatures(env);
   const need = f.part2Questions;
   const seen = await seenQuestionIds(env, candidateId);
-  const cats = SUPPORT_CATEGORIES.map((c) => `'${c}'`).join(',');
+  const cats = WRITTEN_CATEGORIES.map((c) => `'${c}'`).join(','); // Part 2 is written: never multiple choice
   const required = ((await env.DB.prepare(
     `SELECT id FROM question_bank WHERE COALESCE(part, 1) = 2 AND category IN (${cats}) AND active = 1 AND deleted_at IS NULL AND required = 1 ORDER BY created_at, rowid`
   ).all<{ id: string }>()).results ?? []).map((r) => r.id);

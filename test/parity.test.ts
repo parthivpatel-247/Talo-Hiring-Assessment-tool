@@ -69,7 +69,7 @@ describe('Assessment settings (feature switches)', () => {
     expect(cfg.features).toEqual({ twoPart: false, part2Questions: 2, part2Minutes: expect.any(Number), pinnedLast: false, wordLimit: 1000, aiLikelihoodAll: false, interviewGuide: true });
     expect(cfg.part2Pool).toEqual({ active: 3, required: 0 });
     // Part 2 questions are not counted in Part 1's bank.
-    expect(cfg.pool.active).toEqual({ sql: 3, python: 2, dsa: 2, scenario: 2 });
+    expect(cfg.pool.active).toEqual({ sql: 3, python: 2, dsa: 2, scenario: 2, mcq: 0 });
     const pub = await (await req('/api/candidate/config')).json<any>();
     expect(pub).toMatchObject({ twoPart: false, wordLimit: 1000, questions: 5 });
     expect(pub.parts).toBeUndefined();

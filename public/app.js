@@ -431,6 +431,28 @@ function makePart(part) {
     qpanel.classList.remove('q-enter'); void qpanel.offsetWidth; qpanel.classList.add('q-enter');
     qpanel.scrollTop = 0;
     wireReferenceJumps();
+    // Multiple choice: pick one option instead of writing (the answer is its number).
+    const isMcq = Array.isArray(q.options);
+    const label = answer.parentElement.querySelector(`label[for="${answer.id}"]`);
+    answer.classList.toggle('hidden', isMcq); wc.classList.toggle('hidden', isMcq);
+    if (label) label.textContent = isMcq ? 'Choose one answer' : 'Your answer';
+    let list = answer.parentElement.querySelector('.mcq-options');
+    if (list) list.remove();
+    if (isMcq) {
+      list = document.createElement('div');
+      list.className = 'mcq-options'; list.setAttribute('role', 'radiogroup');
+      const chosen = state.answers[q.id] ?? '';
+      list.innerHTML = q.options.map((o, i) => `<label class="mcq-option${String(i) === chosen ? ' on' : ''}"><input type="radio" name="mcq-${escapeHtml(q.id)}" value="${i}"${String(i) === chosen ? ' checked' : ''} /> <b>${String.fromCharCode(65 + i)}.</b> <span>${escapeHtml(o)}</span></label>`).join('');
+      answer.insertAdjacentElement('afterend', list);
+      list.addEventListener('change', (e) => {
+        const v = e.target.value;
+        state.answers[q.id] = v;
+        list.querySelectorAll('.mcq-option').forEach((l) => l.classList.toggle('on', l.querySelector('input').value === v));
+        renderNav();
+        saveCurrent();
+      });
+      return;
+    }
     answer.value = state.answers[q.id] || '';
     updateWordCount();
   }

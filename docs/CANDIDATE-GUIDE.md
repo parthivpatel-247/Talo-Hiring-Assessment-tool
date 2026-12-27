@@ -39,7 +39,8 @@ our assessment site, Talo.
 
 **Support roles:** one closed-book section of [5] questions in [60] minutes: SQL,
 Python, data structures and algorithms, and a real-world scenario. Write your own
-solution in your own words; up to [1,000] words an answer.
+solution in your own words; up to [1,000] words an answer. [If you use them: plus
+multiple-choice questions, where you pick one option.]
 
 **Writing roles:** two parts. Part 1 is closed book: [grammar and editing questions, 30
 minutes]. Part 2 is open book: [a writing task with a reference document, 45 minutes];

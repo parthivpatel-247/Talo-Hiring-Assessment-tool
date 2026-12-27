@@ -15,8 +15,8 @@ describe('support: questions per type in Assessment length', () => {
   it('starts from wrangler.toml and shows the bank counts', async () => {
     const a = await adminCookie();
     const cfg = await (await req('/api/admin/config', { headers: { Cookie: a } })).json<any>();
-    expect(cfg.questionCounts).toEqual({ sql: 2, python: 1, dsa: 1, scenario: 1 });
-    expect(cfg.pool.active).toEqual({ sql: 3, python: 2, dsa: 2, scenario: 2 });
+    expect(cfg.questionCounts).toEqual({ sql: 2, python: 1, dsa: 1, scenario: 1, mcq: 0 });
+    expect(cfg.pool.active).toEqual({ sql: 3, python: 2, dsa: 2, scenario: 2, mcq: 0 });
     expect((await (await req('/api/candidate/config')).json<any>()).questions).toBe(5);
   });
 
@@ -25,7 +25,7 @@ describe('support: questions per type in Assessment length', () => {
     const r = await req('/api/admin/assessment-length', post(a, { counts: { sql: 3, python: 2, dsa: 0, scenario: 1 }, minutes: 45 }));
     expect(r.status).toBe(200);
     const body = await r.json<any>();
-    expect(body.counts).toEqual({ sql: 3, python: 2, dsa: 0, scenario: 1 });
+    expect(body.counts).toEqual({ sql: 3, python: 2, dsa: 0, scenario: 1, mcq: 0 });
     expect(body.assessmentMinutes).toBe(45);
     expect((await (await req('/api/candidate/config')).json<any>())).toMatchObject({ questions: 6, assessmentMinutes: 45 });
 
