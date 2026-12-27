@@ -296,6 +296,8 @@ export async function handleLiveCandidateRoute(
     await env.DB.batch([
       ...['live_test_cases', 'live_answers', 'live_answer_snapshots', 'live_events', 'live_marks', 'live_verdicts', 'live_ai_reviews'].map((tbl) => env.DB.prepare(`DELETE FROM ${tbl} WHERE test_id IN ${own}`).bind(row.id)),
       env.DB.prepare('DELETE FROM live_tests WHERE candidate_id = ?').bind(row.id),
+      // The AI call log keeps each call's output (resume probes, suggested marks).
+      env.DB.prepare('DELETE FROM live_ai_runs WHERE candidate_id = ?').bind(row.id),
       env.DB.prepare('DELETE FROM live_candidates WHERE id = ?').bind(row.id),
     ]);
     await audit(env, 'live_candidate_delete', null, row.name);

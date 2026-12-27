@@ -1,0 +1,91 @@
+# Running a campus drive in Talo
+
+For managers and panel members. Everything is in the admin at
+`https://talo.hevo-talo.workers.dev/admin/`. Pick the team (Support or Writers) at
+the top of the sidebar; each team has its own candidates, questions and settings.
+
+Button and card names below are as they appear on the page.
+
+## A week before
+
+1. **People.** In **Access**, invite everyone who will help: managers run the drive;
+   panel members view, grade, shortlist and export; interviewers only look. An invite
+   link works once, for 7 days. See the README, "Roles".
+2. **Question bank.** In **Question bank**, check there are enough active questions
+   for every type. Each candidate gets the counts set in **Resumes → Assessment
+   length**, and **Overview** warns you if the bank is too small to draw a set
+   ("Candidates can't start yet"). Mark a question **Every candidate** to give it to everyone; the rest
+   are drawn by least-used rotation, so the bank is used evenly.
+3. **Assessment length and settings** (on the **Resumes** page). Set the questions and
+   minutes. On Support, **Assessment settings** has the optional second part (open
+   book) and "Chosen questions last". Changes apply to candidates who start after you
+   save.
+4. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so
+   candidates can be grouped and filtered.
+5. **Send candidates the guide.** `docs/CANDIDATE-GUIDE.md` is written to be pasted
+   into the invitation email.
+
+## The day before
+
+1. **Upload resumes.** In **Resumes**, pick the college and upload the shortlisted
+   students' PDFs (they go up 10 at a time; you can select many). Talo reads each
+   resume with AI to find the name and email. That email is the only way in: a
+   student can sign in only with an email that matches a resume.
+2. **Check the emails.** Fix any email the AI read wrongly or couldn't find
+   (scanned PDFs have no text to read). A wrong email means a student who can't sign
+   in on the day.
+3. **Try it yourself.** Upload your own resume, sign in at `/` (Support) or
+   `/writers/` (Writers) and look at the rules page. Don't press Begin unless you
+   want to use up a test; **Delete** the row afterwards.
+
+## On the day
+
+1. **Open the test.** Students can sign in and read the rules at any time, but can
+   start only while the test is open: **Overview → Test status → Open the test**.
+   Close it again once everyone has started, so nobody new can begin.
+2. **Watch the Candidates table.** Status moves from ready to in progress to
+   submitted. **Tab switches** counts every time someone left the page or full
+   screen; on Support the test submits itself after a 10-second return window.
+3. **When something goes wrong:**
+
+   | Situation | What to do |
+   |---|---|
+   | "Your assessment is not ready yet" | The bank is too small for the counts: add questions or lower the counts in **Resumes → Assessment length**, then ask them to try again. |
+   | A student can't sign in | Check the email on their resume row (**Resumes**); fix it there. |
+   | "Sign-in paused" | Many wrong sign-ins from the campus network pause it for a few minutes. A manager can press **Overview → Lift sign-in pauses**. |
+   | Their internet dropped | Nothing: the clock pauses and resumes by itself (up to 10 minutes of pauses in all). Tell them not to refresh. |
+   | They refreshed or closed the page | The test was submitted. **Resume** gives the same questions and answers with a fresh clock; **Retake** gives a new set. |
+   | Someone else started the test on their account | **Revoke access** (this also marks them Rejected), then **Restore access** and **Retake** for the real student. |
+   | The time is up but a student is still "in progress" | **Force submit**. Talo also closes an abandoned test 30 minutes after its time, when the dashboard refreshes or you grade. |
+
+## After the test
+
+1. **Grade.** **Results analysis → Analyze all submissions**. The AI marks each answer
+   with reasons and deductions; leave the page open until it finishes (it works in
+   small batches).
+2. **Review.** Open a candidate to see every answer, the AI's marks and reasons, and
+   their tab switches. AI marks can be wrong: a manager can change one answer's mark,
+   or the final total, with a reason (**manual marks**). The AI's mark stays visible,
+   and grading again never overwrites a manual mark.
+3. **Decide.** **Shortlist** or **Reject**. On Support, shortlisting can write an
+   interview guide from the student's resume and answers (Assessment settings, "AI
+   interview guide on shortlist").
+4. **Export.** **Export summary** (one row per student) or **Export full detail** (one
+   row per answer), filtered by college and status if you like.
+5. **Save what you need within 15 days.** Talo deletes each student, their resume,
+   answers, marks and the related Activity log entries 15 days after the resume was
+   uploaded. Export before then. See `docs/PRIVACY.md`.
+
+## Live interviews (Support, experienced hires)
+
+A different flow from the campus test: one candidate at a time, on a call, marked by
+interviewers. **Live interviews** in the sidebar: add the candidate with a hiring role
+and an interviewer, make resume probes, **Issue a test** (a link that works for 48
+hours), watch it live, then mark it. The README's "Live interviews" section has the
+details. Live-interview data is not deleted automatically.
+
+## Where to look when you're unsure
+
+- **Activity log:** every admin action, who did it and when, and the nightly clean-up.
+- **README:** roles, invites, sign-in options, and how the site is built.
+- `docs/WRITERS-SITE.md`: the Writers test and its question bank format.

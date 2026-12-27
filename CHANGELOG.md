@@ -1,0 +1,125 @@
+# Changelog
+
+What changed in each Talo release, newest first. Each version is a git tag on
+`main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
+when the tag was made.
+
+## v1.7.6 · Dec 2026
+
+- New guides: `docs/ADMIN-GUIDE.md` (running a drive), `docs/CANDIDATE-GUIDE.md`
+  (what candidates can expect, ready to send), `docs/PRIVACY.md` (what Talo keeps and
+  for how long), and this changelog.
+- Removing a live-interview candidate also removes the log of AI calls made for them
+  (their resume probes and suggested marks), which was left behind before.
+
+## v1.7.5 · Dec 2026
+
+- A candidate's first "prepare" call on Support sends 25 database queries instead of
+  40: one read of the question pool for all four types, and the set written in single
+  statements, as the Writers test already does.
+
+## v1.7.4 · 27 Dec 2026
+
+- **Support stays inside the Workers Free plan's 50 database queries per request**,
+  measured on a 100-candidate cohort by a new check (`test-limits/support-limits.test.ts`).
+  - CSV exports read the whole cohort in a few queries (summary: 404 queries → 8;
+    full: 704 → 12). The files are unchanged.
+  - Support has its own batch sizes in `wrangler.toml`: 2 candidates per grading
+    call (was 4, 57 queries), 10 files per upload (was 20), 4 resumes per parse call.
+
+## v1.7.3 · 27 Dec 2026
+
+- **Tests run on every push** (GitHub Actions): typecheck, Worker tests, the Free-plan
+  limits check and the browser tests. No secrets, no deploys.
+- Fixed the random "Network connection lost" test failures: the test runtime closed
+  idle connections after 5 seconds (`test/global-setup.ts`).
+- `npm ci` no longer needs `--legacy-peer-deps`.
+
+## v1.7.2 · 27 Dec 2026
+
+- The Support nightly clean-up writes to the **Activity log** (`retention_purge`), and
+  says so when it has to wait a day (`retention_purge_postponed`).
+- Browser tests brought up to date and made self-contained (no `.dev.vars` needed).
+
+## v1.7.1 · 26 Dec 2026
+
+- A candidate whose question set can't be drawn (too few questions in the bank) sees
+  "Your assessment is not ready yet. Please tell the invigilator." instead of
+  "Internal error", and **Overview** warns managers before the drive.
+
+## v1.7.0 · 24 Dec 2026
+
+- **Ledger redesign** of every page: light by default (dark kept), IBM Plex fonts,
+  admin sidebar, Live interviews tabs, a marking page of its own.
+
+## v1.6.9 · 24 Dec 2026
+
+- Live interviews, phase 4: **marking** per case, AI suggested marks (with quotes
+  checked against the answer), verdicts with blind marking, the manager's decision,
+  and a CSV export.
+
+## v1.6.8 · 24 Dec 2026
+
+- Live interviews, phase 3: **the live test**. A 48-hour link per candidate, one clock
+  for all cases, copy and paste blocked and recorded, and a watch view for the
+  interviewer (add time, swap a case, close or revoke).
+
+## v1.6.7 · 24 Dec 2026
+
+- Live interviews, phase 2: **candidates** with a hiring role, an interviewer, a focus
+  note and a resume; AI resume probes; interviewers see only their own candidates.
+
+## v1.6.6 · 24 Dec 2026
+
+- Live interviews, phase 1: **hiring roles**, the Touchstone **case bank** and editable
+  AI prompts, under Support.
+- Tests: the test runtime's date is pinned and vitest is held at 3.1, so runs are quiet.
+
+## v1.6.5 · 24 Dec 2026
+
+- Team-only access, and two more roles: **Owner** (every team) and **Interviewer**
+  (view only).
+
+## v1.6.4 · 24 Dec 2026
+
+- People join from an invite by **setting their own password**; managers can send a
+  one-use **password reset link**.
+
+## v1.6.3 · 26 Nov 2026
+
+- **Access** page redesigned: team and role chips, a people table, add-people tabs.
+
+## v1.6.2 · 26 Nov 2026
+
+- The old `talo-docs` site is shut down completely; the Writers team lives only on Talo.
+
+## v1.6.1 · 26 Nov 2026
+
+- Resume PDFs are stored in D1 (no R2 bucket needed).
+
+## v1.6.0 · 26 Nov 2026
+
+- **Both teams on one Talo** (Support at `/`, Writers at `/writers/`), each with its own
+  database.
+- **Staff sign-in**: Google, invites, emailed codes, and joining by company email domain.
+- Revoke access always marks the candidate Rejected.
+
+## v1.5.1 · 29 Oct 2026
+
+- Security audit run 2: the shared panel password retired in favour of named accounts,
+  decisions after a revoke, pinned Part 2 questions, sign-in limiter keys, and hardening.
+
+## v1.5 · 28 Oct 2026
+
+- Support site brought level with the Writers site.
+- Both sites: **tab-switch counts**, **manual marks**, and revoke can also reject.
+- README for both sites, version-control notes, candidate data kept out of git.
+
+## Writers v1 to v1.4 · 21 Oct 2026
+
+- The Writers / documentation hiring site (`talo-docs`), its Free-plan budget, two
+  security re-audits, sign-in limits and per-request ceilings.
+
+## v1 · 20 Oct 2026
+
+- The Support campus assessment as first deployed (tag `v1-production-2026-10-20`).

@@ -10,8 +10,8 @@ switch team in the admin:
 
 | Team | Who | Test | Candidate page | Data |
 |---|---|---|---|---|
-| Support | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank | `/` | `campus-hiring-assessment-db`, `campus-hiring-resumes` |
-| Writers | Documentation / technical writers | Part 1 closed book (grammar and editing), Part 2 open book (a writing task with a reference PRD) | `/writers/` | `talo-docs-db`, `talo-docs-resumes` |
+| Support | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank; live interviews for experienced hires | `/` | `campus-hiring-assessment-db` |
+| Writers | Documentation / technical writers | Part 1 closed book (grammar and editing), Part 2 open book (a writing task with a reference PRD) | `/writers/` | `talo-docs-db` |
 
 Until 26 Nov 2026 the Writers team had its own site, `talo-docs`; it has been shut
 down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Worker:
@@ -77,7 +77,7 @@ runs the same small inline theme script, so `public/_headers` allows one script 
 
 ## Technology stack
 
-- **Runtime:** Cloudflare Workers (TypeScript), one Worker per site.
+- **Runtime:** Cloudflare Workers (TypeScript), one Worker for both teams.
 - **Data:** Cloudflare D1 (SQLite), resume PDFs included (no R2).
 - **Frontend:** plain HTML, CSS and JavaScript served as Worker static assets; no
   framework or bundler.
@@ -150,8 +150,8 @@ Both teams use the same secrets.
 | `EMAIL_FROM` | no | Sender for those emails, on a domain verified with the provider, e.g. `Talo by Hevo <talo@yourcompany.com>`. |
 | `EMAIL_API_KEY` | no | The email provider's API key. |
 
-Non-secret settings live in `wrangler.toml` (`[vars]` for support, `[env.docs.vars]`
-for writers): `ADMIN_EMAIL`, `PANEL_EMAIL`, `OPENAI_MODEL`, default question counts,
+Non-secret settings live in `wrangler.toml` `[vars]` (a `WRITERS_` prefix gives the
+Writers team its own value, e.g. `WRITERS_DATA_RETENTION_DAYS`): `ADMIN_EMAIL`, `PANEL_EMAIL`, `OPENAI_MODEL`, default question counts,
 marks and durations, data retention days, grading and parsing concurrency. Most of
 the assessment settings can also be changed by a manager in the admin.
 
@@ -353,11 +353,17 @@ Some columns are added at runtime by the Worker (never in a migration); see
 - **Resumes must be PDFs** with selectable text (no scanned images, no .docx).
 - **Part 3 (debugging questions)** exists in the database and grading code of the
   support site but has no candidate screens; it is not part of the current test.
+- **Live-interview data is never deleted automatically** (campus data goes after 15
+  days). See `docs/PRIVACY.md`.
 - **Keep this repository private.** It contains the support test's question bank
   with answer keys (`scripts/`, `src/lib/part3bank.ts`, and on the `v2` branch).
 
 ## Documentation
 
+- `CHANGELOG.md`: what changed in each release.
+- `docs/ADMIN-GUIDE.md`: running a drive, from inviting the team to exporting results.
+- `docs/CANDIDATE-GUIDE.md`: what students can expect, ready to paste into the invitation.
+- `docs/PRIVACY.md`: what Talo keeps, for how long, and who processes it.
 - `docs/WRITERS-MERGE.md`: moving the Writers team into Talo, and retiring talo-docs.
 - `docs/WRITERS-SITE.md`: the Writers test, question bank format, local testing.
 - `docs/VERSION-CONTROL.md`: branches, releases, migrations, deploying.
@@ -366,6 +372,6 @@ Some columns are added at runtime by the Worker (never in a migration); see
 
 ## Branches
 
-- `main`: production, both sites (release `v1.5.1`).
+- `main`: production, both teams (see `CHANGELOG.md` for the latest release).
 - `v2`: an earlier full rebuild of the support site. It is **not deployed** and does
   not include the writers site or the work since 20 Oct 2026; kept for reference.

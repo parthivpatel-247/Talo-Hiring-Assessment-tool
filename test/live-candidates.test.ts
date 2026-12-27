@@ -188,6 +188,8 @@ describe('AI probes', () => {
     const run = await env.DB.prepare('SELECT kind, candidate_id, error, prompt_chars FROM live_ai_runs').first<any>();
     expect(run).toMatchObject({ kind: 'probes', candidate_id: id, error: null });
     expect(run.prompt_chars).toBe(user.length);
+    // Another candidate's log row, to show removal takes only this candidate's.
+    await env.DB.prepare("INSERT INTO live_ai_runs (kind, candidate_id, model, prompt_chars, output_json, run_by, at) VALUES ('probes', 'someone-else', 'm', 1, '{}', 'x', '2026-01-01')").run();
 
     // Straight away again: a short wait first.
     expect((await call(`/api/admin/live/candidates/${id}/probes`, send('POST', {}, mgr))).status).toBe(429);
@@ -202,6 +204,11 @@ describe('AI probes', () => {
     const np = await call(`/api/admin/live/candidates/${id}/probes`, send('POST', {}, mgr));
     expect(np.status).toBe(409);
     expect((await np.json<any>()).error).toMatch(/prompt/);
+
+    // Removing the candidate removes their AI call log (it holds the probes), not others'.
+    expect((await call(`/api/admin/live/candidates/${id}`, { method: 'DELETE', headers: { Cookie: mgr } })).status).toBe(200);
+    expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM live_ai_runs WHERE candidate_id = ?').bind(id).first('n')).toBe(0);
+    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM live_ai_runs WHERE candidate_id = 'someone-else'").first('n')).toBe(1);
   });
 
   it('an AI failure is logged and reported, and nothing is stored', async () => {
