@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { env, fetchMock, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import worker from '../src/index';
+import { wipeDb } from './wipe';
 import { migrate, openAiReply, applySql } from '../test/helpers';
 import m16 from '../migrations-docs/0016_writers_two_part.sql?raw';
 import m17 from '../migrations-docs/0017_writers_indexes.sql?raw';
@@ -117,6 +118,7 @@ async function runCandidate(i: number, measure: boolean) {
 describe('writers site stays inside Cloudflare Workers Free limits', () => {
   let admin = '';
   beforeAll(async () => {
+    await wipeDb();
     await migrate();
     await applySql(m16);
     await applySql(m17);

@@ -1604,14 +1604,18 @@ export async function handleAdminRoute(
       try { const a = raw ? JSON.parse(String(raw)) : []; return Array.isArray(a) ? a.map((d: any) => `-${d.marks}: ${d.reason}`).join(' | ') : ''; } catch { return ''; }
     };
 
+    // Whole-cohort queries, a fixed handful however many candidates there are (one or
+    // more queries per candidate would pass the Free plan's 50 per request at ~12).
+    const sums = await cohortSummaries(env);
     const lines: string[] = [];
     if (fmt === 'summary') {
       lines.push(['College', 'Name', 'Email', 'Status', 'Logins', 'Part1 awarded', 'Part1 max', 'Part2 awarded', 'Part2 max', 'Part3 awarded', 'Part3 max', 'Total awarded', 'Total max', 'P1 tab switches', 'P2 tab switches', 'P3 tab switches', 'Total set by manager'].join(','));
       for (const c of candRows) {
-        const p1 = await part1Summary(env, c.id);
-        const p2 = await part2Summary(env, c.id);
-        const p3 = await part3Summary(env, c.id);
-        const at = (await env.DB.prepare('SELECT login_count, part1_tab_switch_count, part2_tab_switch_count, part3_tab_switch_count FROM attempts WHERE candidate_id = ?').bind(c.id).first<any>()) || {};
+        const p1 = sums.p1.get(c.id) ?? EMPTY_SUMMARY;
+        const p2 = sums.p2.get(c.id) ?? EMPTY_SUMMARY;
+        const p3 = sums.p3.get(c.id) ?? EMPTY_SUMMARY;
+        const tabs = sums.tabs.get(c.id);
+        const at = { login_count: sums.logins.get(c.id), part1_tab_switch_count: tabs?.part1, part2_tab_switch_count: tabs?.part2, part3_tab_switch_count: tabs?.part3 };
         lines.push([
           esc(c.college || ''), esc(c.name), esc(emailOut(c.email)), esc(c.status), esc(at.login_count ?? ''),
           p1.awarded, p1.max, p2.awarded, p2.max, p3.awarded, p3.max,
@@ -1622,36 +1626,48 @@ export async function handleAdminRoute(
       }
     } else {
       lines.push(['College', 'Name', 'Email', 'Status', 'Total awarded', 'Total max', 'Section', 'Q#', 'Category/Skill', 'Question', 'Candidate answer', 'Score', 'Q max', 'Deductions', 'AI reasoning', 'AI score', 'Manual mark reason'].join(','));
+      await ensureFeatureCols(env);
+      const byCandidate = <T extends { candidate_id: string }>(rows: T[]) => {
+        const m = new Map<string, T[]>();
+        for (const r of rows) { const l = m.get(r.candidate_id); if (l) l.push(r); else m.set(r.candidate_id, [r]); }
+        return m;
+      };
+      const [allP1, allP2, allP3, allIqs] = await Promise.all([
+        env.DB.prepare(
+          `SELECT pa.candidate_id, qb.category, qb.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
+           FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
+           LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
+           ORDER BY pa.candidate_id, pa.position`
+        ).all<any>().then((r) => byCandidate(r.results ?? [])),
+        env.DB.prepare(
+          `SELECT pq.candidate_id, pq.based_on_skill, pq.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
+           FROM part2_questions pq LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
+           ORDER BY pq.candidate_id, pq.position`
+        ).all<any>().then((r) => byCandidate(r.results ?? [])).catch(() => new Map<string, any[]>()),
+        env.DB.prepare(
+          `SELECT pa.candidate_id, p3.kind, p3.title, p3.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.manual_score, a.manual_reason
+           FROM part3_assignments pa JOIN part3_questions p3 ON p3.id = pa.question_id
+           LEFT JOIN part3_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
+           ORDER BY pa.candidate_id, pa.position`
+        ).all<any>().then((r) => byCandidate(r.results ?? [])).catch(() => new Map<string, any[]>()),
+        env.DB.prepare('SELECT candidate_id, question, follow_up, based_on FROM interview_questions ORDER BY candidate_id, position')
+          .all<any>().then((r) => byCandidate(r.results ?? [])),
+      ]);
       for (const c of candRows) {
-        const p1 = await part1Summary(env, c.id);
-        const p2 = await part2Summary(env, c.id);
-        const p3 = await part3Summary(env, c.id);
+        const p1 = sums.p1.get(c.id) ?? EMPTY_SUMMARY;
+        const p2 = sums.p2.get(c.id) ?? EMPTY_SUMMARY;
+        const p3 = sums.p3.get(c.id) ?? EMPTY_SUMMARY;
         const base = [esc(c.college || ''), esc(c.name), esc(emailOut(c.email)), esc(c.status), c.manual_total != null ? Number(c.manual_total) : p1.awarded + p2.awarded + p3.awarded, p1.max + p2.max + p3.max];
         // Score = the manager's manual mark when there is one, else the AI's.
         const sc = (q: any) => (q.manual_score ?? q.ai_score ?? '');
         const manualCols = (q: any) => [q.ai_score ?? '', q.manual_score != null ? esc(`changed by manager${q.manual_reason ? `: ${q.manual_reason}` : ''}`) : ''];
-        await ensureFeatureCols(env);
-        const p1rows = (await env.DB.prepare(
-          `SELECT qb.category, qb.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
-           FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
-           LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
-           WHERE pa.candidate_id = ? ORDER BY pa.position`
-        ).bind(c.id).all<any>()).results ?? [];
+        const p1rows = allP1.get(c.id) ?? [];
         p1rows.forEach((q, i) => lines.push([...base, 'Part 1', i + 1, esc(q.category), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc((q.ai_content_pct != null ? `[AI-likelihood ~${Math.round(q.ai_content_pct)}%] ` : '') + (q.ai_reasoning || '')), ...manualCols(q)].join(',')));
-        const p2rows = (await env.DB.prepare(
-          `SELECT pq.based_on_skill, pq.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
-           FROM part2_questions pq LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
-           WHERE pq.candidate_id = ? ORDER BY pq.position`
-        ).bind(c.id).all<any>().catch(() => ({ results: [] }))).results ?? [];
+        const p2rows = allP2.get(c.id) ?? [];
         p2rows.forEach((q, i) => lines.push([...base, 'Part 2', i + 1, esc(q.based_on_skill || ''), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc((q.ai_content_pct != null ? `[AI-likelihood ~${Math.round(q.ai_content_pct)}%] ` : '') + (q.ai_reasoning || '')), ...manualCols(q)].join(',')));
-        const p3rows = (await env.DB.prepare(
-          `SELECT p3.kind, p3.title, p3.prompt, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.manual_score, a.manual_reason
-           FROM part3_assignments pa JOIN part3_questions p3 ON p3.id = pa.question_id
-           LEFT JOIN part3_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
-           WHERE pa.candidate_id = ? ORDER BY pa.position`
-        ).bind(c.id).all<any>().catch(() => ({ results: [] }))).results ?? [];
+        const p3rows = allP3.get(c.id) ?? [];
         p3rows.forEach((q, i) => lines.push([...base, 'Part 3', i + 1, esc(q.kind === 'buggy_fix' ? 'Buggy-code fix' : 'Break-fix scenario'), esc((q.title ? q.title + ' — ' : '') + q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc(q.ai_reasoning || ''), ...manualCols(q)].join(',')));
-        const iqs = (await env.DB.prepare('SELECT question, follow_up, based_on FROM interview_questions WHERE candidate_id = ? ORDER BY position').bind(c.id).all<any>()).results ?? [];
+        const iqs = allIqs.get(c.id) ?? [];
         iqs.forEach((q, i) => lines.push([...base, 'Interview', i + 1, esc(q.based_on || ''), esc(q.question), esc(q.follow_up ? 'Follow-up: ' + q.follow_up : ''), '', '', '', ''].join(',')));
         if (!p1rows.length && !p2rows.length && !p3rows.length && !iqs.length) lines.push([...base, '', '', '', '(no questions/answers yet)', '', '', '', '', ''].join(','));
       }

@@ -1210,9 +1210,9 @@ $('upload-btn').addEventListener('click', async () => {
   _uploading = true;
   const ubtn = $('upload-btn'); ubtn.disabled = true;
   setNotice('upload-status', `Uploading ${files.length} file(s)${col ? ` for ${col}` : ''}…`);
-  // Chunks of 10 on the writers site (Workers Free per-request limits), one request
-  // on support. If a chunk fails, say exactly which files already went in, so a
-  // re-upload doesn't create duplicates.
+  // Chunks of 10 (the server's MAX_UPLOAD_FILES on both teams, for the Workers Free
+  // per-request limits). If a chunk fails, say exactly which files already went in, so
+  // a re-upload doesn't create duplicates.
   const list = Array.from(files);
   const size = 10; // 10 files per request on both teams (each file is a database write)
   const r = { uploaded: [], skipped: [] };

@@ -283,7 +283,7 @@ Tests:
 - **Full-screen check:** a second quick exit can no longer slip past the countdown (section 4).
 - **Manager-only rule:** moved into `src/lib/roles.ts`. The rule is the same, and both sites now use it.
 - **Answer box:** typing when no questions loaded no longer throws a page error.
-- **Optional batch settings:** `RESUME_PROCESS_BATCH` and `MAX_UPLOAD_FILES`. When they are unset, support keeps 20 resumes and 100 files.
+- **Batch settings:** `RESUME_PROCESS_BATCH` and `MAX_UPLOAD_FILES`. Since v1.7.4 support sets its own in `wrangler.toml` (4 resumes per parse call, 10 files per upload, 2 candidates per grading call), measured by `test-limits/support-limits.test.ts`.
 - **From the 2026-10-21 re-audit:**
   - admin sessions bound to the user (M1);
   - PDF signature check and safe viewer headers (M5);
@@ -302,11 +302,9 @@ Tests:
    - reading a resume PDF: about 35–100 ms;
    - an admin password check: tens of ms.
 
-   Cloudflare allows occasional overruns. The writers site parses 2 resumes per request to keep each one small, and `RESUME_PROCESS_BATCH = "1"` lowers it further. Some support-site requests also go over the Free per-request query limit, which only works on Workers Paid:
-   - its summary export (4 queries per candidate);
-   - its 20-resume parse batches.
+   Cloudflare allows occasional overruns. The writers site parses 2 resumes per request to keep each one small, and `RESUME_PROCESS_BATCH = "1"` lowers it further.
 
-   If those work today, the account is on Paid and none of the Free limits apply. Please check under Workers & Pages → Plans in the Cloudflare dashboard.
+   Support requests used to go over the Free plan's 50 D1 queries per request: the CSV exports (404 and 704 queries for 100 candidates), a grading call (57), a 20-file upload (66) and a 20-resume parse call (50). Since v1.7.4 every support request stays under 40, checked on a 100-candidate cohort by `npm run test:limits`. The plan question still matters for CPU time; please check under Workers & Pages → Plans in the Cloudflare dashboard.
 2. **Same-day drives:** see section 1.
 3. **v2:** port the writers mode, including `attempt_events` and these rules, before v2 replaces `main`.
 4. **Rate Limiting bindings and the plan:** Cloudflare's docs don't say which plans include the Workers Rate Limiting binding. Both dry-run deploys accept the `[[ratelimits]]` blocks. If a real deploy ever refuses them, delete the three blocks for that site. The ceilings then switch off, but the sign-in limits in D1 keep working.

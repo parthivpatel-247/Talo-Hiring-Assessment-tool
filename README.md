@@ -298,7 +298,8 @@ testing").
 ```bash
 npm run typecheck      # TypeScript, no emit
 npm test               # security-header check + all Worker tests (vitest, real Workers runtime)
-npm run test:limits    # D1 statements per request stay inside the Workers Free plan limits
+npm run test:limits    # every request, both teams, stays inside the Workers Free plan's
+                       # 50 D1 queries and 50 OpenAI calls (100-candidate cohort)
 npm run e2e            # Playwright, support site (starts its own local server with
                        # test-only secrets, so no .dev.vars is needed; needs
                        # `npx playwright install chromium` or PW_CHROMIUM_PATH)

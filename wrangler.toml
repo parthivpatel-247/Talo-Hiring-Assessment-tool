@@ -93,6 +93,20 @@ SCENARIO_MARKS = "5"
 PART2_MARKS = "5"
 PART3_MARKS = "5"
 ANALYSIS_BATCH_SIZE = "4"
+# Grading: candidates per "Grade" call, and how many of them are graded at once.
+# 2 keeps one call at ~35 D1 queries and 10 OpenAI calls, inside the Free plan's 50
+# of each (4 was ~57 queries). The admin page runs several calls at once, so a cohort
+# still grades quickly. test-limits/support-limits.test.ts measures this.
+GRADING_BATCH_SIZE = "2"
+GRADING_CONCURRENCY = "2"
+# Resumes: files per upload request (the admin page sends 10 at a time), and how many
+# are stored at once. 20 in one request was ~66 D1 statements.
+MAX_UPLOAD_FILES = "10"
+RESUME_UPLOAD_CONCURRENCY = "5"
+# Resume parsing: resumes per "parse" call and how many are read at once (10 in one
+# call was 50 statements; the page runs several calls at once).
+RESUME_PROCESS_BATCH = "4"
+RESUME_PARSE_CONCURRENCY = "4"
 # College names for candidate segregation (rename these to the real colleges).
 COLLEGES = "College Name 1"
 # Wall-clock grace beyond a part's timed duration before an abandoned attempt
