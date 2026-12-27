@@ -154,6 +154,33 @@
             </div>
             <div class="notice warn hidden" id="bank-short" role="status" style="margin:0 20px 18px"></div>
           </section>
+          <section class="card mgr-only" id="mail-card">
+            <div class="card-head">
+              <div>
+                <h2>Emails to candidates</h2>
+                <p class="muted" style="margin:4px 0 0;font-size:13px">Invite students, remind them, and tell them the result. Each email goes to a student once; Send works in small batches until everyone waiting has it.</p>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="notice warn hidden" id="mail-off" style="margin:0 0 12px"></div>
+              <div class="chips-row" id="mail-kinds" role="tablist" aria-label="Which email"></div>
+              <div style="height:12px"></div>
+              <label class="field" for="mail-subject">Subject</label>
+              <input type="text" id="mail-subject" maxlength="200" />
+              <div style="height:10px"></div>
+              <label class="field" for="mail-body">Message</label>
+              <textarea id="mail-body" rows="10" maxlength="5000"></textarea>
+              <p class="muted" style="margin:6px 0 0;font-size:12.5px">Filled in for each student: <code>{name}</code> first name, <code>{fullname}</code>, <code>{email}</code>, <code>{college}</code>, <code>{link}</code> the test page (<span id="mail-link"></span>).</p>
+              <div class="btn-row">
+                <button id="mail-save" class="secondary">Save text</button>
+                <button id="mail-default" class="secondary">Use the default text</button>
+                <button id="mail-preview-btn" class="secondary">Preview</button>
+                <button id="mail-send" class="primary">Send</button>
+              </div>
+              <div id="mail-preview" class="notice hidden" style="white-space:pre-wrap"></div>
+              <div id="mail-status" class="notice hidden" role="status"></div>
+            </div>
+          </section>
           <div class="stats" id="stats"></div>
 
           <section class="card" id="analysis-card">
@@ -607,7 +634,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=70"></script>
+  <script src="/admin/admin.js?v=71"></script>
   <script src="/admin/live.js?v=5"></script>
 </body>
 </html>

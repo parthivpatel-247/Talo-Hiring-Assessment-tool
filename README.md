@@ -146,7 +146,7 @@ Both teams use the same secrets.
 | `OPENAI_BASE_URL` | no | Local testing only: send OpenAI calls to a local stand-in. Unset in production and when running tests. |
 | `GOOGLE_CLIENT_ID` | no | Google sign-in for staff: the OAuth client id. With `GOOGLE_CLIENT_SECRET`, shows "Continue with Google". |
 | `GOOGLE_CLIENT_SECRET` | no | Google sign-in for staff: the OAuth client secret. |
-| `EMAIL_PROVIDER` | no | `resend` or `sendgrid`, to email invite links. Unset = copy the link and send it yourself. |
+| `EMAIL_PROVIDER` | no | `resend` or `sendgrid`: staff invite links and sign-in codes, and emails to candidates. Unset = copy invite links yourself; no candidate emails. |
 | `EMAIL_FROM` | no | Sender for those emails, on a domain verified with the provider, e.g. `Talo by Hevo <talo@yourcompany.com>`. |
 | `EMAIL_API_KEY` | no | The email provider's API key. |
 
@@ -245,6 +245,32 @@ These work with nothing extra set up (no Google, no email provider).
 - Only a hash of each link's secret is stored. Without an email provider, copy the
   link and send it (for example on Slack); with one, it is emailed too. Opening
   too many wrong links from one network pauses that network for 15 minutes.
+
+## Emails to candidates (optional)
+
+With an email provider set (`EMAIL_PROVIDER`, `EMAIL_FROM`, `EMAIL_API_KEY`, as for
+staff email codes), a manager can email the team's campus candidates from **Overview →
+Emails to candidates**:
+
+| Email | Goes to |
+|---|---|
+| Invite | students who haven't started (their resume is uploaded and the email read) |
+| Reminder | students who still haven't started |
+| Result: shortlisted | students marked Shortlisted |
+| Result: not selected | students marked Rejected |
+
+- **Each email goes to a student once.** Pressing Send again, or two managers at once,
+  never sends it twice (`candidate_mail`, one row per student and email). A send the
+  provider refused can go again after 10 minutes.
+- **The text** is Talo's default until a manager edits and saves it (per team, in
+  `settings`). `{name}`, `{fullname}`, `{email}`, `{college}` and `{link}` (the team's
+  test page) are filled in per student; **Preview** shows the first student's email
+  and sends nothing. The default invite has a `[date and time]` gap; Send refuses until
+  it is filled in.
+- **Batches:** 15 students per request (one email is one subrequest; Free plan: 50),
+  repeated by the page until nobody is left. The Activity log records each batch.
+- The records are deleted with the candidate (and by the 15-day clean-up). Check the
+  sender domain is verified with the provider first, or emails may land in spam.
 
 ## Google sign-in and email codes for staff (optional)
 

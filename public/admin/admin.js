@@ -286,7 +286,89 @@ async function loadConfig({ preserveEdits = false } = {}) {
   }
   if (!IS_DOCS) renderSupportLength(preserveEdits);
   renderFeatures(preserveEdits);
+  if (IS_MANAGER) loadMail(preserveEdits);
 }
+
+// ---- Emails to candidates (Overview, manager only; src/routes/admin-mail.ts) ----
+const MAIL_LABEL = { invite: 'Invite', reminder: 'Reminder', shortlisted: 'Result: shortlisted', rejected: 'Result: not selected' };
+const MAIL_WHO = { invite: "haven't been invited", reminder: "haven't started", shortlisted: 'shortlisted, not told yet', rejected: 'rejected, not told yet' };
+let MAIL = null, MAIL_KIND = 'invite', mailSending = false;
+function mailDirty() {
+  const k = MAIL && MAIL.kinds.find((x) => x.kind === MAIL_KIND);
+  return !!k && ($('mail-subject').value !== k.subject || $('mail-body').value !== k.body);
+}
+async function loadMail(preserveEdits) {
+  if (!$('mail-card')) return;
+  try { MAIL = await api('/api/admin/candidate-mail'); } catch { return; }
+  renderMail(preserveEdits && (mailDirty() || $('mail-card').contains(document.activeElement)));
+}
+function renderMail(keepText) {
+  if (!MAIL) return;
+  const off = $('mail-off');
+  off.classList.toggle('hidden', MAIL.configured);
+  off.textContent = MAIL.configured ? '' : "Email isn't set up for Talo yet, so nothing can be sent. You can still write and preview the emails. To send them, set EMAIL_PROVIDER, EMAIL_FROM and EMAIL_API_KEY (README, \"Emails to candidates\").";
+  $('mail-kinds').innerHTML = MAIL.kinds.map((k) =>
+    `<button class="fchip ${k.kind === MAIL_KIND ? 'on' : ''}" data-mail-kind="${k.kind}" role="tab" aria-selected="${k.kind === MAIL_KIND}">${escapeHtml(MAIL_LABEL[k.kind])} <span class="fchip-n">${num(k.waiting)}</span></button>`).join('');
+  $('mail-link').textContent = MAIL.link;
+  const k = MAIL.kinds.find((x) => x.kind === MAIL_KIND);
+  if (!keepText) { $('mail-subject').value = k.subject; $('mail-body').value = k.body; }
+  const send = $('mail-send');
+  send.textContent = k.waiting ? `Send to ${k.waiting} student${k.waiting === 1 ? '' : 's'}` : 'Nobody waiting';
+  send.disabled = mailSending || !MAIL.configured || !k.waiting;
+  send.title = !MAIL.configured ? 'Email is not set up' : (k.waiting ? `${k.waiting} student(s) ${MAIL_WHO[k.kind]}` : `Nobody is waiting for this email (${k.sent} already sent)`);
+}
+if ($('mail-kinds')) $('mail-kinds').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mail-kind]'); if (!b || mailSending) return;
+  if (mailDirty() && !confirm('Leave this email without saving your changes?')) return;
+  MAIL_KIND = b.dataset.mailKind;
+  $('mail-preview').classList.add('hidden'); $('mail-status').classList.add('hidden');
+  renderMail(false);
+});
+async function saveMailText(reset) {
+  const body = reset ? { kind: MAIL_KIND, subject: '', body: '' } : { kind: MAIL_KIND, subject: $('mail-subject').value, body: $('mail-body').value };
+  await api('/api/admin/candidate-mail/template', { method: 'PUT', body: JSON.stringify(body) });
+  MAIL = await api('/api/admin/candidate-mail');
+  renderMail(false);
+}
+if ($('mail-save')) $('mail-save').addEventListener('click', async () => {
+  try { await saveMailText(false); setNotice('mail-status', 'Saved.', 'ok'); } catch (e) { setNotice('mail-status', e.message, 'warn'); }
+});
+if ($('mail-default')) $('mail-default').addEventListener('click', async () => {
+  if (!confirm(`Replace the ${MAIL_LABEL[MAIL_KIND].toLowerCase()} text with Talo's default?`)) return;
+  try { await saveMailText(true); setNotice('mail-status', 'Back to the default text.', 'ok'); } catch (e) { setNotice('mail-status', e.message, 'warn'); }
+});
+if ($('mail-preview-btn')) $('mail-preview-btn').addEventListener('click', async () => {
+  try {
+    if (mailDirty()) await saveMailText(false);
+    const p = await api('/api/admin/candidate-mail/preview', { method: 'POST', body: JSON.stringify({ kind: MAIL_KIND }) });
+    const el = $('mail-preview');
+    el.className = 'notice';
+    el.textContent = `${p.example ? 'Example (nobody is waiting for this email): ' : ''}To: ${p.to}\nSubject: ${p.subject}\n\n${p.text}`;
+  } catch (e) { setNotice('mail-status', e.message, 'warn'); }
+});
+if ($('mail-send')) $('mail-send').addEventListener('click', async () => {
+  const k = MAIL && MAIL.kinds.find((x) => x.kind === MAIL_KIND); if (!k || !k.waiting) return;
+  if (mailDirty() && !confirm('Your changes to the text are not saved. Save them and send?')) return;
+  if (!confirm(`Send "${MAIL_LABEL[MAIL_KIND]}" to ${k.waiting} student${k.waiting === 1 ? '' : 's'} who ${MAIL_WHO[MAIL_KIND]}? Each student gets it once.`)) return;
+  mailSending = true; renderMail(true);
+  let sent = 0, failed = 0;
+  try {
+    if (mailDirty()) await saveMailText(false);
+    for (let round = 0; round < 200; round++) {
+      const r = await api('/api/admin/candidate-mail/send', { method: 'POST', body: JSON.stringify({ kind: MAIL_KIND }) });
+      sent += r.sent; failed += r.failed;
+      setNotice('mail-status', `Sending… ${sent} sent${failed ? `, ${failed} failed` : ''}${r.remaining ? `, ${r.remaining} to go` : ''}.`);
+      if (!r.remaining || (r.sent === 0 && r.failed === 0)) break;
+    }
+    setNotice('mail-status', `Done: ${sent} sent${failed ? `, ${failed} failed. Failed ones can be sent again after 10 minutes (Activity log has the totals).` : '.'}`, failed ? 'warn' : 'ok');
+  } catch (e) {
+    setNotice('mail-status', `Stopped after ${sent} sent: ${e.message}`, 'warn');
+  } finally {
+    mailSending = false;
+    try { MAIL = await api('/api/admin/candidate-mail'); } catch { /* keep the old counts */ }
+    renderMail(false);
+  }
+});
 
 // ---- Assessment settings (both sites, manager only) ----
 // Support: every switch. Writers: two parts, word limits and the question order are

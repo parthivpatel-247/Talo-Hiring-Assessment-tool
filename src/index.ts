@@ -10,6 +10,7 @@ import { purgeSigninLeftovers } from './lib/signin';
 import { isMultiTeam, teamEnv } from './lib/teams';
 import { ensureFileTable } from './lib/files';
 import { newId } from './lib/db';
+import { ensureMailSchema } from './routes/admin-mail';
 import { handleLiveTestRoute } from './routes/live-test';
 
 export default {
@@ -110,7 +111,8 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
   // Every table that holds a candidate's data, so nothing lingers past
   // DATA_RETENTION_DAYS (retention contract). One batch = one transaction.
   const sub = "SELECT id FROM candidates WHERE created_at < datetime('now', ?)";
-  const tables = ['interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  await ensureMailSchema(env);
+  const tables = ['candidate_mail', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

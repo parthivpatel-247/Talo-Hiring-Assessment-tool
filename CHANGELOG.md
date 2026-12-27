@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.7.8 · Dec 2026
+
+- **Emails to candidates** (Overview, managers, both teams): invite, reminder, and the
+  result (shortlisted or not selected), with editable texts and a preview. Each email
+  goes to a student once, in batches inside the Free plan's limits, through the same
+  email provider as staff sign-in. README, "Emails to candidates".
+
 ## v1.7.7 · Dec 2026
 
 - **Staging site**: `talo-staging.hevo-talo.workers.dev`, with its own databases,

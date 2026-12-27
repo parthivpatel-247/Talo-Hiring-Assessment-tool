@@ -16,6 +16,7 @@ import { isDocs } from '../lib/team';
 import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
 import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
 import { handleLiveAdminRoute } from './admin-live';
+import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
@@ -716,6 +717,11 @@ export async function handleAdminRoute(
   // Live interviews (Support): hiring roles, the case bank, the AI prompts and the candidates. See admin-live*.ts.
   const liveRes = await handleLiveAdminRoute(request, env, mainEnv, path, actx, audit);
   if (liveRes) return liveRes;
+
+  // Emails to campus candidates: invite, reminder, result (both teams, manager only). See admin-mail.ts.
+  if (path.startsWith('/api/admin/candidate-mail')) {
+    return (await handleCandidateMailRoute(request, env, path, role, await adminWho(mainEnv, request), audit))!;
+  }
 
   // Open / close the test (both sites, manager only). Closed = nobody NEW can start;
   // candidates already in the test carry on. Writers starts closed, support open.
@@ -1495,7 +1501,9 @@ export async function handleAdminRoute(
       catch { return json({ error: 'Could not delete the resume file just now. Nothing was deleted; please try again.' }, { status: 502 }); }
     }
     await ensurePart3Schema(env);
+    await ensureMailSchema(env);
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM candidate_mail WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM part3_answers WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM part2_answers WHERE candidate_id = ?').bind(id),

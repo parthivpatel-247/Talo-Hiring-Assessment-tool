@@ -1,7 +1,7 @@
 # What Talo keeps, and for how long
 
 *An internal description of how Talo handles personal data, from the code as of
-v1.7.6. It is a starting point for Hevo's privacy notice, not legal advice: have
+v1.7.8. It is a starting point for Hevo's privacy notice, not legal advice: have
 whoever owns privacy at Hevo review it before anything is published to students.*
 
 ## Whose data
@@ -21,6 +21,7 @@ whoever owns privacy at Hevo review it before anything is published to students.
 | AI marks, reasons and deductions; manual marks; shortlist or reject | grading and the team | 15 days |
 | Interview questions written for them | AI, from their resume and answers | 15 days |
 | Activity log entries about them (who changed what) | the admin | 15 days |
+| Which emails Talo sent them (invite, reminder, result) and when | Emails to candidates | 15 days |
 
 **How the 15 days work.** Every night (03:00 UTC) Talo deletes every candidate whose
 resume was uploaded more than 15 days earlier, with everything in the table above,
@@ -71,8 +72,9 @@ and clears old counters nightly.
   probes and interview questions) and candidates' answers with the questions (to
   suggest marks). Talo calls OpenAI's API from the server only; what OpenAI keeps is
   set by Hevo's API agreement with OpenAI, which the account owner should confirm.
-- **Resend or SendGrid**, if an email provider is set up: staff email addresses, for
-  sign-in codes and invites.
+- **Resend or SendGrid**, if an email provider is set up: staff email addresses (for
+  sign-in codes and invites) and, when a manager sends them, campus candidates' names
+  and email addresses with the invite, reminder or result email.
 
 ## Who can see it
 

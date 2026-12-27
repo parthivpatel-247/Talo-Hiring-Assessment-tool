@@ -196,6 +196,31 @@ describe('support site stays inside Cloudflare Workers Free limits', () => {
     expect(parseCalls).toBeGreaterThan(1);
   }, 180_000);
 
+  it('emailing the cohort stays under the per-request limits', async () => {
+    fetchMock.get('https://api.resend.com').intercept({ path: '/emails', method: 'POST' })
+      .reply(200, () => { current.fetches++; return '{"id":"x"}'; }).persist();
+    await env.DB.prepare("UPDATE candidates SET status = 'part2_ready' WHERE id IN (SELECT id FROM candidates LIMIT 40)").run();
+    const mailEnv = { ...supportEnv, EMAIL_PROVIDER: 'resend', EMAIL_FROM: 'Talo <t@test.local>', EMAIL_API_KEY: 'k' };
+    const mcall = async (path: string, init: RequestInit) => {
+      current = fresh();
+      const ctx = createExecutionContext();
+      const res = await worker.fetch(new Request('https://support.test' + path, init), mailEnv, ctx);
+      await waitOnExecutionContext(ctx);
+      return { res, m: current };
+    };
+    await mcall('/api/admin/candidate-mail/template', { method: 'PUT', headers: { Cookie: admin, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'invite', subject: 'Your test', body: 'Hi {name}, Friday 10:00: {link}' }) });
+    const g = await mcall('/api/admin/candidate-mail', { headers: { Cookie: admin } });
+    record('admin: email card (counts)', g.m);
+    let left = 1, calls = 0;
+    while (left > 0 && calls < 10) {
+      const r = await mcall('/api/admin/candidate-mail/send', post(admin, { kind: 'invite' }));
+      record('admin: send emails (one call)', r.m);
+      left = (await r.res.json<any>()).remaining; calls++;
+    }
+    expect(left).toBe(0);
+    expect(calls).toBeGreaterThan(1);
+  });
+
   it('the daily retention purge uses a fixed number of queries for any cohort size', async () => {
     await env.DB.prepare("UPDATE candidates SET created_at = datetime('now', '-30 days')").run();
     current = fresh();

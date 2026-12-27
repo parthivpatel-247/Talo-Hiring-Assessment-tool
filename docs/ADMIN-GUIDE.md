@@ -22,8 +22,10 @@ Button and card names below are as they appear on the page.
    save.
 4. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so
    candidates can be grouped and filtered.
-5. **Send candidates the guide.** `docs/CANDIDATE-GUIDE.md` is written to be pasted
-   into the invitation email.
+5. **Tell the candidates.** `docs/CANDIDATE-GUIDE.md` is written to be pasted into the
+   invitation email. With an email provider set up, Talo can send it for you once the
+   resumes are in: **Overview → Emails to candidates → Invite** (add the date and time
+   to the text first, and **Preview** before you send).
 
 ## The day before
 
@@ -67,7 +69,8 @@ Button and card names below are as they appear on the page.
    their tab switches. AI marks can be wrong: a manager can change one answer's mark,
    or the final total, with a reason (**manual marks**). The AI's mark stays visible,
    and grading again never overwrites a manual mark.
-3. **Decide.** **Shortlist** or **Reject**. On Support, shortlisting can write an
+3. **Decide.** **Shortlist** or **Reject**. **Emails to candidates** can then tell each
+   student their result (each student gets it once). On Support, shortlisting can write an
    interview guide from the student's resume and answers (Assessment settings, "AI
    interview guide on shortlist").
 4. **Export.** **Export summary** (one row per student) or **Export full detail** (one
