@@ -61,22 +61,31 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
     "SELECT id, category FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario') ORDER BY created_at, rowid"
   ).all<{ id: string; category: string }>()).results ?? [];
   const pinned = (cat: string) => pinnedRows.filter((r) => r.category === cat).map((r) => r.id);
+  // The optional Part 1 questions of all four types in ONE read (one counter row each),
+  // instead of one read per type: the draw below picks from it per type.
+  const pool = (await env.DB.prepare(
+    `SELECT qb.id AS id, qb.category AS category, COALESCE(u.uses, 0) AS uses
+     FROM question_bank qb
+     LEFT JOIN question_usage u ON u.question_id = qb.id
+     WHERE qb.category IN ('sql','python','dsa','scenario') AND qb.active = 1 AND qb.deleted_at IS NULL
+       AND COALESCE(qb.required, 0) = 0 AND COALESCE(qb.part, 1) = 1`
+  ).all<{ id: string; category: string; uses: number }>()).results ?? [];
   const pinnedPicked: string[] = [];
   const drawnPicked: string[] = [];
-  const draw = async (cat: 'sql' | 'python' | 'dsa' | 'scenario', count: number) => {
+  const draw = (cat: 'sql' | 'python' | 'dsa' | 'scenario', count: number) => {
     const must = pinned(cat).slice(0, count);
     if (pinned(cat).length > count) {
       throw new SupportPart1TooSmall(`${cat.toUpperCase()} has ${pinned(cat).length} questions every candidate must get, but each candidate gets only ${count}. Raise the ${cat.toUpperCase()} count in Assessment length or untick some.`);
     }
-    const drawn = await pickLeastUsed(env, cat, count - must.length, seen, true, 1);
+    const drawn = pickFromPool(pool.filter((q) => q.category === cat), count - must.length, seen);
     pinnedPicked.push(...must);
     drawnPicked.push(...drawn);
     return [...must, ...drawn];
   };
-  const sqlIds = await draw('sql', sqlCount);
-  const pyIds = await draw('python', pyCount);
-  const dsaIds = await draw('dsa', dsaCount);
-  const scenarioIds = await draw('scenario', scenarioCount);
+  const sqlIds = draw('sql', sqlCount);
+  const pyIds = draw('python', pyCount);
+  const dsaIds = draw('dsa', dsaCount);
+  const scenarioIds = draw('scenario', scenarioCount);
 
   if (sqlIds.length < sqlCount || pyIds.length < pyCount || dsaIds.length < dsaCount || scenarioIds.length < scenarioCount) {
     throw new SupportPart1TooSmall(
@@ -92,15 +101,15 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   const ordered = features.pinnedLast
     ? [...shuffle(drawnPicked), ...pinnedRows.map((r) => r.id).filter((id) => pinnedPicked.includes(id))]
     : shuffle(picked);
-  // Each row goes in only if its position is still free, so overlapping
-  // prepare/start calls can't give one candidate two sets (each batch is one
-  // transaction, so a later batch sees the earlier one's rows). Migration 0017
-  // backs this with UNIQUE(candidate_id, position).
-  const stmt = env.DB.prepare(
+  // The whole set goes in as ONE statement, and only if the candidate has no set yet,
+  // so overlapping prepare/start calls can't give one candidate two sets (the
+  // statement is atomic; migration 0017's UNIQUE(candidate_id, position) backs it
+  // up). json_each keeps the order: key 0 is position 0.
+  await env.DB.prepare(
     `INSERT OR IGNORE INTO part1_assignments (candidate_id, question_id, position)
-     SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM part1_assignments WHERE candidate_id = ? AND position = ?)`
-  );
-  await env.DB.batch(ordered.map((qId, i) => stmt.bind(candidateId, qId, i, candidateId, i)));
+     SELECT ?, j.value, CAST(j.key AS INTEGER) FROM json_each(?) AS j
+     WHERE NOT EXISTS (SELECT 1 FROM part1_assignments WHERE candidate_id = ?)`
+  ).bind(candidateId, JSON.stringify(ordered), candidateId).run();
   // Book-keep only what was actually kept (a losing overlapping call keeps nothing).
   const kept = await env.DB.prepare('SELECT question_id FROM part1_assignments WHERE candidate_id = ?')
     .bind(candidateId)
@@ -111,18 +120,8 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   // Record everything this candidate has now seen (so a future retake excludes it),
   // and bump the per-question usage counter for questions NEW to this candidate —
   // the counter is "distinct students who have seen it", so a top-up repeat of a
-  // question they already saw doesn't count twice.
-  try {
-    const fresh = chosen.filter((qId) => !seen.has(qId));
-    const seenStmt = env.DB.prepare('INSERT OR IGNORE INTO part1_seen (candidate_id, question_id) VALUES (?, ?)');
-    const usageStmt = env.DB.prepare(
-      'INSERT INTO question_usage (question_id, uses) VALUES (?, 1) ON CONFLICT(question_id) DO UPDATE SET uses = uses + 1'
-    );
-    await env.DB.batch([
-      ...chosen.map((qId) => seenStmt.bind(candidateId, qId)),
-      ...fresh.map((qId) => usageStmt.bind(qId)),
-    ]);
-  } catch { /* best effort — never block the assessment over history bookkeeping */ }
+  // question they already saw doesn't count twice. Two statements in all.
+  await recordSeen(env, candidateId, chosen, seen);
 }
 
 /**
@@ -176,8 +175,12 @@ async function pickLeastUsed(
   )
     .bind(...binds)
     .all<{ id: string; uses: number }>();
-  const pool = rows.results ?? [];
+  return pickFromPool(rows.results ?? [], count, exclude);
+}
 
+/** The least-used rotation itself, on a pool already read (see pickLeastUsed). */
+function pickFromPool(pool: { id: string; uses: number }[], count: number, exclude: Set<string>): string[] {
+  if (count <= 0) return [];
   // Lower key wins. The integer usage dominates; the random fraction only breaks
   // ties within the same usage count.
   const keyOf = (uses: number) => Number(uses) + Math.random();
