@@ -10,7 +10,7 @@ switch team in the admin:
 
 | Team | Who | Test | Candidate page | Data |
 |---|---|---|---|---|
-| Support | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank; live interviews for experienced hires | `/` | `campus-hiring-assessment-db` |
+| Support | Customer support / engineering | One closed-book section: SQL, Python, DSA and real-world scenario questions, drawn per candidate from the bank; live interviews for experienced hires | `/test/` | `campus-hiring-assessment-db` |
 | Writers | Documentation / technical writers | Part 1 closed book (grammar and editing), Part 2 open book (a writing task with a reference PRD) | `/writers/` | `talo-docs-db` |
 
 Until 26 Nov 2026 the Writers team had its own site, `talo-docs`; it has been shut
@@ -69,6 +69,14 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   full detail), and interview guides built from each candidate's resume and answers
   (support).
 
+## Product site
+
+`/` is the public Talo site (`public/index.html`, `site.css`, `site.js`): what Talo is,
+how a drive works, the teams, privacy, and candidates' questions, with two doors:
+**Take your assessment** (`/test/`) and **Staff sign in** (`/admin/`). Until 27 Dec
+2026 the Support candidate page was at `/`; it is now `/test/`, and the site's first
+button sends anyone who follows an old link there. Invite emails link to `/test/`.
+
 ## Look (Ledger)
 
 Every page uses the Talo design system's Ledger look: ink blue on white, mint for good news, IBM Plex Sans (and
@@ -80,7 +88,8 @@ runs the same small inline theme script, so `public/_headers` allows one script 
 - **Admin:** a left sidebar (team, views, who you are), the page title above, cards up to 1240px wide. Live interviews
   has tabs (Candidates, Hiring roles, Case bank, AI prompts); on a wide screen the selected candidate sits beside the
   list; marking opens as a page of its own with a breadcrumb, your score pinned at the top and a tab per case.
-- **Candidate pages** (`/`, `/writers/`, `/live/`): one centred column, the timer as a plain box, no gradients.
+- **Candidate pages** (`/test/`, `/writers/`, `/live/`): one centred column, the timer as a plain box, no gradients.
+- **Product site** (`/`): the same tokens in `public/site.css`.
 
 ## Technology stack
 
@@ -326,7 +335,7 @@ as the recovery login. The shared panel login (`PANEL_EMAIL`) never links to Goo
 npm run dev            # both teams: http://127.0.0.1:8787
 ```
 
-Open `/` for the Support candidate page, `/writers/` for the Writers one, and
+Open `/` for the product site, `/test/` for the Support candidate page, `/writers/` for the Writers one, and
 `/admin/` for the admin (switch team at the top of the sidebar). Sign in with
 `ADMIN_EMAIL` from `wrangler.toml` and the `ADMIN_PASSWORD` from your `.dev.vars`.
 Candidates can sign in only after their resume is uploaded (or a candidate row is

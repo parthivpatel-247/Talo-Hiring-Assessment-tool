@@ -141,7 +141,7 @@ export function render(t: Template, r: Recipient, link: string): { subject: stri
 }
 
 function candidateLink(request: Request, env: Env): string {
-  return new URL(request.url).origin + (isDocs(env) ? '/writers/' : '/');
+  return new URL(request.url).origin + (isDocs(env) ? '/writers/' : '/test/');
 }
 
 export async function handleCandidateMailRoute(

@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 // Driven through Part 1 on a fresh candidate (login is allowed because the test
 // hasn't started yet; starting Part 1 begins the clock).
 test('reloading during a timed section auto-closes the assessment', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/test/');
   await page.fill('#login-email', 'p3@e2e.com');
   await page.click('#login-btn');
 

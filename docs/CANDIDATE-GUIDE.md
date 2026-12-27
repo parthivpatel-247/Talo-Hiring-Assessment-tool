@@ -13,7 +13,7 @@ our assessment site, Talo.
 
 **When:** [date, start time]
 **Where:** [room, or "from your own laptop"]
-**Link:** [https://talo.hevo-talo.workers.dev/ for Support roles, or https://talo.hevo-talo.workers.dev/writers/ for writing roles]
+**Link:** [https://talo.hevo-talo.workers.dev/test/ for Support roles, or https://talo.hevo-talo.workers.dev/writers/ for writing roles]
 
 ### What you need
 

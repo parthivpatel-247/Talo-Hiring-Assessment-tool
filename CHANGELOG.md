@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.0 · Dec 2026
+
+- **Product site at `/`**: what Talo is, how a drive works, the teams, privacy, and
+  candidates' questions, in the Ledger look, light and dark, desktop and phone.
+- **The Support candidate page moved to `/test/`.** The site's first button is "Take
+  your assessment", for anyone with an old link; invite emails link to `/test/`.
+  `/writers/`, `/admin/` and `/live/` are unchanged.
+
 ## v1.7.11 · Dec 2026
 
 - **Multiple-choice questions** on the Support test (type MCQ): 2 to 6 options, one

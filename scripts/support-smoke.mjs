@@ -24,7 +24,7 @@ const api = (page, path, method = 'GET', body) => page.evaluate(async ([p, m, b]
 }, [path, method, body]);
 
 async function signIn(page, email) {
-  await page.goto(BASE + '/');
+  await page.goto(BASE + '/test/');
   await page.fill('#login-email', email);
   await page.click('#login-btn');
 }

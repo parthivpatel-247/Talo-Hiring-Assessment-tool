@@ -102,7 +102,7 @@ Do it when no writers test is running.
    - `/admin/` → sign in → switch to **Writers hiring** → the writers students,
      questions and settings are there.
    - A writers staff member signs in with their old writers password.
-   - `/writers/` opens the writing test; `/` still opens the support test.
+   - `/writers/` opens the writing test; `/` still opens the support test (since 27 Dec 2026: `/test/`; `/` is the product site).
    - Open the writers test again (Overview → Test status) when you are ready.
 6. **Delete the talo-docs Worker** (after step 5 checks out):
    ```bash

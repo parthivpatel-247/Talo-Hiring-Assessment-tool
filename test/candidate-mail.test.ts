@@ -69,7 +69,7 @@ describe('Emails to candidates', () => {
   it('shows who each email would reach, and the default texts', async () => {
     const r = await (await call('/api/admin/candidate-mail', get(mgr))).json<any>();
     expect(r.configured).toBe(true);
-    expect(r.link).toBe('https://talo.test/');
+    expect(r.link).toBe('https://talo.test/test/');
     const by = Object.fromEntries(r.kinds.map((k: any) => [k.kind, k]));
     expect(by.invite.waiting).toBe(2);
     expect(by.reminder.waiting).toBe(2);
@@ -94,9 +94,9 @@ describe('Emails to candidates', () => {
     expect(sent.map((m) => m.to).sort()).toEqual(['asha@x.com', 'ben@x.com']);
     const asha = sent.find((m) => m.to === 'asha@x.com')!;
     expect(asha.text).toContain('Hi Asha,');
-    expect(asha.text).toContain('https://talo.test/');
+    expect(asha.text).toContain('https://talo.test/test/');
     expect(asha.text).toContain('(asha@x.com)');
-    expect(asha.html).toContain('<a href="https://talo.test/">https://talo.test/</a>');
+    expect(asha.html).toContain('<a href="https://talo.test/test/">https://talo.test/test/</a>');
     expect(asha.key).toBe('talo-candidate-mail/a1/invite');
     // Again: nobody left, nothing sent.
     sent = [];
@@ -152,7 +152,7 @@ describe('Emails to candidates', () => {
     expect(p.example).toBe(false);
     expect(p.to).toBe('asha@x.com');
     expect(p.subject).toBe('Test on Friday, Asha');
-    expect(p.text).toBe('Hi Asha Kumar from : https://talo.test/');
+    expect(p.text).toBe('Hi Asha Kumar from : https://talo.test/test/');
     expect(sent).toHaveLength(0); // a preview sends nothing
     expect((await put({ kind: 'invite', subject: '', body: 'x' })).status).toBe(400);
     expect((await put({ kind: 'nope', subject: 's', body: 'b' })).status).toBe(400);

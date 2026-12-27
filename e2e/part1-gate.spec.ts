@@ -7,7 +7,7 @@ import { test, expect } from '@playwright/test';
 // covered by the unit suite; this checks the pre-start screens, that no question is in
 // the page before the start, and that all 5 arrive once it starts.
 test('Assessment shows the single-part intro and the full-screen gate, and sends the 5 questions only at the start', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/test/');
   await page.fill('#login-email', 'p4@e2e.com');
   await page.click('#login-btn');
 

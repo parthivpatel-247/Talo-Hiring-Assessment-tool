@@ -38,7 +38,7 @@ Button and card names below are as they appear on the page.
 2. **Check the emails.** Fix any email the AI read wrongly or couldn't find
    (scanned PDFs have no text to read). A wrong email means a student who can't sign
    in on the day.
-3. **Try it yourself.** Upload your own resume, sign in at `/` (Support) or
+3. **Try it yourself.** Upload your own resume, sign in at `/test/` (Support) or
    `/writers/` (Writers) and look at the rules page. Don't press Begin unless you
    want to use up a test; **Delete** the row afterwards.
 

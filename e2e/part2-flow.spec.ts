@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 // restructure: the overview describes one part covering all sections, and the old
 // multi-part / "open book" wording is gone.
 test('overview describes a single closed-book part, not multiple parts', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/test/');
   await page.fill('#login-email', 'p1@e2e.com');
   await page.click('#login-btn');
 
