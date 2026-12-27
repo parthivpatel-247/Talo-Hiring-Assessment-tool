@@ -1,7 +1,7 @@
 # What Talo keeps, and for how long
 
 *An internal description of how Talo handles personal data, from the code as of
-v1.7.8. It is a starting point for Hevo's privacy notice, not legal advice: have
+v1.7.9. It is a starting point for Hevo's privacy notice, not legal advice: have
 whoever owns privacy at Hevo review it before anything is published to students.*
 
 ## Whose data
@@ -45,10 +45,12 @@ switches, copy and paste attempts), marks, verdicts and the decision. When the t
 starts, Talo also records the browser's user agent and the **IP address** it was
 taken from.
 
-**Kept until a manager removes the candidate** (**Live interviews**, the candidate's
-remove button). Removing them deletes all of the above, their tests and the log of
-AI calls made for them. There is no automatic deletion yet: Hevo should decide a
-retention period for this data (open item in the project doc).
+**Kept for 180 days after the last activity on the candidate**: any change to them
+(the decision included), a test issued, started or handed in, a mark or a verdict.
+Every night Talo then deletes all of the above, their tests and the log of AI calls
+made for them, and records it in the Activity log. The period is
+`LIVE_RETENTION_DAYS` in `wrangler.toml`. A manager can tick **Keep** on a candidate to
+hold them past it (recorded in the Activity log), or remove a candidate at any time.
 
 ## Staff
 

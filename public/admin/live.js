@@ -400,12 +400,14 @@
           </div>
           <div id="lcc-p-status" class="notice hidden"></div>
           <div id="lcc-probes-list">${c.probes.map(probeHtml).join('')}</div>
-        </div>`;
+        </div>
+        <div class="live-sec" id="lcc-keep"></div>`;
       $('live-c-card').classList.remove('hidden');
       $('live-split').classList.add('has-detail');
       $('lcc-close').addEventListener('click', () => { stopWatch(); closeMarking(); $('live-c-card').classList.add('hidden'); $('live-split').classList.remove('has-detail'); S.cOpen = null; renderCands(); });
       initTests(c, tests || []);
       renderDecision(c);
+      renderKeep(c);
       $('lcc-probes').addEventListener('click', () => makeProbes(c));
       if (edit) {
         $('lcc-edit').addEventListener('click', () => openCandEditor(c));
@@ -744,6 +746,21 @@
         await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}/decision`, { method: 'PUT', body: JSON.stringify({ decision: pick, note: $('ld-note').value }) });
         await refreshCands(); await openCand(c.id); setNotice('ld-status', 'Saved.', 'ok');
       } catch (e) { setNotice('ld-status', e.message, 'warn'); }
+    });
+  }
+
+  // Retention: deleted LIVE_RETENTION_DAYS after the last activity, unless a manager keeps them.
+  function renderKeep(c) {
+    const box = $('lcc-keep'); if (!box || c.retention_days == null) return;
+    const when = c.delete_after ? new Date(c.delete_after) : null;
+    const line = c.keep
+      ? `Kept: not deleted automatically.`
+      : `Deleted on ${when ? esc(when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })) : '…'}, ${c.retention_days} days after the last activity (any change, test, mark or decision moves it on).`;
+    box.innerHTML = `<h4>Data</h4><p class="muted" style="margin:0;font-size:12.5px">${line}</p>${S.c.canEdit ? `<label class="check-inline" style="margin-top:6px"><input type="checkbox" id="lcc-keep-chk" ${c.keep ? 'checked' : ''}/> <span>Keep this candidate past ${c.retention_days} days</span></label><div id="lcc-keep-status" class="notice hidden"></div>` : ''}`;
+    const chk = $('lcc-keep-chk'); if (!chk) return;
+    chk.addEventListener('change', async () => {
+      try { await api(`/api/admin/live/candidates/${encodeURIComponent(c.id)}/keep`, { method: 'POST', body: JSON.stringify({ keep: chk.checked }) }); await openCand(c.id); }
+      catch (e) { chk.checked = !chk.checked; setNotice('lcc-keep-status', e.message, 'warn'); }
     });
   }
 

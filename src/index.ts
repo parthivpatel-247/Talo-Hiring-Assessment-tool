@@ -11,6 +11,7 @@ import { isMultiTeam, teamEnv } from './lib/teams';
 import { ensureFileTable } from './lib/files';
 import { newId } from './lib/db';
 import { ensureMailSchema } from './routes/admin-mail';
+import { purgeExpiredLive } from './lib/live-retention';
 import { handleLiveTestRoute } from './routes/live-test';
 
 export default {
@@ -72,6 +73,8 @@ export default {
     ctx.waitUntil(isDocs(env) ? purgeExpiredDocs(env) : purgeExpiredCandidates(isMultiTeam(env) ? teamEnv(env, 'support') : env));
     // Both teams on one site: the Writers team's data has its own retention sweep.
     if (isMultiTeam(env)) ctx.waitUntil(purgeExpiredDocs(teamEnv(env, 'writers')).catch((err) => console.error('Writers retention purge failed:', err)));
+    // Live interviews (Support's database): LIVE_RETENTION_DAYS after the last activity.
+    ctx.waitUntil(purgeExpiredLive(isMultiTeam(env) ? teamEnv(env, 'support') : env).catch((err) => console.error('Live retention purge failed:', err)));
     // Old sign-in counters (both sites).
     ctx.waitUntil(purgeRateLimits(env).catch((err) => console.error('rate_limits purge failed:', err)));
     // Finished staff invites (both sites).

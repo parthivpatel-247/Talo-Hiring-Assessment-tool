@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.7.9 · Dec 2026
+
+- **Live-interview retention:** a live candidate and all their data is deleted 180
+  days after the last activity on them (`LIVE_RETENTION_DAYS`), unless a manager ticks
+  **Keep**. The candidate's page shows the date; the Activity log records each run.
+
 ## v1.7.8 · Dec 2026
 
 - **Emails to candidates** (Overview, managers, both teams): invite, reminder, and the

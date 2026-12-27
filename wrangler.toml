@@ -77,6 +77,9 @@ PART1_DURATION_MINUTES = "60"
 PART2_DURATION_MINUTES = "15"
 PART3_DURATION_MINUTES = "15"
 DATA_RETENTION_DAYS = "15"
+# Live interviews (Support): days after the last activity on a candidate before their
+# data is deleted; a manager can tick Keep on a candidate (src/lib/live-retention.ts).
+LIVE_RETENTION_DAYS = "180"
 # Per-student question mix for the single part (total = 5): 2 SQL + 1 Python + 1 DSA + 1 Scenario.
 SQL_QUESTIONS_PER_STUDENT = "2"
 PYTHON_QUESTIONS_PER_STUDENT = "1"
@@ -213,6 +216,7 @@ PART1_DURATION_MINUTES = "60"
 PART2_DURATION_MINUTES = "15"
 PART3_DURATION_MINUTES = "15"
 DATA_RETENTION_DAYS = "15"
+LIVE_RETENTION_DAYS = "180"
 SQL_QUESTIONS_PER_STUDENT = "2"
 PYTHON_QUESTIONS_PER_STUDENT = "1"
 DSA_QUESTIONS_PER_STUDENT = "1"

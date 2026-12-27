@@ -268,6 +268,10 @@ export async function ensureLiveSchema(env: Env): Promise<void> {
       await addColumnTo(env.DB, `ALTER TABLE live_candidates ADD COLUMN ${col}`);
     }
   });
+  // Retention: a manager can keep a candidate past LIVE_RETENTION_DAYS (src/lib/live-retention.ts).
+  await ensureOnce(env.DB, 'live.keep', async () => {
+    await addColumnTo(env.DB, 'ALTER TABLE live_candidates ADD COLUMN keep INTEGER NOT NULL DEFAULT 0');
+  });
 }
 
 /* ------------------------------------------------------------------ *

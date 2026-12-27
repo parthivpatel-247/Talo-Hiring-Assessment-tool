@@ -225,6 +225,9 @@ Support's hiring roles for experienced hires, brought over from Touchstone. All 
   - **Export CSV** (manager): one row per live test: times, tab switches, copy/paste attempts, score, each marker's score,
     verdict and on-call call, and the decision. Cells that would start a spreadsheet formula are made plain text.
   - Data: `live_marks`, `live_verdicts`, `live_ai_reviews`, and decision columns on `live_candidates` (added on first use).
+- **Retention:** a live candidate and everything about them (resume, tests, answers, marks, AI log) is deleted
+  180 days after the last activity on them (`LIVE_RETENTION_DAYS`), by the nightly clean-up, unless a manager ticks
+  **Keep** on the candidate. The candidate's page shows the date. Code: `src/lib/live-retention.ts`.
 
 ## Invites and reset links
 
@@ -428,8 +431,6 @@ Some columns are added at runtime by the Worker (never in a migration); see
 - **Resumes must be PDFs** with selectable text (no scanned images, no .docx).
 - **Part 3 (debugging questions)** exists in the database and grading code of the
   support site but has no candidate screens; it is not part of the current test.
-- **Live-interview data is never deleted automatically** (campus data goes after 15
-  days). See `docs/PRIVACY.md`.
 - **Keep this repository private.** It contains the support test's question bank
   with answer keys (`scripts/`, `src/lib/part3bank.ts`, and on the `v2` branch).
 

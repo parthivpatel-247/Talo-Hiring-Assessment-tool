@@ -85,7 +85,8 @@ A different flow from the campus test: one candidate at a time, on a call, marke
 interviewers. **Live interviews** in the sidebar: add the candidate with a hiring role
 and an interviewer, make resume probes, **Issue a test** (a link that works for 48
 hours), watch it live, then mark it. The README's "Live interviews" section has the
-details. Live-interview data is not deleted automatically.
+details. Live-interview data is deleted 180 days after the last activity on a
+candidate; tick **Keep** on a candidate to hold them longer.
 
 ## Where to look when you're unsure
 

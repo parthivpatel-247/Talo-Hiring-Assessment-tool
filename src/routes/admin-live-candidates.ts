@@ -27,6 +27,8 @@ import { deadlineOf, LIVE_GRACE_MS, normalizeProbes, PROBE_RESUME_CHARS, renderP
  *   POST   /api/admin/live/candidates/:id/probes   make the AI probes (manager or the assigned interviewer)
  */
 
+import { deleteAfterSql, liveRetentionDays } from '../lib/live-retention';
+
 export type AuditFn = (env: Env, action: string, candidateId: string | null, detail?: string) => Promise<void>;
 
 type CandRow = {
@@ -157,7 +159,7 @@ export async function handleLiveCandidateRoute(
     return json({ ok: true, id }, { status: 201 });
   }
 
-  const m = path.match(/^\/api\/admin\/live\/candidates\/([A-Za-z0-9_-]{1,64})(\/resume|\/probes)?$/);
+  const m = path.match(/^\/api\/admin\/live\/candidates\/([A-Za-z0-9_-]{1,64})(\/resume|\/probes|\/keep)?$/);
   if (!m) return json({ error: 'Not found' }, { status: 404 });
   const row = await env.DB.prepare('SELECT * FROM live_candidates WHERE id = ?').bind(m[1]).first<CandRow>();
   // An interviewer gets the same answer for someone else's candidate as for none at all.
@@ -168,8 +170,10 @@ export async function handleLiveCandidateRoute(
     const tests = (await env.DB.prepare('SELECT * FROM live_tests WHERE candidate_id = ? ORDER BY created_at DESC').bind(row.id).all<LiveTestRow>()).results ?? [];
     const settled = [];
     for (const t of tests) settled.push(await settleTest(env.DB, t));
+    const days = liveRetentionDays(env);
+    const after = await env.DB.prepare(`SELECT ${deleteAfterSql(days)} AS t FROM live_candidates c WHERE c.id = ?`).bind(row.id).first<{ t: number | null }>();
     return json({
-      candidate: fullOut(row),
+      candidate: { ...fullOut(row), keep: Number((row as { keep?: number }).keep) === 1, delete_after: after?.t ?? null, retention_days: days },
       tests: settled.map((t) => ({ id: t.id, reference: t.public_id, status: t.status, created_at: t.created_at, started_at: t.started_at, submitted_at: t.submitted_at, submit_reason: t.submit_reason })),
     });
   }
@@ -234,6 +238,15 @@ export async function handleLiveCandidateRoute(
   // ---- Everything below is a manager's ----
   if (!isManager) return json({ error: 'Only a manager changes a live interview candidate.' }, { status: 403 });
   const who = await adminWho(staffEnv, request);
+
+  // ---- Keep past the retention period (or let it apply again) ----
+  if (sub === '/keep' && method === 'POST') {
+    const b = await request.json<{ keep?: unknown }>().catch(() => ({} as { keep?: unknown }));
+    if (typeof b.keep !== 'boolean') return json({ error: 'Say whether to keep this candidate.' }, { status: 400 });
+    await env.DB.prepare('UPDATE live_candidates SET keep = ?, updated_at = ?, updated_by = ? WHERE id = ?').bind(b.keep ? 1 : 0, nowIso, who, row.id).run();
+    await audit(env, 'live_candidate_keep', null, `${row.name}: ${b.keep ? 'kept past' : 'deleted after'} ${liveRetentionDays(env)} days without activity`);
+    return json({ ok: true, keep: b.keep });
+  }
 
   if (sub === '/resume' && method === 'POST') {
     const form = await request.formData().catch(() => null);

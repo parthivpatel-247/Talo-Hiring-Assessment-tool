@@ -43,6 +43,8 @@ export interface Env {
   PART2_DURATION_MINUTES: string;
   PART3_DURATION_MINUTES?: string;
   DATA_RETENTION_DAYS: string;
+  /** Live interviews: days after the last activity on a candidate before they are deleted (default 180). */
+  LIVE_RETENTION_DAYS?: string;
   SQL_QUESTIONS_PER_STUDENT: string;
   PYTHON_QUESTIONS_PER_STUDENT: string;
   DSA_QUESTIONS_PER_STUDENT?: string;
