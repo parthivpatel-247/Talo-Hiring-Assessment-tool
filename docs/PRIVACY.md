@@ -1,7 +1,7 @@
 # What Talo keeps, and for how long
 
 *An internal description of how Talo handles personal data, from the code as of
-v1.7.9. It is a starting point for Hevo's privacy notice, not legal advice: have
+v1.7.10. It is a starting point for Hevo's privacy notice, not legal advice: have
 whoever owns privacy at Hevo review it before anything is published to students.*
 
 ## Whose data
@@ -33,6 +33,10 @@ records both outcomes. The period is `DATA_RETENTION_DAYS` (Support) and
 
 **Exports are copies.** A CSV export downloaded before the 15 days is outside Talo and
 is not deleted with it. Store it where Hevo keeps hiring records.
+
+**Sign-in codes:** when Code at sign-in is on, a 6-digit code is emailed to the student
+and only an HMAC of it is kept, for 10 minutes; the row (send count only) is deleted
+with the candidate.
 
 **Not collected from campus candidates:** passwords (they sign in with their email),
 IP addresses, webcam or screen recordings, location.
@@ -75,8 +79,9 @@ and clears old counters nightly.
   suggest marks). Talo calls OpenAI's API from the server only; what OpenAI keeps is
   set by Hevo's API agreement with OpenAI, which the account owner should confirm.
 - **Resend or SendGrid**, if an email provider is set up: staff email addresses (for
-  sign-in codes and invites) and, when a manager sends them, campus candidates' names
-  and email addresses with the invite, reminder or result email.
+  sign-in codes and invites) and, when a manager sends them or Code at sign-in is on,
+  campus candidates' names and email addresses with the invite, reminder, result or
+  sign-in code email.
 
 ## Who can see it
 

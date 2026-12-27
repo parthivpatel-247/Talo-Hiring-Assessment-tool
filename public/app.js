@@ -106,6 +106,7 @@ async function api(path, opts = {}, tries = 0) {
     const err = new Error(body.error || `Request failed (${res.status})`);
     err.status = res.status;
     err.code = body.code;
+    err.data = body;
     throw err;
   }
   return res.json();
@@ -265,18 +266,40 @@ function renderRich(md) {
 function renderSample(md) { return renderRich(md); }
 
 // --- Login ---
-$('login-btn').addEventListener('click', doLogin);
+$('login-btn').addEventListener('click', () => doLogin());
 $('login-email').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
-async function doLogin() {
+// Email code at sign-in (when the hiring team switched it on): the server answers the
+// first try with codeRequired, and the student types the 6 digits it emailed them.
+let codeStep = false;
+if ($('login-code')) $('login-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+if ($('login-code-resend')) $('login-code-resend').addEventListener('click', () => doLogin({ resend: true }));
+if ($('login-email')) $('login-email').addEventListener('input', () => { if (codeStep) showCodeStep(false); });
+function showCodeStep(on, sentTo) {
+  codeStep = on;
+  $('login-code-wrap').classList.toggle('hidden', !on);
+  if (on) {
+    if (sentTo) $('login-code-note').textContent = `We sent a 6-digit code to ${sentTo}. It works for 10 minutes.`;
+    $('login-code').value = '';
+    $('login-code').focus();
+  }
+}
+async function doLogin({ resend = false } = {}) {
   const email = $('login-email').value.trim();
   $('login-error').textContent = '';
   if (!email) { $('login-error').textContent = 'Please enter your email.'; return; }
+  const code = codeStep && !resend ? $('login-code').value.replace(/\s+/g, '') : '';
+  if (codeStep && !resend && !/^\d{6}$/.test(code)) { $('login-error').textContent = 'Type the 6-digit code from your email.'; return; }
   const btn = $('login-btn'); btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>';
+  const idle = () => { btn.disabled = false; btn.textContent = codeStep ? 'Continue' : 'Start assessment'; };
   try {
-    const { name } = await api('/api/candidate/login', { method: 'POST', body: JSON.stringify({ email }) });
-    await routeToStage(name);
+    const r = await api('/api/candidate/login', { method: 'POST', body: JSON.stringify(code ? { email, code } : { email }) });
+    if (r.codeRequired) { showCodeStep(true, r.sentTo); idle(); return; }
+    await routeToStage(r.name);
   } catch (err) {
-    $('login-error').textContent = err.message; btn.disabled = false; btn.textContent = 'Start assessment';
+    const d = err.data || {};
+    if (d.codeRequired && !codeStep) showCodeStep(true, d.sentTo);
+    if (d.expired) $('login-code').value = '';
+    $('login-error').textContent = err.message; idle();
   }
 }
 let signedIn = false;

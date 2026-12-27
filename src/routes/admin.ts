@@ -17,6 +17,7 @@ import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
 import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
+import { ensureCandidateCodeTable } from '../lib/candidate-code';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
@@ -1502,8 +1503,10 @@ export async function handleAdminRoute(
     }
     await ensurePart3Schema(env);
     await ensureMailSchema(env);
+    await ensureCandidateCodeTable(env);
     await env.DB.batch([
       env.DB.prepare('DELETE FROM candidate_mail WHERE candidate_id = ?').bind(id),
+      env.DB.prepare('DELETE FROM candidate_codes WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM part3_answers WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM part2_answers WHERE candidate_id = ?').bind(id),

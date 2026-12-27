@@ -4,6 +4,7 @@ import { isDocs } from '../lib/team';
 import { emailConfigured, htmlEscape, sendEmail } from '../lib/email';
 import { MANAGER_ONLY_MESSAGE } from '../lib/roles';
 import { newId, ensureOnce } from '../lib/db';
+import { codeSettingOn, setCodeSetting } from '../lib/candidate-code';
 
 /**
  * Emails to campus candidates (both teams), sent by a manager from Overview:
@@ -167,9 +168,20 @@ export async function handleCandidateMailRoute(
     const sent = (await env.DB.prepare("SELECT kind, COUNT(*) AS n FROM candidate_mail WHERE state = 'sent' GROUP BY kind").all<{ kind: string; n: number }>()).results ?? [];
     return json({
       configured: emailConfigured(env),
+      signinCode: await codeSettingOn(env),
       link,
       kinds: MAIL_KINDS.map((k, i) => ({ kind: k, ...tpl[k], isDefault: tpl[k] === DEFAULTS[k], waiting: counts[i], sent: Number(sent.find((s) => s.kind === k)?.n) || 0 })),
     });
+  }
+
+  // Email code at sign-in: on or off for this team (src/lib/candidate-code.ts).
+  if (path === '/api/admin/candidate-mail/signin-code' && request.method === 'PUT') {
+    const b = await request.json<{ on?: unknown }>().catch(() => ({} as Record<string, unknown>));
+    if (typeof b.on !== 'boolean') return json({ error: 'Say whether to turn the code on or off.' }, { status: 400 });
+    if (b.on && !emailConfigured(env)) return json({ error: "Email isn't set up for Talo yet, so students couldn't get their codes. Set up an email provider first (README, \"Emails to candidates\")." }, { status: 409 });
+    await setCodeSetting(env, b.on);
+    await audit(env, 'candidate_signin_code', null, b.on ? 'Students now need a code sent to their email to sign in' : 'Students sign in with their email only');
+    return json({ ok: true, on: b.on });
   }
 
   // Save a kind's subject and text (empty both: back to the default).

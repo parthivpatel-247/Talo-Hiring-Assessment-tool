@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.7.10 · Dec 2026
+
+- **Code at sign-in** for candidates (both teams, a switch in Overview → Emails to
+  candidates): a 6-digit code emailed to the student, once, for 10 minutes. Closes the
+  gap where someone who knew a student's email could start their test.
+- The limits suite's tool timeout comes from a test file running past about 30
+  seconds; the Writers file is now shorter (6 of 6 clean runs without a retry).
+
 ## v1.7.9 · Dec 2026
 
 - **Live-interview retention:** a live candidate and all their data is deleted 180

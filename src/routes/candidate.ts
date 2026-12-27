@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
 import { getCandidateByEmail, getCandidateById, getAttempt, ensureAttempt, newId, ensureQuestionHintCol, ensureQuestionDeletedCol } from '../lib/db';
@@ -43,7 +44,7 @@ export async function handleCandidateRoute(
 
   // --- Login: email must be on the allowlist (built from uploaded resumes). No OTP, by design. ---
   if (path === '/api/candidate/login' && request.method === 'POST') {
-    const { email } = await request.json<{ email: string }>().catch(() => ({ email: '' }));
+    const { email, code } = await request.json<{ email: string; code?: unknown }>().catch(() => ({ email: '', code: undefined }));
     if (!email || typeof email !== 'string') return json({ error: 'email required' }, { status: 400 });
     const paused = await candidateSigninPaused(env, request);
     if (paused) return paused;
@@ -89,6 +90,9 @@ export async function handleCandidateRoute(
       return json({ error: 'This assessment has already been started on this account and can only be taken once. If you believe this is a mistake, contact your coordinator.' }, { status: 403 });
     }
 
+    // Email code (Overview → Emails to candidates), when switched on: src/lib/candidate-code.ts.
+    const codeStep = await candidateCodeStep(env, candidate, code);
+    if (codeStep) return codeStep;
     // Counted only when a sign-in actually succeeds, so repeated refused attempts
     // can't make an honest candidate look like they signed in many times.
     await env.DB.prepare(

@@ -163,6 +163,8 @@
             </div>
             <div class="card-body">
               <div class="notice warn hidden" id="mail-off" style="margin:0 0 12px"></div>
+              <label class="check-inline" style="margin:0 0 4px"><input type="checkbox" id="mail-code-chk" /> <span><b>Code at sign-in:</b> students type a 6-digit code sent to their email before they can start</span></label>
+              <p class="muted" style="margin:0 0 14px;font-size:12.5px">Stops anyone who knows a student's email from starting their test. Each code works once, for 10 minutes. Leave it off if students can't reach their email during the drive.</p>
               <div class="chips-row" id="mail-kinds" role="tablist" aria-label="Which email"></div>
               <div style="height:12px"></div>
               <label class="field" for="mail-subject">Subject</label>
@@ -634,7 +636,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=71"></script>
+  <script src="/admin/admin.js?v=72"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

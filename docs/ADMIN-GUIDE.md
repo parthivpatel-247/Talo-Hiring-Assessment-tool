@@ -54,6 +54,7 @@ Button and card names below are as they appear on the page.
    |---|---|
    | "Your assessment is not ready yet" | The bank is too small for the counts: add questions or lower the counts in **Resumes → Assessment length**, then ask them to try again. |
    | A student can't sign in | Check the email on their resume row (**Resumes**); fix it there. |
+   | A student never gets their code | Check the spam folder; they can press **Send a new code** (3 per 15 minutes). If email is down for everyone, turn **Code at sign-in** off (Overview → Emails to candidates). |
    | "Sign-in paused" | Many wrong sign-ins from the campus network pause it for a few minutes. A manager can press **Overview → Lift sign-in pauses**. |
    | Their internet dropped | Nothing: the clock pauses and resumes by itself (up to 10 minutes of pauses in all). Tell them not to refresh. |
    | They refreshed or closed the page | The test was submitted. **Resume** gives the same questions and answers with a fresh clock; **Retake** gives a new set. |

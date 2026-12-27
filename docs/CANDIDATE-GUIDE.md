@@ -22,6 +22,8 @@ our assessment site, Talo.
 - A steady internet connection.
 - **The email address on the resume you sent us.** It's how you sign in; there is no
   password. If it doesn't work, tell the invigilator: don't try other addresses.
+- [If Code at sign-in is on:] **Access to that email** during the test: we send a
+  6-digit code there when you sign in.
 
 ### How it works
 

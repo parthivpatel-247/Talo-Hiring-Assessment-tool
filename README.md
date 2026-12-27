@@ -272,6 +272,11 @@ Emails to candidates**:
   it is filled in.
 - **Batches:** 15 students per request (one email is one subrequest; Free plan: 50),
   repeated by the page until nobody is left. The Activity log records each batch.
+- **Code at sign-in** (the switch at the top of the card, per team): students type a
+  6-digit code sent to their email before they can sign in. A code works once, for 10
+  minutes; 5 wrong tries end it; a student gets at most 3 codes per 15 minutes. Only
+  an HMAC of the code is stored (`candidate_codes`). If the email provider is later
+  removed, sign-in falls back to email only rather than locking students out.
 - The records are deleted with the candidate (and by the 15-day clean-up). Check the
   sender domain is verified with the provider first, or emails may land in spam.
 
@@ -337,10 +342,11 @@ npm run e2e            # Playwright, support site (starts its own local server w
 GitHub runs all four on every push and pull request (`.github/workflows/tests.yml`,
 the **Actions** tab), in about 5 minutes. It needs no secrets and never deploys: a red
 run means "don't deploy this yet". `test/global-setup.ts` explains a test-runtime
-setting that keeps long tests from failing with "Network connection lost". The limits
-suite still sometimes stops with `Timeout calling "onTaskUpdate"` with no test failed
-(a problem in the vitest 3 test tool); `scripts/test-limits.mjs` runs it again in that
-one case only, up to 3 runs.
+setting that keeps long tests from failing with "Network connection lost". A limits
+file that runs longer than about 30 seconds can stop with `Timeout calling
+"onTaskUpdate"` and no test failed (a problem in the vitest 3 test tool), so each file
+is kept well under that; `scripts/test-limits.mjs` also reruns in that one case, up to
+3 runs.
 
 Browser checks against a running local site: `scripts/support-smoke.mjs` (support)
 and `scripts/writers-parity-check.mjs` (Writers page at `/writers/`). Each file's header says how to run it.
@@ -423,9 +429,10 @@ Some columns are added at runtime by the Worker (never in a migration); see
 
 ## Known limitations
 
-- **Candidates sign in with their email only** (no one-time code). Once a test starts,
-  only that browser can continue it, but someone who knows a candidate's email could
-  start first.
+- **Candidates sign in with their email only unless Code at sign-in is on** (Overview →
+  Emails to candidates; needs an email provider). Without it, once a test starts only
+  that browser can continue it, but someone who knows a candidate's email could start
+  first.
 - **AI grading can be wrong.** Panels should review the marks; managers can correct
   them with manual marks.
 - **Resumes must be PDFs** with selectable text (no scanned images, no .docx).

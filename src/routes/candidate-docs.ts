@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
 import { getCandidateByEmail, getCandidateById, getAttempt, ensureAttempt, newId, nowIso, ensureOnce, addColumn } from '../lib/db';
@@ -240,7 +241,7 @@ async function finishAssessment(env: Env, candidateId: string): Promise<void> {
 export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx: ExecutionContext, path: string): Promise<Response> {
   // --- Login: email must be on the list (built from uploaded resumes). ---
   if (path === '/api/candidate/login' && request.method === 'POST') {
-    const { email } = await request.json<{ email: string }>().catch(() => ({ email: '' }));
+    const { email, code } = await request.json<{ email: string; code?: unknown }>().catch(() => ({ email: '', code: undefined }));
     if (!email || typeof email !== 'string') return json({ error: 'email required' }, { status: 400 });
     const paused = await candidateSigninPaused(env, request);
     if (paused) return paused;
@@ -278,6 +279,9 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
       } catch { /* best effort */ }
       return json({ error: 'This assessment has already been started on this account and can only be taken once. If you believe this is a mistake, contact your coordinator.' }, { status: 403 });
     }
+    // Email code (Overview → Emails to candidates), when switched on: src/lib/candidate-code.ts.
+    const codeStep = await candidateCodeStep(env, candidate, code);
+    if (codeStep) return codeStep;
     // Counted only when a sign-in actually succeeds (see the support route).
     await env.DB.prepare(
       "UPDATE attempts SET login_count = login_count + 1, first_login_at = COALESCE(first_login_at, datetime('now')), last_login_at = datetime('now') WHERE candidate_id = ?"

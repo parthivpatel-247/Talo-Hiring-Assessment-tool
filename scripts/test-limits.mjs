@@ -4,8 +4,10 @@
 // The suite runs long tests in one shared Workers runtime, and the test tool
 // (vitest 3 with @cloudflare/vitest-pool-workers 0.8) sometimes loses its own link
 // to that runtime: the run stops with 'Timeout calling "onTaskUpdate"' and no test
-// failed. That is a tool problem with no known fix in this version, not a limits
-// problem, so only that case is run again (up to 3 runs in all). Any real failure
+// failed. It happens when one file runs longer than about 30 seconds, so the files
+// are kept well under that (docs-limits.test.ts: the unmeasured cohort is lighter).
+// It is a tool problem with no known fix in this version, not a limits problem, so
+// only that case is run again (up to 3 runs in all). Any real failure
 // (a request over budget, an assertion) fails at once, never retried.
 // Remove when the tests move to vitest 4 and @cloudflare/vitest-plugin.
 import { spawnSync } from 'node:child_process';

@@ -101,7 +101,10 @@ async function runCandidate(i: number, measure: boolean) {
   await step('candidate: Part 1 prepare', '/api/candidate/part1/prepare', post(c));
   const s1 = await (await step('candidate: Part 1 start', '/api/candidate/part1/start', post(c))).json<any>();
   for (const q of s1.questions) {
-    await step('candidate: clock sync + save', '/api/candidate/part1/heartbeat', post(c, { questionId: q.id, answerText: ANSWER }));
+    // The cohort (not measured) saves each answer once, which writes the same rows in
+    // half the requests: it keeps this file well under ~30 s, past which the vitest 3
+    // test tool loses its link to the runtime ('Timeout calling "onTaskUpdate"').
+    if (measure) await step('candidate: clock sync + save', '/api/candidate/part1/heartbeat', post(c, { questionId: q.id, answerText: ANSWER }));
     await step('candidate: save answer (switch question)', '/api/candidate/part1/answer', post(c, { questionId: q.id, answerText: ANSWER + '.' }));
   }
   await step('candidate: clock sync (no change)', '/api/candidate/part1/heartbeat', post(c));

@@ -310,6 +310,8 @@ function renderMail(keepText) {
   $('mail-kinds').innerHTML = MAIL.kinds.map((k) =>
     `<button class="fchip ${k.kind === MAIL_KIND ? 'on' : ''}" data-mail-kind="${k.kind}" role="tab" aria-selected="${k.kind === MAIL_KIND}">${escapeHtml(MAIL_LABEL[k.kind])} <span class="fchip-n">${num(k.waiting)}</span></button>`).join('');
   $('mail-link').textContent = MAIL.link;
+  const chk = $('mail-code-chk');
+  if (chk) { chk.checked = !!MAIL.signinCode; chk.disabled = !MAIL.configured && !MAIL.signinCode; }
   const k = MAIL.kinds.find((x) => x.kind === MAIL_KIND);
   if (!keepText) { $('mail-subject').value = k.subject; $('mail-body').value = k.body; }
   const send = $('mail-send');
@@ -323,6 +325,15 @@ if ($('mail-kinds')) $('mail-kinds').addEventListener('click', (e) => {
   MAIL_KIND = b.dataset.mailKind;
   $('mail-preview').classList.add('hidden'); $('mail-status').classList.add('hidden');
   renderMail(false);
+});
+if ($('mail-code-chk')) $('mail-code-chk').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  if (!confirm(on ? 'From now on, students need a code sent to their email to sign in. Turn it on?' : 'Students will sign in with their email only. Turn the code off?')) { e.target.checked = !on; return; }
+  try {
+    await api('/api/admin/candidate-mail/signin-code', { method: 'PUT', body: JSON.stringify({ on }) });
+    MAIL = await api('/api/admin/candidate-mail'); renderMail(true);
+    setNotice('mail-status', on ? 'Code at sign-in is on.' : 'Code at sign-in is off.', 'ok');
+  } catch (err) { e.target.checked = !on; setNotice('mail-status', err.message, 'warn'); }
 });
 async function saveMailText(reset) {
   const body = reset ? { kind: MAIL_KIND, subject: '', body: '' } : { kind: MAIL_KIND, subject: $('mail-subject').value, body: $('mail-body').value };
