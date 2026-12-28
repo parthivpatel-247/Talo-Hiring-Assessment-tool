@@ -751,3 +751,12 @@ td strong { font-family: var(--font-sans); }
 .lm-ev .pill::before { display: none; }
 .card { scroll-margin-top: calc(var(--topbar-h, 96px) + 12px); }
 .access-stats { margin-bottom: 0; }
+
+/* SQL check under a candidate's SQL answer (sqlcheck.js) */
+.sqlcheck { margin-top: 8px; }
+.sqlcheck-out:not(:empty) { margin-top: 8px; }
+.sqlpair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
+.sqlpair b { display: block; font-size: 12.5px; margin-bottom: 4px; }
+.sqlgrid { font-family: var(--mono, monospace); font-size: 12.5px; }
+.sqlgrid th, .sqlgrid td { padding: 4px 8px; border: 1px solid var(--line); }
+@media (max-width: 760px) { .sqlpair { grid-template-columns: 1fr; } }

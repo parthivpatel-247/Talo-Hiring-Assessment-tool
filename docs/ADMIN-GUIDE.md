@@ -69,7 +69,8 @@ Button and card names below are as they appear on the page.
    with reasons and deductions; leave the page open until it finishes (it works in
    small batches).
 2. **Review.** Open a candidate to see every answer, the AI's marks and reasons, and
-   their tab switches. AI marks can be wrong: a manager can change one answer's mark,
+   their tab switches. Under an SQL answer, **Run against the sample tables** shows what
+   the query actually returns next to the expected output. AI marks can be wrong: a manager can change one answer's mark,
    or the final total, with a reason (**manual marks**). The AI's mark stays visible,
    and grading again never overwrites a manual mark.
 3. **Decide.** **Shortlist** or **Reject**. **Emails to candidates** can then tell each

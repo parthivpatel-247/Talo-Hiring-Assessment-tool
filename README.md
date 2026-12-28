@@ -65,6 +65,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
 - **Manual marks**: managers can change one answer's marks or a candidate's final
   total, with a reason. The AI's marks stay visible, the manual mark counts
   everywhere, and grading again never overwrites it.
+- **SQL check** (Support, candidate detail): **Run against the sample tables** under an
+  SQL answer runs it on the question's sample data in the staff member's own browser
+  (SQLite in a Web Worker, stopped after 3 seconds; nothing runs on the server or is
+  saved) and shows the result next to the expected output, with "matches" or what
+  differs. A hint for the reviewer, never a mark: SQLite differs a little from MySQL and
+  PostgreSQL. Code: `public/admin/sqlcheck.js`; SQLite is sql.js 1.17.0 (MIT,
+  `public/vendor/sqljs/`), the only place the security headers allow WebAssembly.
 - **Question insights** (Question bank page): for each question, how many candidates
   have had it, the average share of its marks, blank answers, and how well it separates
   strong from weak candidates (its correlation with the rest of the test), with flags

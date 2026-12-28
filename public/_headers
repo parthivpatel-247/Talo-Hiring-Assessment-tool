@@ -9,3 +9,10 @@
   Strict-Transport-Security: max-age=31536000
   Referrer-Policy: same-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+
+# The SQL check's sandbox (SQLite compiled to WebAssembly, in a Web Worker): the only
+# place that may compile WebAssembly ('wasm-unsafe-eval'); every page keeps the policy
+# above. The worker's own policy comes from its script's headers.
+/vendor/sqljs/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'

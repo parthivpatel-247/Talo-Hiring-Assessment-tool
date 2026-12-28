@@ -1574,6 +1574,28 @@ function renderInsights() {
 if ($('insights-filter')) $('insights-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-ins]'); if (!b) return; insightsFilter = b.dataset.ins; renderInsights(); });
 if ($('insights-refresh')) $('insights-refresh').addEventListener('click', refreshInsights);
 
+// SQL check: run a candidate's SQL answer on the question's sample tables, in this
+// browser (public/admin/sqlcheck.js, loaded the first time it's used).
+let sqlCheckLoading = null;
+function loadSqlCheck() {
+  if (window.TaloSqlCheck) return Promise.resolve();
+  if (!sqlCheckLoading) sqlCheckLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=1';
+    s.onload = () => resolve(); s.onerror = () => { sqlCheckLoading = null; reject(new Error('Could not load the SQL check.')); };
+    document.head.appendChild(s);
+  });
+  return sqlCheckLoading;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-sqlrun]'); if (!b || !CURRENT_DETAIL) return;
+  const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.sqlrun)]; const out = $(`sqlout-${b.dataset.sqlrun}`);
+  if (!a || !out) return;
+  b.disabled = true;
+  try { await loadSqlCheck(); await window.TaloSqlCheck.check(out, { sql: a.answer_text, sampleData: a.sample_data, expectedOutput: a.expected_output }); }
+  catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
+  finally { b.disabled = false; b.textContent = 'Run again'; }
+});
+
 async function refreshQuestions() {
   const { questions, deletedCount } = await api('/api/admin/questions' + (showingDeletedQuestions ? '?deleted=1' : ''));
   // nav badge always reflects the LIVE bank size, even while viewing the deleted bin.
@@ -2216,8 +2238,10 @@ function marksEditor(a, part, canEdit) {
     </div></details>`;
 }
 
+let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
+  CURRENT_DETAIL = data;
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -2243,6 +2267,7 @@ async function showDetail(id) {
         ${scorePill(a)}</div>
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       <pre class="softpre">${escapeHtml(a.answer_text || '(no answer)')}</pre>
+      ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}
       ${a.ai_reasoning ? `<p class="muted" style="margin:8px 0 0"><strong>Grading:</strong> ${escapeHtml(a.ai_reasoning)}</p>` : ''}
       ${dedHtml(a.deductions)}

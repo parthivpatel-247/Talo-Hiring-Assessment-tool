@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.3 · Dec 2026
+
+- **SQL check** in candidate detail (Support): run an SQL answer on the question's sample
+  tables in your browser (SQLite, sandboxed, 3-second limit) and see it next to the
+  expected output. A hint for the reviewer, not a mark.
+
 ## v1.8.2 · Dec 2026
 
 - **Question insights** on the Question bank page (both teams): use, average score,
