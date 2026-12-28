@@ -336,6 +336,15 @@ Emails to candidates**:
 | Reminder | students who still haven't started |
 | Result: shortlisted | students marked Shortlisted |
 | Result: not selected | students marked Rejected |
+| Interview invite | shortlisted students at the Interview stage (from each candidate's page: it has `{when}` and `{where}`) |
+| Offer | shortlisted students at the Offer stage |
+| Not selected after interview | shortlisted students at the Not selected stage |
+
+- **Stage emails** (Interview invite, Offer, Not selected) follow the hiring stages. An
+  email whose text has `{when}` or `{where}` (the default interview invite) is sent from
+  the candidate's page, where a manager types the time and place or meeting link; the
+  card refuses to send it in bulk. **Send again** on the page sends a new one (for a new
+  time); otherwise it goes once like the rest.
 
 - **Each email goes to a student once.** Pressing Send again, or two managers at once,
   never sends it twice (`candidate_mail`, one row per student and email). A send the

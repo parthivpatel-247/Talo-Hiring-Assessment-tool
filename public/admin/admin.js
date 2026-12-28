@@ -294,8 +294,8 @@ async function loadConfig({ preserveEdits = false } = {}) {
 }
 
 // ---- Emails to candidates (Overview, manager only; src/routes/admin-mail.ts) ----
-const MAIL_LABEL = { invite: 'Invite', reminder: 'Reminder', shortlisted: 'Result: shortlisted', rejected: 'Result: not selected' };
-const MAIL_WHO = { invite: "haven't been invited", reminder: "haven't started", shortlisted: 'shortlisted, not told yet', rejected: 'rejected, not told yet' };
+const MAIL_LABEL = { invite: 'Invite', reminder: 'Reminder', shortlisted: 'Result: shortlisted', rejected: 'Result: not selected', interview: 'Interview invite', offer: 'Offer', not_selected: 'Not selected after interview' };
+const MAIL_WHO = { invite: "haven't been invited", reminder: "haven't started", shortlisted: 'shortlisted, not told yet', rejected: 'rejected, not told yet', interview: 'at Interview, not emailed yet', offer: 'at Offer, not emailed yet', not_selected: 'not selected after shortlist, not told yet' };
 let MAIL = null, MAIL_KIND = 'invite', mailSending = false;
 function mailDirty() {
   const k = MAIL && MAIL.kinds.find((x) => x.kind === MAIL_KIND);
@@ -2312,7 +2312,9 @@ async function loadDetailStage(id) {
     ${canMove ? `<div class="stage-move"><select id="stage-to" aria-label="Move to stage">${['shortlisted', ...STAGE_KEYS].map((s) => `<option value="${s}"${s === cur ? ' selected' : ''}>${STAGE_LABELS[s]}</option>`).join('')}</select>
       <input type="text" id="stage-note" maxlength="500" placeholder="Note (optional), e.g. interview on 12 Jan with Priya" />
       <button class="primary sm" id="stage-save" type="button">Move</button><span class="muted" id="stage-status" style="font-size:12.5px"></span></div>` : ''}
+    <div id="stage-mail"></div>
     ${hist.length ? `<ol class="stage-log">${hist.map((h) => `<li><strong>${escapeHtml(STAGE_LABELS[h.stage] || h.stage)}</strong> <span class="muted">· ${escapeHtml(h.by || '')} · ${escapeHtml(localTime(h.at))}</span>${h.note ? `<div class="stage-note">${escapeHtml(h.note)}</div>` : ''}</li>`).join('')}</ol>` : ''}`;
+  if (IS_MANAGER && r.status === 'shortlisted' && ['interview', 'offer', 'not_selected'].includes(r.stage)) loadStageMail(id).catch(() => {});
   const btn = $('stage-save');
   if (btn) btn.addEventListener('click', async () => {
     btn.disabled = true;
@@ -2324,6 +2326,34 @@ async function loadDetailStage(id) {
     } catch (err) { $('stage-status').textContent = err.message; btn.disabled = false; }
   });
 }
+// The email for a candidate's stage (Interview invite, Offer, Not selected), from their page.
+async function loadStageMail(id) {
+  const box = $('stage-mail'); if (!box) return;
+  const r = await api(`/api/admin/candidate-mail/one/${encodeURIComponent(id)}`);
+  const kind = r.stage; const k = (r.kinds || []).find((x) => x.kind === kind); if (!k) { box.innerHTML = ''; return; }
+  const prev = (r.mail || []).find((m) => m.kind === kind);
+  const sent = prev && prev.state === 'sent';
+  const field = (f, label, ph) => k.needs.includes(f) ? `<input type="text" id="sm-${f}" maxlength="300" placeholder="${ph}" aria-label="${label}" />` : '';
+  box.innerHTML = `<div class="stage-mail"><span class="k">Email: ${escapeHtml(MAIL_LABEL[kind])}</span>
+    ${sent ? `<span class="muted" style="font-size:12.5px">Sent ${escapeHtml(new Date(prev.at).toLocaleString())}${prev.sent_by ? ` by ${escapeHtml(prev.sent_by)}` : ''}</span>` : ''}
+    <div class="stage-move">${field('when', 'Date and time', 'When, e.g. Mon 12 Jan, 3:00 pm IST')}${field('where', 'Place or meeting link', 'Where, e.g. https://meet.google.com/…')}
+      <button class="secondary sm" type="button" id="sm-preview">Preview</button>
+      <button class="${sent ? 'secondary' : 'primary'} sm" type="button" id="sm-send" ${r.configured ? '' : 'disabled title="Email is not set up"'}>${sent ? 'Send again' : 'Send'}</button>
+      <span class="muted" id="sm-status" style="font-size:12.5px">${r.configured ? '' : 'Email isn\'t set up yet.'}</span></div>
+    <pre class="softpre hidden" id="sm-out" style="white-space:pre-wrap"></pre></div>`;
+  const body = (extra = {}) => JSON.stringify({ kind, when: $('sm-when') ? $('sm-when').value : undefined, where: $('sm-where') ? $('sm-where').value : undefined, ...extra });
+  $('sm-preview').addEventListener('click', async () => {
+    try { const p = await api(`/api/admin/candidate-mail/one/${encodeURIComponent(id)}/preview`, { method: 'POST', body: body() }); $('sm-out').textContent = `To: ${p.to}\nSubject: ${p.subject}\n\n${p.text}`; $('sm-out').classList.remove('hidden'); $('sm-status').textContent = ''; }
+    catch (err) { $('sm-status').textContent = err.message; }
+  });
+  $('sm-send').addEventListener('click', async () => {
+    if (!confirm(sent ? `Send the ${MAIL_LABEL[kind].toLowerCase()} again?` : `Send the ${MAIL_LABEL[kind].toLowerCase()} to this candidate?`)) return;
+    $('sm-send').disabled = true;
+    try { await api(`/api/admin/candidate-mail/one/${encodeURIComponent(id)}/send`, { method: 'POST', body: body({ again: !!sent }) }); await loadStageMail(id); $('sm-status').textContent = 'Sent.'; }
+    catch (err) { $('sm-status').textContent = err.message; $('sm-send').disabled = false; }
+  });
+}
+
 // Interview tool (ScreenAI) handoff on the candidate's page (src/lib/interview-tool.ts).
 const TOOL_STATUS = { sent: 'Sent', invited: 'Invited', started: 'Interview started', completed: 'Interview done', expired: 'Invite expired', cancelled: 'Cancelled', failed: 'Not sent' };
 async function loadDetailTool(id, c) {

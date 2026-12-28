@@ -85,6 +85,9 @@ Button and card names below are as they appear on the page.
    After that, move shortlisted students through **Interview → Offer → Hired** (or Not
    selected / Withdrew) on their page or on the **Hiring board** (Candidates → Hiring
    board), with an optional note; their page lists every move, who made it and when.
+   On the candidate's page, the stage's email (**Interview invite** with the time and
+   link you type, **Offer**, **Not selected**) is a Preview and Send away; edit their
+   text in Overview → Emails to candidates.
    If the interview tool is connected, **Send to the interview tool** on their page
    invites them to a video interview and shows its result there when it's done.
    Everything about a candidate, stages included, is deleted after the retention period

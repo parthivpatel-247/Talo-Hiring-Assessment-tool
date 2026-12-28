@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=35" />
+  <link rel="stylesheet" href="/admin/admin.css?v=36" />
 </head>
 <body>
   <!-- Login -->
@@ -173,7 +173,7 @@
               <div style="height:10px"></div>
               <label class="field" for="mail-body">Message</label>
               <textarea id="mail-body" rows="10" maxlength="5000"></textarea>
-              <p class="muted" style="margin:6px 0 0;font-size:12.5px">Filled in for each student: <code>{name}</code> first name, <code>{fullname}</code>, <code>{email}</code>, <code>{college}</code>, <code>{link}</code> the test page (<span id="mail-link"></span>).</p>
+              <p class="muted" style="margin:6px 0 0;font-size:12.5px">Filled in for each student: <code>{name}</code> first name, <code>{fullname}</code>, <code>{email}</code>, <code>{college}</code>, <code>{link}</code> the test page (<span id="mail-link"></span>). <code>{when}</code> and <code>{where}</code> are typed per candidate on their page, so emails with them are sent from there.</p>
               <div class="btn-row">
                 <button id="mail-save" class="secondary">Save text</button>
                 <button id="mail-default" class="secondary">Use the default text</button>
@@ -691,7 +691,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=80"></script>
+  <script src="/admin/admin.js?v=81"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

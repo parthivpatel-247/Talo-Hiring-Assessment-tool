@@ -812,3 +812,6 @@ textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12
 .fmeta .k { color: var(--muted); font-size: 12px; }
 #funnel-colleges td, #funnel-colleges th { white-space: nowrap; }
 @media (max-width: 720px) { .frow { grid-template-columns: 110px 1fr 44px; } .fpct { display: none; } .fmeta { grid-template-columns: 1fr 1fr; } }
+
+.stage-mail { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.stage-mail .k { font-size: 12.5px; font-weight: 600; margin-right: 8px; }

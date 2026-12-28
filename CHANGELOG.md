@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.0 · Dec 2026
+
+- **Stage emails:** Interview invite, Offer and Not selected, with editable texts. The
+  interview invite is sent from the candidate's page with the time and meeting link
+  typed there (Send again for a new time); the others can also go in bulk.
+- Every https link in a candidate email is now clickable (not only the test link).
+
 ## v1.8.9 · Dec 2026
 
 - **Hiring funnel** page: how many candidates reached each step from upload to hire,

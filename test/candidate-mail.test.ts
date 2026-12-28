@@ -206,3 +206,53 @@ describe('render', () => {
     expect(r.html).toContain('A &lt;b&gt; &amp; <a href="https://t/">https://t/</a>');
   });
 });
+
+describe('Stage emails (Interview, Offer, Not selected)', () => {
+  let mgr = '';
+  beforeEach(async () => {
+    await migrate();
+    sent = []; failFor = new Set();
+    mockResend();
+    mgr = await adminCookie();
+    await seed(env.DB, 's1', 'sam@x.com', 'Sam Iyer', 'shortlisted');
+    await seed(env.DB, 's2', 'tia@x.com', 'Tia Bose', 'shortlisted');
+    await call('/api/admin/candidates', get(mgr)); // adds the stage columns
+    await env.DB.prepare("UPDATE candidates SET stage = 'interview' WHERE id = 's1'").run();
+    await env.DB.prepare("UPDATE candidates SET stage = 'not_selected' WHERE id = 's2'").run();
+  });
+  const one = (id: string, sub: string, body: unknown, cookie = mgr) => call(`/api/admin/candidate-mail/one/${id}${sub}`, send('POST', body, cookie));
+
+  it('the interview invite is sent from the candidate page with their time and link, once unless sent again', async () => {
+    const st = await (await call('/api/admin/candidate-mail/one/s1', get(mgr))).json<any>();
+    expect(st.stage).toBe('interview');
+    expect(st.kinds.find((k: any) => k.kind === 'interview').needs.sort()).toEqual(['when', 'where']);
+    // Bulk can't fill {when}: refused.
+    const bulk = await call('/api/admin/candidate-mail/send', send('POST', { kind: 'interview' }, mgr));
+    expect(bulk.status).toBe(409);
+    expect((await bulk.json<any>()).error).toMatch(/\{when\}/);
+    expect((await one('s1', '/send', { kind: 'interview', where: 'https://meet.example.com/abc' })).status).toBe(400); // no time
+    expect((await one('s1', '/send', { kind: 'offer', when: 'x' })).status).toBe(409); // not at Offer
+    const p = await (await one('s1', '/preview', { kind: 'interview', when: 'Mon 12 Jan, 3 pm', where: 'https://meet.example.com/abc' })).json<any>();
+    expect(p.text).toContain('When: Mon 12 Jan, 3 pm');
+    expect(sent).toHaveLength(0);
+    expect((await one('s1', '/send', { kind: 'interview', when: 'Mon 12 Jan, 3 pm', where: 'https://meet.example.com/abc' })).status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe('sam@x.com');
+    expect(sent[0].html).toContain('<a href="https://meet.example.com/abc">');
+    expect((await one('s1', '/send', { kind: 'interview', when: 'Tue', where: 'Room 4' })).status).toBe(409); // once
+    expect((await one('s1', '/send', { kind: 'interview', when: 'Tue 13 Jan, 11 am', where: 'Room 4', again: true })).status).toBe(200);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].key).not.toBe(sent[0].key); // a new email, not a repeat of the first
+    expect((await one('s1', '/send', { kind: 'interview', when: 'x', where: 'y' }, await panelCookie())).status).toBe(403);
+  });
+
+  it('Not selected also goes in bulk, to the right stage only', async () => {
+    const r = await (await call('/api/admin/candidate-mail', get(mgr))).json<any>();
+    const by = Object.fromEntries(r.kinds.map((k: any) => [k.kind, k]));
+    expect(by.not_selected.waiting).toBe(1);
+    expect(by.interview.waiting).toBe(1);
+    expect(by.offer.waiting).toBe(0);
+    expect(await (await call('/api/admin/candidate-mail/send', send('POST', { kind: 'not_selected' }, mgr))).json<any>()).toEqual({ sent: 1, failed: 0, remaining: 0 });
+    expect(sent.map((m) => m.to)).toEqual(['tia@x.com']);
+  });
+});
