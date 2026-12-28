@@ -85,10 +85,20 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   undo kept. The textarea stays the real input, so autosave, the word limit and the
   copy/paste rules are unchanged. Staff see the same highlighting on the candidate's
   page. Code: `public/editor/code-editor.js`.
+- **Any language for DSA answers** (Support, Part 1): the editor's language picker offers
+  Python, Java, C++, C, JavaScript, TypeScript, C#, Go, Kotlin, Ruby and plain text /
+  pseudocode, each highlighted with its own keywords, comments and indent rules. The
+  choice is saved with the answer (`part1_answers.code_lang`), shown to staff and in the
+  full CSV, and given to the AI grader ("any language is allowed"). Python and SQL
+  questions stay in their language. Running: Python, JavaScript and SQL only (see
+  below); other languages are saved and marked, not run. Code: `src/lib/code-langs.ts`.
 - **Candidates can run their code** (Support, Assessment settings, **off** by default):
   a **Run** button under SQL answers runs the query on the question's sample tables
   (SQLite) and shows the rows; under Python answers it shows what the code prints, or
-  its error (Pyodide, about 13 MB the first time). In the candidate's browser; it never
+  its error (Pyodide, about 13 MB the first time); under a DSA answer in JavaScript it
+  shows what it logs (a Web Worker with no network: `public/jsrun/`). Java, C++, C and the
+  others can't run in a browser without a ~100 MB compiler download, so they aren't run.
+  In the candidate's browser; it never
   says whether the answer is right and changes no marks.
 - **Run on the examples** (Support, Part 1, Python and DSA questions with examples):
   candidates run their own code during the test on the examples the question shows

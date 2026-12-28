@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.6 · Dec 2026
+
+- **DSA answers in any language:** Python, Java, C++, C, JavaScript, TypeScript, C#, Go,
+  Kotlin, Ruby or plain text, picked in the editor, highlighted, saved with the answer,
+  shown to staff and in the CSV, and given to the AI grader.
+- **Run for JavaScript** (when "Candidates can run their code" is on), in a worker with
+  no network. Java, C++ and the others are not run (see README).
+
 ## v1.9.5 · Dec 2026
 
 - **Code editor** for SQL and Python answers: highlighting, line numbers, indenting,

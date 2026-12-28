@@ -38,3 +38,9 @@
 /vendor/pyodide/*
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+
+# Run for JavaScript answers (candidates, when "Candidates can run their code" is on): the
+# answer runs with eval in this worker, which has no network at all (connect-src 'none').
+/jsrun/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'

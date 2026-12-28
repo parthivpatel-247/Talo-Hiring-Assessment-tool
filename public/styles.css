@@ -499,3 +499,5 @@ button.ghost { color: var(--accent-text); }
 :root[data-theme="dark"] .tk-f { color: #c4a5ff; }
 :root[data-theme="dark"] .ce-on .answerbox::selection { background: rgba(143, 176, 255, 0.3); }
 @media (max-width: 820px) { .ce-on { min-height: 34vh; } .ce-help { display: none; } }
+.ce-pick { font-size: 0.78rem; padding: 2px 6px; width: auto; border-radius: 4px; }
+.ce-pick[hidden], .ce-lang[hidden] { display: none; }

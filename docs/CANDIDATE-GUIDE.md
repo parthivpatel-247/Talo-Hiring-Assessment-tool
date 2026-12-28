@@ -61,11 +61,16 @@ you press **Start Part 2**.
   work, and each paste is recorded.
 - **Work on your own,** in one browser. Once you start, only that browser can continue
   your test.
+- **DSA questions can be answered in the language you know best:** pick it at the top
+  of the editor (Python, Java, C++, C, JavaScript, TypeScript, C#, Go, Kotlin, Ruby, or
+  plain text / pseudocode). Your choice is saved with your answer.
 - **SQL and Python answers are typed in a code editor:** Tab indents (Shift+Tab undoes
   it), Enter keeps your indentation, brackets and quotes close themselves, and Ctrl+/
   comments out lines. To move on with the keyboard, press Esc, then Tab.
 - [If running code is on:] **Run** under an SQL answer shows the rows your query
-  returns on the sample tables; under a Python answer it shows what your code prints.
+  returns on the sample tables; under a Python answer it shows what your code prints,
+  and under JavaScript what it logs. Other languages can't be run here, but your answer
+  is marked the same way.
   It doesn't tell you whether you're right, and it doesn't change your marks.
 - [If a question has examples to run:] **Run on the examples** under a coding question
   runs your code in your browser on the examples it shows. Write your answer as a

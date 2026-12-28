@@ -53,6 +53,31 @@ test('Python answers get the code editor, indentation and a Run button that show
   await page.click('.runbox .runbtn');
   await expect(page.locator('.runbox .runpre')).toHaveText('42', { timeout: 90000 });
 
+  // A DSA question: pick the language. JavaScript runs; Java is saved and marked, not run.
+  for (let i = 0; i < 5; i++) {
+    await page.locator('#part1-qnav .qpill').nth(i).click();
+    if (await page.locator('#part1-qpanel .badge', { hasText: 'DSA' }).count()) break;
+  }
+  await expect(page.locator('.ce-pick')).toBeVisible();
+  const saved = page.waitForRequest((r) => r.url().includes('/api/candidate/part1/answer') && (r.postData() || '').includes('"lang":"javascript"'));
+  await page.selectOption('.ce-pick', 'javascript');
+  await saved;
+  await box.click();
+  await page.keyboard.type('function twice(x) {');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('return x * 2;');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('console.log(twice(21), [1, 2]');
+  expect(await box.inputValue()).toBe('function twice(x) {\n    return x * 2;\n}\nconsole.log(twice(21), [1, 2])');
+  await expect(page.locator('.ce-hl .tk-k').first()).toHaveText('function');
+  await page.click('.runbox .runbtn');
+  await expect(page.locator('.runbox .runpre')).toHaveText('42 [1,2]');
+  await page.selectOption('.ce-pick', 'java');
+  await expect(page.locator('.runbox')).toContainText("Java can't be run in the browser");
+  await expect(page.locator('.ce-hl .tk-k').first()).toHaveText('return'); // now highlighted as Java ("function" isn't a Java word)
+
   // A SQL question uses SQL highlighting.
   for (let i = 0; i < 5; i++) {
     await page.locator('#part1-qnav .qpill').nth(i).click();

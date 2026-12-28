@@ -25,7 +25,8 @@ Button and card names below are as they appear on the page.
    minutes. On Support, **Assessment settings** has the optional second part (open
    book), "Chosen questions last" and **Candidates can run their code** (a Run
    button under SQL and Python answers: the rows a query returns on the sample tables,
-   or what the code prints; it never marks anything). Changes apply to candidates who
+   or what the code prints; it never marks anything). DSA answers can be in any of 11
+   languages; the candidate's choice shows next to the answer and the AI grader is told. Changes apply to candidates who
    start after you save.
 4. **Photo check** (Resumes page) stays off unless Hevo has agreed to use it. When on,
    candidates are asked for their camera and the photos appear on their page.

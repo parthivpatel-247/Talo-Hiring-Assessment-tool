@@ -420,7 +420,7 @@ const Photo = {
 
 // ---- Generic split-screen part controller ----
 function makePart(part) {
-  const state = { questions: [], answers: {}, idx: 0, interval: null, submitted: false, metrics: {} };
+  const state = { questions: [], answers: {}, langs: {}, idx: 0, interval: null, submitted: false, metrics: {} };
   // Per-question authenticity metrics (Part 2 only): how much was typed vs pasted
   // and how long the candidate actively spent. These are behavioral SIGNALS for
   // grading — never a verdict on their own.
@@ -432,8 +432,11 @@ function makePart(part) {
   const apanel = answer.closest('.apanel') || answer.parentElement;
   // The code editor (public/editor/code-editor.js) wraps the textarea: hide or place things next to the wrapper.
   const answerHost = () => answer.closest('.ce-wrap') || answer;
+  // SQL and Python questions are in their language; a DSA answer is in the language the
+  // candidate picks (saved with the answer), Python until they pick another.
   const codeLang = (q) => (IS_DOCS || part !== 'part1' || !q || !window.TaloCodeEditor ? null
-    : q.category === 'sql' ? 'sql' : q.category === 'python' || q.category === 'dsa' ? 'python' : null);
+    : q.category === 'sql' ? 'sql' : q.category === 'python' ? 'python'
+    : q.category === 'dsa' ? (state.langs[q.id] || q.lang || 'python') : null);
   const wc = $(`${part}-wc`);
   const savedTag = $(`${part}-saved`);
   const prevBtn = $(`${part}-prev`);
@@ -541,10 +544,22 @@ function makePart(part) {
       return;
     }
     answer.value = state.answers[q.id] || '';
-    if (codeLang(q)) window.TaloCodeEditor.setLang(answer, codeLang(q));
+    if (codeLang(q)) {
+      window.TaloCodeEditor.setLang(answer, codeLang(q), q.category === 'dsa' ? {
+        choices: window.TaloCodeEditor.DSA_LANGS,
+        onPick: (l) => { state.langs[q.id] = l; delete lastSaved[q.id]; saveCurrent(); addRunBoxes(q); },
+      } : undefined);
+    }
     updateWordCount();
-    if (q.runExamples && !IS_DOCS) addRunBox(q);
-    else if (RUN_CODE && part === 'part1' && codeLang(q)) addPlainRun(q, codeLang(q));
+    addRunBoxes(q);
+  }
+  function addRunBoxes(q) {
+    apanel.querySelectorAll('.runbox').forEach((b) => b.remove());
+    if (IS_DOCS || part !== 'part1') return;
+    const lang = codeLang(q);
+    // Examples run in Python only; another language gets the plain Run (if on) and a note.
+    if (q.runExamples && (!lang || lang === 'python')) { addRunBox(q); return; }
+    if (lang && (RUN_CODE || q.runExamples)) addPlainRun(q, lang, !!q.runExamples);
   }
 
   // Run on the examples (Python and DSA questions with examples): the candidate's own code
@@ -586,12 +601,31 @@ function makePart(part) {
     });
     return sqlLoading;
   }
-  function addPlainRun(q, lang) {
+  // JavaScript: a fresh worker each run (public/jsrun/worker.js: no network), ended after 5 s.
+  function runJs(code) {
+    return new Promise((resolve) => {
+      let w;
+      try { w = new Worker('/jsrun/worker.js?v=1'); } catch { resolve({ error: 'This browser could not start the JavaScript runner.' }); return; }
+      const nonce = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
+      const timer = setTimeout(() => { w.terminate(); resolve({ error: 'Stopped after 5 seconds: the code ran too long (an endless loop?).' }); }, 5000);
+      w.onmessage = (e) => { const m = e.data || {}; if (m.nonce !== nonce) return; clearTimeout(timer); w.terminate(); resolve({ out: String(m.out || ''), error: m.error ? String(m.error) : null }); };
+      w.onerror = (e) => { e.preventDefault(); clearTimeout(timer); w.terminate(); resolve({ error: 'The JavaScript runner failed to start.' }); };
+      w.postMessage({ nonce, code });
+    });
+  }
+  function addPlainRun(q, lang, examplesArePython) {
     if (lang === 'sql' && !q.sampleData) return; // nothing to run the query on
+    const name = window.TaloCodeEditor.label(lang);
     const box = document.createElement('div');
     box.className = 'runbox';
+    if (!RUN_CODE || !window.TaloCodeEditor.RUNNABLE.has(lang)) {
+      if (lang === 'text') return;
+      box.innerHTML = `<p class="runnote">${examplesArePython ? `The examples can be run in Python only. ` : ''}${RUN_CODE ? `${escapeHtml(name)} can't be run in the browser here (Python, JavaScript and SQL can). ` : ''}Your ${escapeHtml(name)} answer is saved and marked as usual.</p>`;
+      answerHost().insertAdjacentElement('afterend', box);
+      return;
+    }
     box.innerHTML = `<div class="runhead"><button type="button" class="secondary runbtn">▶ ${lang === 'sql' ? 'Run query' : 'Run'}</button>
-      <span class="runnote">${lang === 'sql' ? 'Runs your query on the sample tables above (SQLite, so a few functions differ from MySQL or PostgreSQL)' : 'Runs your code in this browser and shows what it prints. Call your function with print(...) to see a result'}. It doesn't check your answer or change your marks.</span></div>
+      <span class="runnote">${lang === 'sql' ? 'Runs your query on the sample tables above (SQLite, so a few functions differ from MySQL or PostgreSQL)' : lang === 'javascript' ? 'Runs your code in this browser and shows what it logs. Call your function inside console.log(...) to see a result' : 'Runs your code in this browser and shows what it prints. Call your function with print(...) to see a result'}. It doesn't check your answer or change your marks.</span></div>
       <div class="runout" aria-live="polite"></div>`;
     answerHost().insertAdjacentElement('afterend', box);
     const btn = box.querySelector('.runbtn'), out = box.querySelector('.runout');
@@ -608,6 +642,12 @@ function makePart(part) {
           const r = await T.run(T.setupSql(tables), answer.value);
           out.innerHTML = r.error ? `<p class="runmsg bad">${escapeHtml(r.error)}</p>`
             : `${r.note ? `<p class="runmsg">${escapeHtml(r.note)}</p>` : `<p class="runmsg">${r.rows.length + (r.more || 0)} row${r.rows.length + (r.more || 0) === 1 ? '' : 's'}${r.more ? ` (first ${r.rows.length} shown)` : ''}.</p>`}${r.cols.length ? T.grid(r) : ''}`;
+        } else if (lang === 'javascript') {
+          out.innerHTML = '<p class="runmsg">Running…</p>';
+          const r = await runJs(answer.value);
+          out.innerHTML = (r.out ? `<pre class="runpre">${escapeHtml(r.out)}</pre>` : '')
+            + (r.error ? `<p class="runmsg bad">${escapeHtml(r.error)}</p>` : '')
+            + (!r.out && !r.error ? '<p class="runmsg">It ran and logged nothing. To see a result, add a line like <code>console.log(solve(…))</code>.</p>' : '');
         } else {
           out.innerHTML = '<p class="runmsg">Loading Python in your browser (about 13 MB, only the first time)…</p>';
           await loadRunner();
@@ -681,7 +721,8 @@ function makePart(part) {
       if (lastSaved[qid] === val) return true; // unchanged since the last good save
       try {
         // noRetry: never resend a stale copy later; the next autosave sends the latest.
-        await api(`/api/candidate/${part}/answer`, { method: 'POST', noRetry: true, body: JSON.stringify({ questionId: qid, answerText: val }) });
+        const lang = state.langs[qid];
+        await api(`/api/candidate/${part}/answer`, { method: 'POST', noRetry: true, body: JSON.stringify({ questionId: qid, answerText: val, ...(lang ? { lang } : {}) }) });
         lastSaved[qid] = val;
         savedTag.classList.add('show'); setTimeout(() => savedTag.classList.remove('show'), 1400);
         return true;

@@ -29,6 +29,7 @@ import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
+import { ensureCodeLangCol, answerLang, CODE_LANGS } from '../lib/code-langs';
 import { ensureTestInputsCol, cleanTestInputs, PYCHECK_CATEGORIES, ensureRunExamplesCol, cleanRunExamples } from '../lib/pycheck';
 import { MCQ, ensureMcqCols, ensureMcqAllowed, validateMcq, parseOptions, markMcq, choiceLabel } from '../lib/mcq';
 import { pinnedLimitError } from '../lib/pinned';
@@ -1676,9 +1677,10 @@ export async function handleAdminRoute(
     await ensureFeatureCols(env);
     await ensureMcqCols(env);
     await ensureTestInputsCol(env);
+    await ensureCodeLangCol(env);
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
     const part1Raw = await env.DB.prepare(
-      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.code_lang, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
        FROM part1_assignments pa
        JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
@@ -1765,6 +1767,7 @@ export async function handleAdminRoute(
     const sums = await cohortSummaries(env);
     const lines: string[] = [];
     await ensureMcqCols(env);
+    await ensureCodeLangCol(env);
     if (fmt === 'summary') {
       lines.push(['College', 'Name', 'Email', 'Status', 'Logins', 'Part1 awarded', 'Part1 max', 'Part2 awarded', 'Part2 max', 'Part3 awarded', 'Part3 max', 'Total awarded', 'Total max', 'P1 tab switches', 'P2 tab switches', 'P3 tab switches', 'Total set by manager'].join(','));
       for (const c of candRows) {
@@ -1791,7 +1794,7 @@ export async function handleAdminRoute(
       };
       const [allP1, allP2, allP3, allIqs] = await Promise.all([
         env.DB.prepare(
-          `SELECT pa.candidate_id, qb.category, qb.prompt, qb.options_json, a.answer_text, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
+          `SELECT pa.candidate_id, qb.category, qb.prompt, qb.options_json, a.answer_text, a.code_lang, a.ai_score, a.max_marks, a.deductions, a.ai_reasoning, a.ai_content_pct, a.manual_score, a.manual_reason
            FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
            LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
            ORDER BY pa.candidate_id, pa.position`
@@ -1819,7 +1822,7 @@ export async function handleAdminRoute(
         const sc = (q: any) => (q.manual_score ?? q.ai_score ?? '');
         const manualCols = (q: any) => [q.ai_score ?? '', q.manual_score != null ? esc(`changed by manager${q.manual_reason ? `: ${q.manual_reason}` : ''}`) : ''];
         const p1rows = allP1.get(c.id) ?? [];
-        p1rows.forEach((q, i) => lines.push([...base, 'Part 1', i + 1, esc(q.category), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc((q.ai_content_pct != null ? `[AI-likelihood ~${Math.round(q.ai_content_pct)}%] ` : '') + (q.ai_reasoning || '')), ...manualCols(q)].join(',')));
+        p1rows.forEach((q, i) => lines.push([...base, 'Part 1', i + 1, esc(q.category === 'dsa' && CODE_LANGS[q.code_lang] ? `dsa (${CODE_LANGS[q.code_lang]})` : q.category), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc((q.ai_content_pct != null ? `[AI-likelihood ~${Math.round(q.ai_content_pct)}%] ` : '') + (q.ai_reasoning || '')), ...manualCols(q)].join(',')));
         const p2rows = allP2.get(c.id) ?? [];
         p2rows.forEach((q, i) => lines.push([...base, 'Part 2', i + 1, esc(q.based_on_skill || ''), esc(q.prompt), esc(q.answer_text || ''), sc(q), q.max_marks ?? '', esc(fmtDed(q.deductions)), esc((q.ai_content_pct != null ? `[AI-likelihood ~${Math.round(q.ai_content_pct)}%] ` : '') + (q.ai_reasoning || '')), ...manualCols(q)].join(',')));
         const p3rows = allP3.get(c.id) ?? [];
@@ -2266,15 +2269,16 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
   // Part 1
   await ensureQuestionCheckpointsCol(env);
   await ensureMcqCols(env);
+  await ensureCodeLangCol(env);
   const p1 = await env.DB.prepare(
-    `SELECT qb.id as question_id, qb.category, qb.prompt, qb.reference_answer, qb.sample_data, qb.expected_output, qb.rubric, qb.checkpoints, qb.marks, qb.options_json, qb.correct_option, a.answer_text
+    `SELECT qb.id as question_id, qb.category, qb.prompt, qb.reference_answer, qb.sample_data, qb.expected_output, qb.rubric, qb.checkpoints, qb.marks, qb.options_json, qb.correct_option, a.answer_text, a.code_lang
      FROM part1_assignments pa
      JOIN question_bank qb ON qb.id = pa.question_id
      LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
      WHERE pa.candidate_id = ?`
   )
     .bind(candidateId)
-    .all<{ question_id: string; category: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq'; prompt: string; reference_answer: string | null; sample_data: string | null; expected_output: string | null; rubric: string | null; checkpoints: string | null; marks: number; options_json: string | null; correct_option: number | null; answer_text: string | null }>();
+    .all<{ question_id: string; category: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq'; prompt: string; reference_answer: string | null; sample_data: string | null; expected_output: string | null; rubric: string | null; checkpoints: string | null; marks: number; options_json: string | null; correct_option: number | null; answer_text: string | null; code_lang: string | null }>();
 
   // Grade all of this candidate's Part 1 questions CONCURRENTLY (each is its own
   // OpenAI call) instead of one after another — 5 questions in ~1 call's time.
@@ -2288,6 +2292,7 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
       expectedOutput: q.expected_output,
       rubric: q.rubric,
       checkpoints: q.checkpoints, // DSA/scenario grace-mark grading
+      language: q.category === 'dsa' ? (CODE_LANGS[answerLang('dsa', q.code_lang) ?? ''] ?? null) : null,
       maxMarks: q.marks,
       answerText: q.answer_text ?? '',
       estimateAi: features.aiLikelihoodAll,

@@ -183,6 +183,8 @@ export async function gradeWrittenAnswer(
     expectedOutput?: string | null;
     rubric?: string | null;
     checkpoints?: string | null; // DSA/scenario: itemized marking checkpoints for grace-mark grading
+    /** DSA: the language the candidate chose (any is allowed). */
+    language?: string | null;
     maxMarks: number;
     answerText: string;
     // Part 2 behavioral authenticity signals (never a verdict on their own).
@@ -330,7 +332,7 @@ Return ONLY JSON: {"score": number, "reasoning": string, "deductions": [{"reason
   const boundary = `ANSWER-${crypto.randomUUID()}`;
   const user = `Type: ${opts.kind}
 Max marks: ${opts.maxMarks}
-
+${opts.language ? `Language the candidate chose: ${opts.language}. Any language is allowed: judge the logic and correctness in ${opts.language}, and never take marks for not using the reference answer's language.\n` : ''}
 Question:
 ${opts.prompt}
 ${opts.sampleData ? `\nData shown to candidate:\n${opts.sampleData}` : ''}

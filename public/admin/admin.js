@@ -1671,7 +1671,7 @@ function pyCheckable(a) {
   const code = (a.answer_text || '').trim();
   if (!code) return false;
   if (a.category === 'python') return true;
-  return a.category === 'dsa' && /^\s*(def|class)\s+\w+/m.test(code); // DSA answers that are Python code
+  return a.category === 'dsa' && (a.code_lang ? a.code_lang === 'python' : /^\s*(def|class)\s+\w+/m.test(code)); // DSA answers in Python
 }
 let pyCheckLoading = null;
 function loadPyCheck() {
@@ -2582,10 +2582,18 @@ if ($('view-board')) {
   $('pipeline-board').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) showDetail(b.dataset.view); });
 }
 
+// The language of a Part 1 answer: SQL / Python questions have theirs; a DSA answer is in
+// the language the candidate picked (older answers, from before the picker: Python).
+function answerLangOf(a) {
+  if (a.category === 'sql') return 'sql';
+  if (a.category === 'python') return 'python';
+  if (a.category === 'dsa') return a.code_lang || 'python';
+  return null;
+}
 // A candidate's answer; SQL and Python answers highlighted like the candidate's editor saw them.
 function answerPre(a, part) {
   const text = a.answer_text || '';
-  const lang = !IS_DOCS && part === 'part1' && text && window.TaloCodeEditor ? (a.category === 'sql' ? 'sql' : a.category === 'python' || a.category === 'dsa' ? 'python' : null) : null;
+  const lang = !IS_DOCS && part === 'part1' && text && window.TaloCodeEditor ? answerLangOf(a) : null;
   return lang ? `<pre class="softpre codepre">${window.TaloCodeEditor.highlight(text, lang)}</pre>` : `<pre class="softpre">${escapeHtml(text || '(no answer)')}</pre>`;
 }
 function countWordsAdmin(t) { const w = (t || '').trim(); return w ? w.split(/\s+/).length : 0; }
@@ -2653,7 +2661,7 @@ async function showDetail(id) {
   const canEdit = (part) => IS_MANAGER && !!at0[`${part}_submitted_at`];
   const answerBlockFor = (part) => (a, i) => `
     <div class="question">
-      <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
+      <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.category === 'dsa' && a.code_lang && window.TaloCodeEditor ? `<span class="badge">${escapeHtml(window.TaloCodeEditor.label(a.code_lang))}</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
         ${scorePill(a)}</div>
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       ${answerPre(a, part)}
