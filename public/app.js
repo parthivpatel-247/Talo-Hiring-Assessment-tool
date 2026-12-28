@@ -59,6 +59,7 @@ function applyTwoPartUi() {
       .then((cfg) => {
         if (cfg && cfg.assessmentMinutes) setAll('js-min', cfg.assessmentMinutes);
         if (cfg && cfg.photo) Photo.enable();
+        if (cfg && cfg.brand) applyBrand(cfg.brand);
         if (!IS_DOCS && cfg && cfg.questions) { setAll('js-qcount', cfg.questions); setAll('js-qcount-s', cfg.questions === 1 ? '' : 's'); }
         if (!IS_DOCS && cfg && Number(cfg.wordLimit) > 0) { DEFAULT_WORDS = Number(cfg.wordLimit); setAll('js-words', DEFAULT_WORDS); }
         if (!IS_DOCS && cfg) {
@@ -86,6 +87,17 @@ function applyTwoPartUi() {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run);
   else run();
 })();
+
+// A company workspace's name and logo on its candidate page (src/lib/workspace-settings.ts).
+function applyBrand(b) {
+  document.querySelectorAll('.brand-by').forEach((el) => { el.textContent = `for ${b.name}`; });
+  document.querySelectorAll('.footnote').forEach((el) => { el.textContent = el.textContent.replace('Talo by Hevo', `Talo for ${b.name}`); });
+  if (b.logo) document.querySelectorAll('.brand-text').forEach((el) => {
+    if (el.parentElement.querySelector('.ws-logo')) return;
+    const img = document.createElement('img'); img.src = b.logo; img.alt = b.name; img.className = 'ws-logo';
+    el.insertAdjacentElement('beforebegin', img);
+  });
+}
 
 // Python runner for "Run on the examples" (public/pycheck/run.js), loaded on the first click.
 let runnerLoading = null;

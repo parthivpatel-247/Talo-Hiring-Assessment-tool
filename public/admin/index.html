@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=36" />
+  <link rel="stylesheet" href="/admin/admin.css?v=37" />
 </head>
 <body>
   <!-- Login -->
@@ -449,6 +449,20 @@
               <div id="upload-status" class="notice hidden"></div>
             </div>
           </section>
+        <section class="card mgr-only hidden" id="ws-card">
+            <div class="card-head"><div><h2>Workspace settings</h2><p class="muted" style="margin:4px 0 0;font-size:13px">Your company's own AI key, email sender and logo. Keys are stored encrypted and never shown again.</p></div></div>
+            <div class="card-body">
+              <div class="ws-grid">
+                <div><label class="field" for="ws-ai">OpenAI API key</label><input type="password" id="ws-ai" autocomplete="off" placeholder="sk-…" /><p class="muted ws-note" id="ws-ai-state"></p></div>
+                <div><label class="field" for="ws-mail-provider">Email provider</label><select id="ws-mail-provider"><option value="">None</option><option value="resend">Resend</option><option value="sendgrid">SendGrid</option></select></div>
+                <div><label class="field" for="ws-mail-from">Sender</label><input type="text" id="ws-mail-from" placeholder="Hiring &lt;hiring@yourcompany.com&gt;" /></div>
+                <div><label class="field" for="ws-mail-key">Email API key</label><input type="password" id="ws-mail-key" autocomplete="off" placeholder="leave empty to keep" /><p class="muted ws-note" id="ws-mail-state"></p></div>
+                <div><label class="field" for="ws-logo">Logo (PNG, JPEG or WebP, under 80 KB)</label><input type="file" id="ws-logo" accept="image/png,image/jpeg,image/webp" /><div id="ws-logo-preview"></div></div>
+              </div>
+              <div class="btn-row" style="margin-top:10px"><button class="primary sm" id="ws-save" type="button">Save</button><button class="secondary sm" id="ws-clear-ai" type="button">Remove AI key</button><button class="secondary sm" id="ws-clear-logo" type="button">Remove logo</button></div>
+              <div id="ws-status" class="notice hidden"></div>
+            </div>
+          </section>
         <section class="card mgr-only" id="photo-check-card">
             <div class="card-head"><div><h2>Photo check</h2><p class="muted" style="margin:4px 0 0;font-size:13px">Off by default. Turn it on only once Hevo has agreed it may be used: it collects candidates' photos.</p></div></div>
             <div class="card-body">
@@ -691,7 +705,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=81"></script>
+  <script src="/admin/admin.js?v=82"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

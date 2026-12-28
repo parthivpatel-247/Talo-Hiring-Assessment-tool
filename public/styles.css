@@ -456,3 +456,5 @@ button.ghost { color: var(--accent-text); }
 .runtable th, .runtable td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .runtable code, .runbox code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; word-break: break-word; }
 .runpre { max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
+
+.ws-logo { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; background: #fff; margin-right: 8px; }

@@ -110,7 +110,9 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   (`<slug>.<WORKSPACE_BASE_DOMAIN>`); a request on that host runs entirely in the
   company's database, with Hevo's own logins, email sender, Google sign-in, Writers and
   interview tool removed. Hevo's platform admin registers companies and invites their
-  first manager through `/api/platform/*` (`PLATFORM_KEY`). Design, limits and steps:
+  first manager through `/api/platform/*` (`PLATFORM_KEY`). Each company sets its own
+  OpenAI key, email sender and logo (Workspace settings; keys encrypted in its database,
+  `src/lib/workspace-settings.ts`), and its host opens on sign-in. Design, limits and steps:
   `docs/WORKSPACES.md`. Code: `src/lib/workspaces.ts`.
 - **Interview tool handoff** (both teams, **off** until `INTERVIEW_TOOL_URL`,
   `INTERVIEW_TOOL_KEY` and `INTERVIEW_TOOL_WEBHOOK_SECRET` are set as secrets): a manager

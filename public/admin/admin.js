@@ -240,6 +240,7 @@ async function loadConfig({ preserveEdits = false } = {}) {
   try {
     const cfg = await api('/api/admin/config');
     ROLE = cfg.role || 'manager';
+    applyWorkspaceBrand(cfg.workspace);
     COLLEGES = Array.isArray(cfg.colleges) ? cfg.colleges : [];
     if (Array.isArray(cfg.questionCategories) && cfg.questionCategories.length) CATEGORIES = cfg.questionCategories;
     if (cfg.assessmentMinutes) ASSESSMENT_MINUTES = cfg.assessmentMinutes;
@@ -1589,6 +1590,45 @@ async function loadDetailPhotos(id) {
     ? `<div class="photo none"><span>No photo</span><small>camera not allowed or missing · ${escapeHtml(when(p.taken_at))}</small></div>`
     : `<a class="photo" href="/api/admin/candidates/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}" target="_blank" rel="noopener"><img src="/api/admin/candidates/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}" alt="${p.kind === 'start' ? 'At the start' : 'During the test'}" loading="lazy" /><small>${p.kind === 'start' ? 'Start' : 'During'} · ${escapeHtml(when(p.taken_at))}</small></a>`).join('') + '</div><p class="muted" style="font-size:12px;margin:6px 0 0">Deleted with the candidate. For checking who took the test, nothing else.</p>';
 }
+// Company workspace (src/lib/workspace-settings.ts): its name and logo, and its settings card.
+let WORKSPACE = null;
+function applyWorkspaceBrand(ws) {
+  WORKSPACE = ws || null;
+  if (!ws) return;
+  const by = document.querySelector('.sidebar .brand .by'); if (by) by.textContent = `for ${ws.name}`;
+  const m = document.querySelector('.sidebar .brand .m');
+  if (m && ws.logo) { m.innerHTML = ''; const img = document.createElement('img'); img.src = ws.logo; img.alt = ws.name; img.className = 'ws-logo'; m.appendChild(img); }
+  const card = $('ws-card'); if (card) card.classList.remove('hidden');
+  if (IS_MANAGER) loadWorkspaceSettings().catch(() => {});
+}
+async function loadWorkspaceSettings() {
+  const r = await api('/api/admin/workspace-settings');
+  $('ws-ai').value = ''; $('ws-mail-key').value = '';
+  $('ws-ai-state').textContent = r.ai.own ? `Set (${r.ai.last4}).` : r.ai.shared ? 'Not set: using Talo\'s shared key.' : 'Not set: AI features (resume reading, grading) won\'t work until you add one.';
+  $('ws-mail-provider').value = r.email ? r.email.provider : '';
+  $('ws-mail-from').value = r.email ? r.email.from : '';
+  $('ws-mail-state').textContent = r.email ? `Key set (${r.email.keyLast4}).` : 'No sender: Talo sends no emails for you yet.';
+  $('ws-logo-preview').innerHTML = r.logo ? `<img src="${escapeHtml(r.logo)}" alt="Logo" class="ws-logo-big" />` : '';
+}
+async function saveWorkspace(body, done) {
+  try { await api('/api/admin/workspace-settings', { method: 'PUT', body: JSON.stringify(body) }); setNotice('ws-status', done, 'ok'); await loadWorkspaceSettings(); }
+  catch (err) { setNotice('ws-status', err.message, 'warn'); }
+}
+if ($('ws-save')) {
+  $('ws-save').addEventListener('click', async () => {
+    const body = {};
+    if ($('ws-ai').value.trim()) body.openaiKey = $('ws-ai').value.trim();
+    const prov = $('ws-mail-provider').value;
+    body.email = prov ? { provider: prov, from: $('ws-mail-from').value.trim(), key: $('ws-mail-key').value.trim() || undefined } : null;
+    const f = $('ws-logo').files[0];
+    if (f) body.logo = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(f); });
+    await saveWorkspace(body, 'Saved. It applies within a minute.');
+    $('ws-logo').value = '';
+  });
+  $('ws-clear-ai').addEventListener('click', () => { if (confirm('Remove your OpenAI key? AI features stop until you add one.')) saveWorkspace({ openaiKey: null }, 'AI key removed.'); });
+  $('ws-clear-logo').addEventListener('click', () => saveWorkspace({ logo: null }, 'Logo removed.'));
+}
+
 // Photo check switch (Resumes page, manager only).
 async function loadPhotoCheck() {
   const chk = $('photo-check-chk'); if (!chk) return;

@@ -29,6 +29,8 @@ function apiBase(env: Env): string {
 }
 
 async function chatJson<T>(env: Env, system: string, user: string, temperature = 0.3, seed?: number): Promise<T> {
+  // A company workspace without its own key (src/lib/workspace-settings.ts) has none.
+  if (!env.OPENAI_API_KEY) throw new Error('No OpenAI API key is set: a manager can add one in Workspace settings.');
   const model = env.OPENAI_MODEL || DEFAULT_MODEL;
   let lastError = '';
   let includeSeed = seed !== undefined; // dropped automatically if the API rejects it

@@ -41,6 +41,14 @@ export default {
       }
       // Company workspaces (off by default; src/lib/workspaces.ts): on a company's host,
       // everything below runs with that company's database and settings.
+      // A company's own host opens on sign-in, not Talo's product page. ("/" reaches the
+      // Worker only with assets.run_worker_first = ["/"]; docs/WORKSPACES.md.)
+      if (path === '/') {
+        const ws = await resolveWorkspace(request, env);
+        if (ws instanceof Response) return ws;
+        if (ws) return Response.redirect(new URL('/admin/', request.url).toString(), 302);
+        return await env.ASSETS.fetch(request);
+      }
       if (path.startsWith('/api/')) {
         const ws = await resolveWorkspace(request, env);
         if (ws instanceof Response) return ws;

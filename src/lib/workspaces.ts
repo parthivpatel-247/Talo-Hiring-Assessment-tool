@@ -2,6 +2,7 @@ import type { Env } from '../types';
 import { json } from './auth';
 import { ensureOnce } from './db';
 import { createInvite, ensureSigninSchema } from './signin';
+import { applyWorkspaceSettings } from './workspace-settings';
 
 /**
  * Company workspaces (outside companies), OFF unless WORKSPACES_ENABLED = "true".
@@ -88,6 +89,7 @@ export function workspaceEnv(env: Env, ws: WorkspaceRow): Env | null {
   out.AUTH_DB = db;
   out.TEAM_ID = 'support';
   out.WORKSPACE_SLUG = ws.slug;
+  out.WORKSPACE_NAME = ws.name;
   // Sessions and candidate tokens signed for one company are worthless on another.
   out.SESSION_SECRET = `${env.SESSION_SECRET}::workspace::${ws.slug}`;
   return out as unknown as Env;
@@ -106,7 +108,11 @@ export async function resolveWorkspace(request: Request, env: Env): Promise<Env 
   const ws = await lookup(env, slug);
   if (!ws) return notFound();
   if (ws.status !== 'active') return json({ error: 'This workspace is paused. Contact Talo support.' }, { status: 403 });
-  return workspaceEnv(env, ws) ?? json({ error: 'This workspace is not set up yet.' }, { status: 503 });
+  const wenv = workspaceEnv(env, ws);
+  if (!wenv) return json({ error: 'This workspace is not set up yet.' }, { status: 503 });
+  // Its own AI key and email sender (src/lib/workspace-settings.ts); Hevo's AI key only
+  // if WORKSPACE_SHARED_AI = "true".
+  return applyWorkspaceSettings(wenv);
 }
 
 /** Every active company, for the nightly clean-up. */

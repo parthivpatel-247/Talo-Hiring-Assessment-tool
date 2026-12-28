@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.2 · Dec 2026
+
+- **Company settings for workspaces** (still switched off overall): each company's own
+  OpenAI key and email sender (stored encrypted), its logo and name on its pages, and
+  its host opening on sign-in. Hevo's AI key is no longer lent to companies unless
+  `WORKSPACE_SHARED_AI = "true"`.
+
 ## v1.9.1 · Dec 2026
 
 - **Run on the examples:** candidates can run their Python answer on a question's

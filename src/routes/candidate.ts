@@ -1,3 +1,4 @@
+import { workspaceBrand } from '../lib/workspace-settings';
 import { ensureRunExamplesCol, PYCHECK_CATEGORIES } from '../lib/pycheck';
 import type { Env, Candidate } from '../types';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
@@ -122,6 +123,7 @@ export async function handleCandidateRoute(
       wordLimit: f.wordLimit,
       twoPart: f.twoPart,
       photo: await photoCheckOn(env),
+      ...((await workspaceBrand(env)) ? { brand: await workspaceBrand(env) } : {}),
       ...(f.twoPart ? { parts: { part1: { questions: p1q, minutes: p1min }, part2: { questions: f.part2Questions, minutes: f.part2Minutes } } } : {}),
     });
   }

@@ -19,6 +19,7 @@ import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
 import { handleFunnelRoute } from './admin-funnel';
+import { handleWorkspaceSettingsRoute, workspaceBrand } from '../lib/workspace-settings';
 import { ensureHandoffTable, handleInterviewToolAdmin } from '../lib/interview-tool';
 import { ensurePipeline, handlePipelineRoute, logDecision, matchesStatusFilter, statusWithStage } from '../lib/pipeline';
 import { photoCheckOn, setPhotoCheck, handleAdminPhotoRoute, ensurePhotoTable } from '../lib/photos';
@@ -756,6 +757,9 @@ export async function handleAdminRoute(
   if (pipelineRes) return pipelineRes;
   const funnelRes = await handleFunnelRoute(request, env, path);
   if (funnelRes) return funnelRes;
+  // A company workspace's own AI key, email sender and logo (company hosts only, manager).
+  const wsRes = await handleWorkspaceSettingsRoute(request, env, path, role, audit);
+  if (wsRes) return wsRes;
 
   // Handoff to the interview tool (ScreenAI): send (manager), see the result (staff). See lib/interview-tool.ts.
   const toolRes = await handleInterviewToolAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
@@ -820,8 +824,10 @@ export async function handleAdminRoute(
     if (isDocs(env)) {
       return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), features: await getFeatures(env), featureLimits: FEATURE_LIMITS, signin: signinInfo(env), ...(await teamInfo(actx)), ...(await docsAdminConfig(env)) });
     }
+    const brand = await workspaceBrand(env);
     return json({
       role,
+      ...(brand ? { workspace: brand } : {}),
       signinPauses: await activePauses(env),
       startOpen: await testIsOpen(env),
       colleges: await getColleges(env),

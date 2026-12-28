@@ -46,6 +46,8 @@ export interface Env {
   WORKSPACE_BASE_DOMAIN?: string;
   PLATFORM_KEY?: string; // secret: Hevo's key for /api/platform/*
   WORKSPACE_SLUG?: string; // set by Talo on a company's requests, never in wrangler.toml
+  WORKSPACE_NAME?: string; // likewise: the company's name from the registry
+  WORKSPACE_SHARED_AI?: string; // "true": companies without their own OpenAI key use Hevo's
   COLLEGES?: string; // comma-separated college names for segregation
 
   PART1_DURATION_MINUTES: string;

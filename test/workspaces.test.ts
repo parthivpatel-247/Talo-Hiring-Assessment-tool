@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env, fetchMock, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import worker from '../src/index';
-import { migrate, migrateDb, seedCandidate } from './helpers';
+import { migrate, migrateDb, seedCandidate, openAiReply } from './helpers';
 import { clearWorkspaceCache, slugFromHost } from '../src/lib/workspaces';
+import { clearWorkspaceSettingsCache } from '../src/lib/workspace-settings';
 
 /** Company workspaces (src/lib/workspaces.ts): off by default; one database per company. */
 const KEY = 'platform-key-for-tests-0123456789abcdef';
@@ -21,7 +22,7 @@ const cookieOf = (r: Response) => (r.headers.get('Set-Cookie') || '').split(';')
 
 describe('Company workspaces', () => {
   beforeEach(async () => {
-    await migrate(); await migrateDb(CO()); clearWorkspaceCache();
+    await migrate(); await migrateDb(CO()); clearWorkspaceCache(); clearWorkspaceSettingsCache();
     await seedCandidate('hevo1', 'student@hevo-drive.com', 'evaluated');
   });
 
@@ -69,5 +70,52 @@ describe('Company workspaces', () => {
     // Paused.
     expect((await platform('/workspaces/acme/status', { status: 'suspended' })).status).toBe(200);
     expect((await call('acme.talo.test', '/api/admin/candidates', { headers: { Cookie: co } })).status).toBe(403);
+  });
+
+  it("a company's own AI key, email sender and logo; its name on its pages", async () => {
+    await platform('/workspaces', { slug: 'acme', name: 'Acme Corp', binding: 'DB_CO_ACME' });
+    const inv = await (await platform('/workspaces/acme/owner-invite', { email: 'owner@acme.com' })).json<any>();
+    const acc = await call('acme.talo.test', '/api/admin/auth/invite/accept', jsonPost({ token: inv.link.split('#invite=')[1], name: 'Acme Owner', password: 'acme-owner-pass-123' }));
+    const co = cookieOf(acc);
+    const put = (body: unknown) => call('acme.talo.test', '/api/admin/workspace-settings', { method: 'PUT', headers: { Cookie: co, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const get = async () => (await call('acme.talo.test', '/api/admin/workspace-settings', { headers: { Cookie: co } })).json<any>();
+    // Hevo's own host has no such settings.
+    const hevo = cookieOf(await call('talo.test', '/api/admin/login', jsonPost({ email: 'admin@test.local', password: 'test-admin-pass' })));
+    expect((await call('talo.test', '/api/admin/workspace-settings', { headers: { Cookie: hevo } })).status).toBe(404);
+
+    await CO().prepare("INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active) VALUES ('cq1', 'sql', 'Count rows.', 'SELECT COUNT(*) FROM t', 3, 'easy', 'active', 1)").run();
+    fetchMock.activate(); fetchMock.disableNetConnect();
+    const auths: string[] = [];
+    fetchMock.get('https://api.openai.com').intercept({ path: '/v1/chat/completions', method: 'POST' })
+      .reply((o: any) => { auths.push(JSON.stringify(o.headers)); return { statusCode: 200, data: openAiReply({ sample_data: 's', expected_output: 'e', rubric: 'r', hint: 'h', checkpoints: null }) }; }).persist();
+    // No key of its own: AI is off for the company (Hevo's key isn't lent by default).
+    expect((await get()).ai).toMatchObject({ own: false, shared: false });
+    expect((await call('acme.talo.test', '/api/admin/questions/cq1/enrich', { method: 'POST', headers: { Cookie: co } })).status).toBe(502);
+    expect(auths).toHaveLength(0);
+    expect((await put({ openaiKey: 'not-a-key' })).status).toBe(400);
+    expect((await put({ openaiKey: 'sk-acme-own-key-0123456789abcdef' })).status).toBe(200);
+    const g = await get();
+    expect(g.ai).toMatchObject({ own: true, last4: '…cdef' });
+    expect(JSON.stringify(g)).not.toContain('sk-acme-own-key');
+    expect(JSON.stringify(await CO().prepare("SELECT value FROM settings WHERE key = 'workspace'").first())).not.toContain('sk-acme'); // stored encrypted
+    expect((await call('acme.talo.test', '/api/admin/questions/cq1/enrich', { method: 'POST', headers: { Cookie: co } })).status).toBe(200);
+    expect(auths.at(-1)).toContain('sk-acme-own-key-0123456789abcdef');
+    expect(auths.at(-1)).not.toContain('test-openai-key');
+    // Email sender, and a logo.
+    expect((await put({ email: { provider: 'mailchimp', from: 'a@b.co', key: 'k'.repeat(20) } })).status).toBe(400);
+    expect((await put({ email: { provider: 'resend', from: 'Acme Hiring <hiring@acme.com>' } })).status).toBe(400); // no key yet
+    expect((await put({ email: { provider: 'resend', from: 'Acme Hiring <hiring@acme.com>', key: 're_' + 'x'.repeat(20) } })).status).toBe(200);
+    expect((await get()).email).toMatchObject({ provider: 'resend', from: 'Acme Hiring <hiring@acme.com>', keyLast4: '…xxxx' });
+    const png = new Uint8Array(64); png.set([0x89, 0x50, 0x4e, 0x47]);
+    const logo = 'data:image/png;base64,' + btoa(String.fromCharCode(...png));
+    expect((await put({ logo: 'data:image/svg+xml;base64,PHN2Zz4=' })).status).toBe(400);
+    expect((await put({ logo })).status).toBe(200);
+    const cfg = await (await call('acme.talo.test', '/api/candidate/config')).json<any>();
+    expect(cfg.brand).toEqual({ name: 'Acme Corp', logo });
+    expect((await (await call('talo.test', '/api/candidate/config')).json<any>()).brand).toBeUndefined();
+    // Its host opens on sign-in.
+    const home = await call('acme.talo.test', '/');
+    expect(home.status).toBe(302);
+    expect(home.headers.get('Location')).toBe('https://acme.talo.test/admin/');
   });
 });

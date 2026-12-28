@@ -37,6 +37,8 @@ a company.
    - the Writers database and settings;
    - `COLLEGES`;
    - the interview tool;
+   - Hevo's OpenAI key, unless `WORKSPACE_SHARED_AI` is `"true"` (each company adds its
+     own in Workspace settings);
    - the platform key.
 
    A company's staff sign in only with accounts in their own database, made through
@@ -81,6 +83,11 @@ To pause a company: `POST /api/platform/workspaces/acme/status {"status":"suspen
 - **Secret:** `npx wrangler secret put PLATFORM_KEY`.
 - **DNS:** a wildcard Worker route `*.talo.app/*` for this Worker, and a proxied
   wildcard DNS record. Custom domains don't take wildcards; routes do.
+- **The home page:** add `run_worker_first = ["/"]` under `[assets]` in `wrangler.toml`.
+  A company's `/` then goes straight to its sign-in (`/admin/`), and Hevo's `/` still
+  shows the product page (one Worker request per visit to `/`).
+- **AI:** leave `WORKSPACE_SHARED_AI` unset (each company brings its own key), or set it
+  to `"true"` to lend Hevo's key to companies without one.
 
 ## Limits and cost (Cloudflare, as of December 2026)
 
@@ -98,8 +105,10 @@ Source: [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
   the zero-cost goal for Hevo's own use.
 - **Bindings.** One Worker can bind about 5,000 D1 databases. Each new company is a
   `wrangler.toml` change and a deploy (a binding can't be added at runtime).
-- **AI cost.** Companies use Hevo's OpenAI key, so Hevo pays for their resume reading
-  and grading. Per-company keys or billing come before charging anyone.
+- **AI cost.** Each company adds its own OpenAI key (Workspace settings), so its resume
+  reading and grading run on its own account. Without one, AI features are off for it,
+  unless `WORKSPACE_SHARED_AI = "true"` lends Hevo's key to every company without one
+  (then Hevo pays).
 
 ## Not built yet (in order)
 
@@ -108,15 +117,30 @@ Source: [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
    - Terms of service and a data processing agreement (Hevo becomes a processor for
      the company's candidates).
    - A privacy notice per company.
-2. **Per-company settings.**
-   - Each company's own OpenAI key, or usage metering.
-   - An email sender per company (email is off in workspaces today).
-   - Colleges list.
-   - Branding on the candidate page.
-3. **Self-serve sign-up.** Today Hevo's platform admin creates each company. A sign-up
+2. **Self-serve sign-up.** Today Hevo's platform admin creates each company. A sign-up
    page would need the Paid plan and automation (database creation through
    Cloudflare's API) or a pool of pre-created databases.
-4. **Several teams per company,** and Google sign-in per company host (Google needs
+3. **Several teams per company,** and Google sign-in per company host (Google needs
    each redirect URL registered).
-5. **The public product site** on company hosts: `/` shows Talo's product page there
-   too. A company host should probably go straight to its sign-in.
+4. **Usage metering** per company (AI calls, candidates), if Hevo lends its AI key or
+   charges by use.
+
+## A company's own settings (`src/lib/workspace-settings.ts`)
+
+A company's manager sets these on the Resumes page (**Workspace settings**, shown only
+on a company host):
+
+| Setting | What it does |
+|---|---|
+| OpenAI API key | Resume reading, grading and question help run on the company's account |
+| Email provider, sender and key | Invites, sign-in codes and results come from the company's own address (Resend or SendGrid; the domain must be verified there) |
+| Logo | Shown with the company's name ("Talo for Acme Corp") on its candidate and staff pages |
+
+- **Where the keys are kept:** in the company's own database, encrypted with AES-GCM.
+  The encryption key is derived from Talo's `SESSION_SECRET` and the company's slug.
+  - Keys are never sent back to a browser: the page shows only the last 4 characters.
+  - If `SESSION_SECRET` changes, stored keys can't be read, and the company enters them
+    again.
+- **Timing:** changes apply within a minute (each server instance caches them for 60
+  seconds).
+- **Colleges:** each company already has its own list, in its database.

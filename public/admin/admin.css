@@ -815,3 +815,11 @@ textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12
 
 .stage-mail { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
 .stage-mail .k { font-size: 12.5px; font-weight: 600; margin-right: 8px; }
+
+/* Company workspace */
+.ws-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+.ws-grid input, .ws-grid select { width: 100%; }
+.ws-note { font-size: 12px; margin: 4px 0 0; }
+.ws-logo { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; background: #fff; }
+.ws-logo-big { max-height: 56px; max-width: 200px; margin-top: 6px; border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: 4px; }
+@media (max-width: 720px) { .ws-grid { grid-template-columns: 1fr; } }
