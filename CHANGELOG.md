@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.7 · Dec 2026
+
+- **Similar answers** (Overview): pairs and groups of candidates whose answers to the
+  same question are close, code compared even with variables renamed, standard answers
+  ignored; compared in the staff member's browser.
+
 ## v1.9.6 · Dec 2026
 
 - **DSA answers in any language:** Python, Java, C++, C, JavaScript, TypeScript, C#, Go,

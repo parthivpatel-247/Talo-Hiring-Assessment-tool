@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=39" />
+  <link rel="stylesheet" href="/admin/admin.css?v=40" />
 </head>
 <body>
   <!-- Login -->
@@ -240,6 +240,11 @@
             </div>
           </section>
 
+          <section class="card" id="similar-card">
+            <div class="card-head"><div><h2>Similar answers</h2><p class="muted" style="margin:4px 0 0;font-size:13px">Pairs of candidates whose answers to the same question are close: copied code (even with names changed) or the same text. Compared in this browser; a pointer for a person to read both, never proof.</p></div>
+              <div class="r"><label class="check-inline" style="font-size:13px"><input type="checkbox" id="similar-same-college" checked /> <span>Same college only</span></label><button class="secondary sm" id="similar-run" type="button">Check all answers</button></div></div>
+            <div class="card-body" id="similar-out"><p class="muted" style="margin:0;font-size:13px">Run it after the test closes. Very short answers are skipped; answers most candidates write the same way count for little.</p></div>
+          </section>
           <section class="card hidden" id="detail-section">
             <div class="card-head"><h2>Candidate detail</h2><div class="r"><button class="ghost" id="detail-close">Close</button></div></div>
             <div class="card-body" id="detail-content"></div>
@@ -721,7 +726,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=85"></script>
+  <script src="/admin/admin.js?v=86"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

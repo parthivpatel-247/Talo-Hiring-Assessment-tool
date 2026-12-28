@@ -86,7 +86,11 @@ Button and card names below are as they appear on the page.
    arguments per line, or let Enrich all fill them). AI marks can be wrong: a manager can change one answer's mark,
    or the final total, with a reason (**manual marks**). The AI's mark stays visible,
    and grading again never overwrites a manual mark.
-3. **Decide.** **Shortlist** or **Reject**, one at a time or many: tick candidates (or
+3. **Check for copying.** **Overview → Similar answers → Check all answers** lists
+   candidates whose answers to the same question are close (code even with names
+   changed), with the answers side by side. Read them before deciding anything: a
+   match is a reason to look, not proof.
+4. **Decide.** **Shortlist** or **Reject**, one at a time or many: tick candidates (or
    **select the top N by total**) and use the bar above the list. **Emails to candidates** can then tell each
    student their result (each student gets it once). On Support, shortlisting can write an
    interview guide from the student's resume and answers (Assessment settings, "AI
@@ -101,15 +105,15 @@ Button and card names below are as they appear on the page.
    invites them to a video interview and shows its result there when it's done.
    Everything about a candidate, stages included, is deleted after the retention period
    (15 days by default): export before then if the hiring runs longer.
-4. **Hiring funnel** (left menu) shows how many reached each step, by college, and how
+5. **Hiring funnel** (left menu) shows how many reached each step, by college, and how
    long candidates wait at each stage; **Export CSV** gives the table.
-5. **Export.** **Export summary** (one row per student) or **Export full detail** (one
+6. **Export.** **Export summary** (one row per student) or **Export full detail** (one
    row per answer), filtered by college and status if you like.
-6. **Look after the bank.** **Question bank → Question insights** shows which
+7. **Look after the bank.** **Question bank → Question insights** shows which
    questions were very easy, very hard, or didn't separate strong candidates from
    weak ones, and the results by college. Reword or retire the flagged ones before the
    next drive.
-7. **Save what you need within 15 days.** Talo deletes each student, their resume,
+8. **Save what you need within 15 days.** Talo deletes each student, their resume,
    answers, marks and the related Activity log entries 15 days after the resume was
    uploaded. Export before then. See `docs/PRIVACY.md`.
 

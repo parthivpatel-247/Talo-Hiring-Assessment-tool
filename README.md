@@ -148,6 +148,16 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   cookies, connection to Talo (round trips and a short download), full screen, the
   camera if the photo check is on, and optionally the Python runner (13 MB). Nothing is
   saved. Linked from both sign-in pages. Code: `public/check/`.
+- **Similar answers** (both teams, every staff role; Overview → Similar answers): lists
+  pairs or groups of candidates whose answers to the same bank question are close, with
+  the answers side by side. Code is compared after dropping comments and renaming
+  variables, in overlapping 5-token pieces; prose in 4-word pieces. Pieces many
+  candidates share (the standard way to write it) are ignored, as plagiarism tools do
+  with base code, so a textbook answer isn't flagged; identical answers are grouped
+  (marked "common solution" when that's all they are). The server only reads the
+  answers (`/api/admin/similar`, 4 queries); the comparing happens in the staff
+  member's browser (`public/admin/similar.js`), because the Workers Free plan allows
+  about 10 ms of CPU per request. A pointer for a person, never proof.
 - **Bulk actions** (both teams; any staff role except Interviewer): tick candidates in
   the list (or **select the top N by total** in the current view), then **Shortlist**,
   **Reject** or **Move to stage** in one go, after a confirm naming them. Same rules as

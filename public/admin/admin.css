@@ -842,3 +842,8 @@ body.interviewer .bulkbar, body.interviewer .selcol { display: none !important; 
 .tk-n, .tk-d { color: #a14f00; } .tk-b, .tk-i { color: #0e7490; } .tk-f { color: #7c3aed; }
 :root[data-theme="dark"] .tk-k { color: #8fb0ff; } :root[data-theme="dark"] .tk-s { color: #7fd3a8; } :root[data-theme="dark"] .tk-c { color: #8a94a8; }
 :root[data-theme="dark"] .tk-n, :root[data-theme="dark"] .tk-d { color: #f0b46c; } :root[data-theme="dark"] .tk-b, :root[data-theme="dark"] .tk-i { color: #67d1e6; } :root[data-theme="dark"] .tk-f { color: #c4a5ff; }
+
+/* Similar answers */
+.simtable td { vertical-align: top; }
+.simcmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
+.simcmp pre { max-height: 320px; overflow: auto; font-size: 12px; }

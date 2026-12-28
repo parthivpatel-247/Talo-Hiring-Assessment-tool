@@ -1713,6 +1713,53 @@ document.addEventListener('click', async (e) => {
   finally { b.disabled = false; }
 });
 
+// Similar answers (Overview): loads public/admin/similar.js and the answers, compares
+// them here (src/routes/admin-similar.ts says why), and lists the close pairs.
+let SIMILAR = null; // { data, rows } from the last run
+function loadSimilarJs() {
+  if (window.TaloSimilar) return Promise.resolve();
+  return new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = '/admin/similar.js?v=3'; s.onload = resolve; s.onerror = () => reject(new Error('Could not load the comparison.')); document.head.appendChild(s); });
+}
+function renderSimilar() {
+  const out = $('similar-out'); if (!out || !SIMILAR) return;
+  const { data, rows, compared } = SIMILAR;
+  const cand = new Map(data.candidates.map((c) => [c.id, c]));
+  const qs = new Map(data.questions.map((q) => [q.id, q]));
+  const sameCollege = $('similar-same-college').checked;
+  const shown = rows.filter((r) => !sameCollege || new Set(r.members.map((m) => (cand.get(m) || {}).college || '')).size === 1);
+  const who = (id) => { const c = cand.get(id) || {}; return `<button class="linkish" type="button" data-similar-view="${escapeHtml(id)}">${escapeHtml(c.name || c.email || id)}</button>${c.college ? ` <span class="muted">(${escapeHtml(c.college)})</span>` : ''}`; };
+  const answerOf = (qid, cid) => data.answers.find((a) => a.q === qid && a.c === cid) || { t: '' };
+  const pre = (q, a) => { const l = q && window.TaloCodeEditor && !IS_DOCS ? answerLangOf({ category: q.category, code_lang: a.lang }) : null;
+    return l ? `<pre class="softpre codepre">${window.TaloCodeEditor.highlight(a.t, l)}</pre>` : `<pre class="softpre">${escapeHtml(a.t)}</pre>`; };
+  if (!shown.length) { out.innerHTML = `<p class="muted" style="margin:0">No close pairs${sameCollege ? ' within a college' : ''} among ${num(compared)} answers long enough to compare.</p>`; return; }
+  out.innerHTML = `<p class="muted" style="margin:0 0 8px;font-size:13px">${num(shown.length)} pair${shown.length === 1 ? '' : 's'} or group${shown.length === 1 ? '' : 's'} among ${num(compared)} answers compared.</p>
+    <div class="table-wrap"><table class="mini simtable"><thead><tr><th>Question</th><th>Candidates</th><th>Match</th><th></th></tr></thead><tbody>${shown.slice(0, 300).map((r, i) => {
+      const q = qs.get(r.q);
+      const label = r.identical ? `<span class="pill ${r.standard ? 'warn' : 'danger'}" title="${r.standard ? 'The same text, but written the common way: could be coincidence' : 'The same text apart from spacing and comments'}">Identical${r.standard ? ' (common solution)' : ''}${r.members.length > 2 ? ` · ${r.members.length} candidates` : ''}</span>` : `<span class="pill ${r.score >= 0.85 ? 'danger' : 'warn'}">${Math.round(r.score * 100)}%</span>`;
+      return `<tr><td title="${escapeHtml(q ? q.prompt : '')}">${q ? `${escapeHtml(q.category.toUpperCase())}${Number(q.part) === 2 ? ' · Part 2' : ''}` : ''}<div class="muted" style="font-size:11.5px">${escapeHtml(q ? q.prompt.slice(0, 70) : '')}</div></td>
+        <td>${r.members.map(who).join('<br>')}</td><td>${label}</td>
+        <td><details><summary>Compare</summary><div class="simcmp">${r.members.slice(0, 4).map((m) => `<div><strong>${escapeHtml((cand.get(m) || {}).name || m)}</strong>${pre(q, answerOf(r.q, m))}</div>`).join('')}</div></details></td></tr>`;
+    }).join('')}</tbody></table></div>${shown.length > 300 ? '<p class="muted">The first 300 are shown.</p>' : ''}`;
+}
+if ($('similar-run')) {
+  $('similar-run').addEventListener('click', async () => {
+    const btn = $('similar-run'), out = $('similar-out');
+    btn.disabled = true; out.innerHTML = '<p class="muted" style="margin:0">Loading the answers…</p>';
+    try {
+      const [data] = await Promise.all([api('/api/admin/similar'), loadSimilarJs()]);
+      out.innerHTML = '<p class="muted" style="margin:0">Comparing…</p>';
+      await new Promise((r) => setTimeout(r, 20));
+      const t0 = performance.now();
+      const res = window.TaloSimilar.run(data, { min: 0.6 });
+      SIMILAR = { data, rows: res.rows, compared: res.compared, ms: Math.round(performance.now() - t0) };
+      renderSimilar();
+    } catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
+    finally { btn.disabled = false; btn.textContent = 'Check again'; }
+  });
+  $('similar-same-college').addEventListener('change', renderSimilar);
+  $('similar-out').addEventListener('click', (e) => { const b = e.target.closest('[data-similar-view]'); if (b) showDetail(b.dataset.similarView); });
+}
+
 async function refreshQuestions() {
   const { questions, deletedCount } = await api('/api/admin/questions' + (showingDeletedQuestions ? '?deleted=1' : ''));
   // nav badge always reflects the LIVE bank size, even while viewing the deleted bin.

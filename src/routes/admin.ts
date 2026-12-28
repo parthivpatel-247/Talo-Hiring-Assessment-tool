@@ -18,6 +18,7 @@ import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, s
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
+import { handleSimilarRoute } from './admin-similar';
 import { handleBulkRoute } from './admin-bulk';
 import { handleFunnelRoute } from './admin-funnel';
 import { handleWorkspaceSettingsRoute, workspaceBrand } from '../lib/workspace-settings';
@@ -753,6 +754,10 @@ export async function handleAdminRoute(
   // Question insights and results by college (both teams, every staff role). See admin-insights.ts.
   const insightsRes = await handleInsightsRoute(request, env, path);
   if (insightsRes) return insightsRes;
+
+  // Similar answers: the answers, for the staff member's browser to compare. See admin-similar.ts.
+  const similarRes = await handleSimilarRoute(request, env, path);
+  if (similarRes) return similarRes;
 
   // Hiring stages after the test: Interview, Offer, Hired… (both teams, every staff role). See lib/pipeline.ts.
   const pipelineRes = await handlePipelineRoute(request, env, path, () => adminWho(mainEnv, request), audit);
