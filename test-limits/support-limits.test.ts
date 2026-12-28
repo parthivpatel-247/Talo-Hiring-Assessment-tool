@@ -158,6 +158,7 @@ describe('support site stays inside Cloudflare Workers Free limits', () => {
     await step('admin: question bank', '/api/admin/questions');
     await step('admin: candidate detail', '/api/admin/candidates/c5');
     await step('admin: question insights', '/api/admin/insights');
+    await step('admin: hiring funnel', '/api/admin/funnel');
     // Grading: the page calls this repeatedly until nothing is left.
     let left = N, calls = 0;
     while (left > 0 && calls < N + 5) {

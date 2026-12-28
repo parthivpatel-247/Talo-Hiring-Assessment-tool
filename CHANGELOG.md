@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.9 · Dec 2026
+
+- **Hiring funnel** page: how many candidates reached each step from upload to hire,
+  by college, with drop-off, outcomes and days in each stage, and a CSV.
+
 ## v1.8.8 · Dec 2026
 
 - **Company workspaces** (switched off): a database and host per outside company,

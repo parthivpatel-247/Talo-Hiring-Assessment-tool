@@ -91,6 +91,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   script-loading function removed before the answer runs, stopped after 5 seconds.
   Nothing runs on the server. A hint, never a mark. Code: `public/admin/pycheck.js`,
   `public/pycheck/`, `src/lib/pycheck.ts`.
+- **Hiring funnel** (both teams, every staff role; nav → Hiring funnel): how many
+  candidates reached each step (uploaded, started, submitted, shortlisted, interview,
+  offer, hired), the share from each step to the next, outcomes (rejected, not selected,
+  withdrew), average days in the shortlisted, interview and offer stages, and the same
+  by college, with a CSV. Counts are cumulative and use the stage history, so a
+  candidate rejected after an interview still counts as interviewed. Two queries
+  however many candidates. Code: `src/routes/admin-funnel.ts`.
 - **Company workspaces** (outside companies, **off** unless `WORKSPACES_ENABLED = "true"`):
   each company gets its own D1 database (bound as `DB_CO_<NAME>`) and host
   (`<slug>.<WORKSPACE_BASE_DOMAIN>`); a request on that host runs entirely in the

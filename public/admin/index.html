@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=34" />
+  <link rel="stylesheet" href="/admin/admin.css?v=35" />
 </head>
 <body>
   <!-- Login -->
@@ -109,6 +109,7 @@
       </div>
       <div class="nav-label">Views</div>
       <button class="nav-item on" data-view="overview" data-icon="grid">Overview</button>
+      <button class="nav-item" data-view="funnel" data-icon="funnel">Hiring funnel</button>
       <button class="nav-item" data-view="questions" data-icon="list">Question bank <span class="badge-n" id="nav-q">0</span></button>
       <button class="nav-item support-only" data-view="live" data-icon="bolt">Live interviews</button>
       <button class="nav-item mgr-only" data-view="resumes" data-icon="file">Resumes</button>
@@ -235,6 +236,17 @@
         </section>
 
         <!-- Question bank -->
+        <section class="view hidden" id="view-funnel">
+          <section class="card">
+            <div class="card-head"><h2>How far candidates got</h2><div class="r"><button class="secondary sm" id="funnel-csv" type="button">Export CSV</button></div></div>
+            <div class="card-body" id="funnel-body"><p class="muted" style="margin:0">Loading…</p></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>By college</h2></div>
+            <div class="table-wrap"><table id="funnel-colleges"><thead></thead><tbody></tbody></table></div>
+          </section>
+        </section>
+
         <section class="view hidden" id="view-questions">
           <section class="card mgr-only">
             <div class="card-head"><h2>Add a question</h2></div>
@@ -679,7 +691,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=79"></script>
+  <script src="/admin/admin.js?v=80"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

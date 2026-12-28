@@ -89,13 +89,15 @@ Button and card names below are as they appear on the page.
    invites them to a video interview and shows its result there when it's done.
    Everything about a candidate, stages included, is deleted after the retention period
    (15 days by default): export before then if the hiring runs longer.
-4. **Export.** **Export summary** (one row per student) or **Export full detail** (one
+4. **Hiring funnel** (left menu) shows how many reached each step, by college, and how
+   long candidates wait at each stage; **Export CSV** gives the table.
+5. **Export.** **Export summary** (one row per student) or **Export full detail** (one
    row per answer), filtered by college and status if you like.
-5. **Look after the bank.** **Question bank → Question insights** shows which
+6. **Look after the bank.** **Question bank → Question insights** shows which
    questions were very easy, very hard, or didn't separate strong candidates from
    weak ones, and the results by college. Reword or retire the flagged ones before the
    next drive.
-6. **Save what you need within 15 days.** Talo deletes each student, their resume,
+7. **Save what you need within 15 days.** Talo deletes each student, their resume,
    answers, marks and the related Activity log entries 15 days after the resume was
    uploaded. Export before then. See `docs/PRIVACY.md`.
 

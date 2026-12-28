@@ -799,3 +799,16 @@ textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12
 
 .tool-line { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .tool-line small { color: var(--muted); font-weight: 400; }
+
+/* Hiring funnel */
+.funnel { display: grid; gap: 8px; }
+.frow { display: grid; grid-template-columns: 150px 1fr 56px 130px; gap: 10px; align-items: center; font-size: 13px; }
+.fbar { height: 14px; background: var(--surface-2); border-radius: 7px; overflow: hidden; }
+.fbar span { display: block; height: 100%; background: var(--accent); border-radius: 7px; }
+.fnum { font-weight: 700; text-align: right; }
+.fpct { font-size: 12px; }
+.fmeta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.fmeta div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.fmeta .k { color: var(--muted); font-size: 12px; }
+#funnel-colleges td, #funnel-colleges th { white-space: nowrap; }
+@media (max-width: 720px) { .frow { grid-template-columns: 110px 1fr 44px; } .fpct { display: none; } .fmeta { grid-template-columns: 1fr 1fr; } }

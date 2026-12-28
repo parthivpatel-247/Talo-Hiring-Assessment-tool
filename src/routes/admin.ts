@@ -18,6 +18,7 @@ import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, s
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
+import { handleFunnelRoute } from './admin-funnel';
 import { ensureHandoffTable, handleInterviewToolAdmin } from '../lib/interview-tool';
 import { ensurePipeline, handlePipelineRoute, logDecision, matchesStatusFilter, statusWithStage } from '../lib/pipeline';
 import { photoCheckOn, setPhotoCheck, handleAdminPhotoRoute, ensurePhotoTable } from '../lib/photos';
@@ -753,6 +754,8 @@ export async function handleAdminRoute(
   // Hiring stages after the test: Interview, Offer, Hired… (both teams, every staff role). See lib/pipeline.ts.
   const pipelineRes = await handlePipelineRoute(request, env, path, () => adminWho(mainEnv, request), audit);
   if (pipelineRes) return pipelineRes;
+  const funnelRes = await handleFunnelRoute(request, env, path);
+  if (funnelRes) return funnelRes;
 
   // Handoff to the interview tool (ScreenAI): send (manager), see the result (staff). See lib/interview-tool.ts.
   const toolRes = await handleInterviewToolAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);

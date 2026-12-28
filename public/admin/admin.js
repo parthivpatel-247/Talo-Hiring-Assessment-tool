@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 /* ---- Icons (inline, stroke-based) ---- */
 const IC = {
   grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  funnel: '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -158,6 +159,7 @@ const roleName = (r) => ROLE_NAMES[r] || 'Panel member';
 /* ---- Nav / views ---- */
 const VIEWS = {
   overview: { title: 'Overview', sub: 'Campus drive · Batch 2026' },
+  funnel: { title: 'Hiring funnel', sub: 'From resume to hire, by college' },
   questions: { title: 'Question bank', sub: 'SQL & Python problems' },
   resumes: { title: 'Resumes', sub: 'Upload & parse candidate resumes' },
   live: { title: 'Live interviews', sub: 'Associate and Senior CXE: candidates, hiring roles, cases and AI prompts' },
@@ -181,6 +183,7 @@ function showView(name) {
   if (switching && name === 'activity') { refreshFlags().catch(() => {}); refreshAudit().catch(() => {}); }
   if (switching && name === 'questions') { refreshQuestions().catch(() => {}); refreshInsights().catch(() => {}); }
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
+  if (switching && name === 'funnel') refreshFunnel().catch((e) => { $('funnel-body').innerHTML = `<div class="notice warn">${escapeHtml(e.message)}</div>`; });
   if (switching && name === 'live' && window.TaloLive) window.TaloLive.load();
   const meta = VIEWS[name] || VIEWS.overview;
   $('page-title').textContent = meta.title;
@@ -2351,6 +2354,42 @@ async function loadDetailTool(id, c) {
     catch (err) { $('tool-status').textContent = err.message; btn.disabled = false; }
   });
 }
+
+// Hiring funnel (src/routes/admin-funnel.ts).
+let FUNNEL = null;
+async function refreshFunnel() {
+  FUNNEL = await api('/api/admin/funnel');
+  const f = FUNNEL; const top = f.steps[0].reached || 0;
+  const pct = (n, d) => (d ? `${Math.round((n / d) * 100)}%` : '—');
+  const days = (k) => { const d = f.daysInStage[k]; return d && d.avg != null ? `${num(d.avg)} days <span class="muted">(${num(d.n)})</span>` : '<span class="muted">—</span>'; };
+  $('funnel-body').innerHTML = !f.total ? '<p class="muted" style="margin:0">No candidates yet.</p>' : `
+    <div class="funnel">${f.steps.map((s, i) => `<div class="frow">
+      <span class="flab">${escapeHtml(s.label)}</span>
+      <span class="fbar"><span style="width:${top ? Math.max(1, (s.reached / top) * 100) : 0}%"></span></span>
+      <span class="fnum">${num(s.reached)}</span>
+      <span class="fpct muted" title="${i ? `Of those at “${escapeHtml(f.steps[i - 1].label)}”` : ''}">${i ? `${pct(s.reached, f.steps[i - 1].reached)} of previous` : ''}</span></div>`).join('')}</div>
+    <div class="fmeta">
+      <div><span class="k">Rejected after the test</span><strong>${num(f.outcomes.rejected)}</strong></div>
+      <div><span class="k">Not selected after shortlist</span><strong>${num(f.outcomes.not_selected)}</strong></div>
+      <div><span class="k">Withdrew</span><strong>${num(f.outcomes.withdrew)}</strong></div>
+      <div><span class="k">Average time shortlisted</span><strong>${days('shortlisted')}</strong></div>
+      <div><span class="k">… in interview</span><strong>${days('interview')}</strong></div>
+      <div><span class="k">… at offer</span><strong>${days('offer')}</strong></div>
+    </div>
+    <p class="muted" style="font-size:12px;margin:10px 0 0">Each step counts everyone who got at least that far (a hire also counts as shortlisted). Time in a stage runs from entering it to the next move, or to now. Candidates are deleted after the retention period, so this covers the current drive.</p>`;
+  const t = $('funnel-colleges');
+  t.querySelector('thead').innerHTML = `<tr><th>College</th>${f.steps.map((s) => `<th>${escapeHtml(s.label)}</th>`).join('')}<th>Shortlisted of submitted</th></tr>`;
+  t.querySelector('tbody').innerHTML = f.colleges.map((c) => `<tr><td>${escapeHtml(c.college)}</td>${c.reached.map((n) => `<td>${num(n)}</td>`).join('')}<td>${pct(c.reached[3], c.reached[2])}</td></tr>`).join('') || `<tr><td colspan="${f.steps.length + 2}" class="empty">No candidates yet.</td></tr>`;
+}
+if ($('funnel-csv')) $('funnel-csv').addEventListener('click', () => {
+  if (!FUNNEL) return;
+  const q = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const rows = [['College', ...FUNNEL.steps.map((s) => s.label)], ...FUNNEL.colleges.map((c) => [c.college, ...c.reached]), ['All', ...FUNNEL.steps.map((s) => s.reached)]];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(q).join(',')).join('\n') + '\n'], { type: 'text/csv' }));
+  a.download = `talo-funnel-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
 
 // Hiring board: shortlisted candidates in columns by stage (follows the College filter).
 let boardView = false;
