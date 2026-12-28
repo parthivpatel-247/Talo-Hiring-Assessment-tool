@@ -27,6 +27,8 @@ export interface Features {
   wordLimit: number;
   aiLikelihoodAll: boolean;
   interviewGuide: boolean;
+  /** Support: candidates can run their SQL and Python in the test (their browser; no marking). */
+  runCode: boolean;
 }
 
 export const FEATURE_LIMITS = {
@@ -43,6 +45,7 @@ const KEYS = {
   wordLimit: 'feat_word_limit',
   aiLikelihoodAll: 'feat_ai_all',
   interviewGuide: 'feat_interview',
+  runCode: 'feat_run_code',
 } as const;
 
 function defaults(env: Env): Features {
@@ -56,6 +59,7 @@ function defaults(env: Env): Features {
     wordLimit: 1000,
     aiLikelihoodAll: false,
     interviewGuide: !docs,
+    runCode: false,
   };
 }
 
@@ -83,9 +87,10 @@ export async function getFeatures(env: Env): Promise<Features> {
     wordLimit: int(saved.get(KEYS.wordLimit), d.wordLimit, L.minWords, L.maxWords),
     aiLikelihoodAll: bool(saved.get(KEYS.aiLikelihoodAll), d.aiLikelihoodAll),
     interviewGuide: bool(saved.get(KEYS.interviewGuide), d.interviewGuide),
+    runCode: bool(saved.get(KEYS.runCode), d.runCode),
   };
   // Built into the writers' test: always on there.
-  if (isDocs(env)) { f.twoPart = true; f.pinnedLast = true; }
+  if (isDocs(env)) { f.twoPart = true; f.pinnedLast = true; f.runCode = false; }
   return f;
 }
 
@@ -119,6 +124,7 @@ export async function saveFeatures(env: Env, b: Record<string, unknown>): Promis
     docs ? null : whole('wordLimit', 'Word limit', L.minWords, L.maxWords),
     flag('aiLikelihoodAll', 'AI-likelihood on every answer'),
     flag('interviewGuide', 'AI interview guide'),
+    docs ? null : flag('runCode', 'Candidates can run their code'),
   ].filter(Boolean) as string[];
   if (errors.length) return errors[0];
   if (!out.length) return 'Nothing to save.';

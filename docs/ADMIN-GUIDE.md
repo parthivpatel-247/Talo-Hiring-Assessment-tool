@@ -23,8 +23,10 @@ Button and card names below are as they appear on the page.
    harder cases in **Test inputs**, which only staff see.
 3. **Assessment length and settings** (on the **Resumes** page). Set the questions and
    minutes. On Support, **Assessment settings** has the optional second part (open
-   book) and "Chosen questions last". Changes apply to candidates who start after you
-   save.
+   book), "Chosen questions last" and **Candidates can run their code** (a Run
+   button under SQL and Python answers: the rows a query returns on the sample tables,
+   or what the code prints; it never marks anything). Changes apply to candidates who
+   start after you save.
 4. **Photo check** (Resumes page) stays off unless Hevo has agreed to use it. When on,
    candidates are asked for their camera and the photos appear on their page.
 5. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so

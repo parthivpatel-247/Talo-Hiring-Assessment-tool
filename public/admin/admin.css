@@ -835,3 +835,10 @@ textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12
 tr.selrow td { background: var(--accent-soft); }
 #pipeline-board:not([hidden]) ~ .bulkbar { display: none; }
 body.interviewer .bulkbar, body.interviewer .selcol { display: none !important; }
+
+/* Highlighted SQL / Python answers (public/editor/code-editor.js) */
+.codepre { font-family: var(--mono, ui-monospace, monospace); tab-size: 4; }
+.tk-k { color: #1f3f99; font-weight: 600; } .tk-s { color: #17714d; } .tk-c { color: #6b7280; font-style: italic; }
+.tk-n, .tk-d { color: #a14f00; } .tk-b, .tk-i { color: #0e7490; } .tk-f { color: #7c3aed; }
+:root[data-theme="dark"] .tk-k { color: #8fb0ff; } :root[data-theme="dark"] .tk-s { color: #7fd3a8; } :root[data-theme="dark"] .tk-c { color: #8a94a8; }
+:root[data-theme="dark"] .tk-n, :root[data-theme="dark"] .tk-d { color: #f0b46c; } :root[data-theme="dark"] .tk-b, :root[data-theme="dark"] .tk-i { color: #67d1e6; } :root[data-theme="dark"] .tk-f { color: #c4a5ff; }

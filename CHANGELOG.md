@@ -4,6 +4,15 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.5 · Dec 2026
+
+- **Code editor** for SQL and Python answers: highlighting, line numbers, indenting,
+  brackets, comments. Staff see the answers highlighted too.
+- **Candidates can run their code** (Assessment settings, off by default): SQL runs on
+  the sample tables, Python shows its output. No marking.
+- The candidate pages load the latest stylesheet (its version hadn't changed since
+  the Run on the examples styles were added).
+
 ## v1.9.4 · Dec 2026
 
 - **System check page** (`/check/`): students check their browser, screen, cookies,

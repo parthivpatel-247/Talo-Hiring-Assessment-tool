@@ -458,3 +458,44 @@ button.ghost { color: var(--accent-text); }
 .runpre { max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 
 .ws-logo { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; background: #fff; margin-right: 8px; }
+
+/* Code editor for SQL and Python answers (public/editor/code-editor.js). In plain-text
+   mode its wrappers disappear from layout and the textarea is laid out as before. */
+.ce-wrap:not(.ce-on), .ce-wrap:not(.ce-on) .ce-body, .ce-wrap:not(.ce-on) .ce-area { display: contents; }
+.ce-wrap:not(.ce-on) .ce-head, .ce-wrap:not(.ce-on) .ce-gutter, .ce-wrap:not(.ce-on) .ce-hl { display: none; }
+.ce-wrap.hidden { display: none !important; }
+.ce-on { display: flex; flex-direction: column; flex: 1; min-height: 60vh; max-height: 74vh; }
+.ce-head { display: flex; gap: 12px; align-items: center; font-size: 0.75rem; color: var(--muted); padding: 0 2px 6px; }
+.ce-lang { font-weight: 600; color: var(--ink); background: var(--line-soft); border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px; }
+.ce-pos { font-variant-numeric: tabular-nums; }
+.ce-help { margin-left: auto; }
+.ce-body { flex: 1; min-height: 0; display: flex; border: 1px solid var(--input-border); border-radius: 4px; background: var(--input-bg); overflow: hidden; }
+.ce-body:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ce-gutter { flex: none; min-width: 2.8em; padding: 12px 8px 12px 6px; text-align: right; font-family: var(--mono); font-size: 0.9rem; line-height: 1.5; color: var(--muted); background: var(--line-soft); border-right: 1px solid var(--line); overflow: hidden; user-select: none; opacity: 0.8; }
+.ce-gutter span { display: block; }
+.ce-area { position: relative; flex: 1; min-width: 0; }
+.ce-on .ce-hl, .ce-on .answerbox {
+  position: absolute; inset: 0; margin: 0; padding: 12px 14px; border: 0; border-radius: 0;
+  font-family: var(--mono); font-size: 0.9rem; line-height: 1.5; letter-spacing: 0; tab-size: 4;
+  white-space: pre; overflow-wrap: normal; word-break: normal;
+}
+.ce-on .ce-hl { overflow: hidden; pointer-events: none; color: var(--ink); background: transparent; }
+.ce-on .answerbox { min-height: 0; max-height: none; resize: none; overflow: auto; background: transparent; color: transparent; caret-color: var(--ink); box-shadow: none !important; }
+.ce-on .answerbox::placeholder { color: var(--muted); }
+.ce-on .answerbox::selection { background: rgba(31, 63, 153, 0.25); color: transparent; }
+.tk-k { color: #1f3f99; font-weight: 600; }
+.tk-s { color: #17714d; }
+.tk-c { color: #6b7280; font-style: italic; }
+.tk-n { color: #a14f00; }
+.tk-b { color: #0e7490; }
+.tk-f { color: #7c3aed; }
+.tk-d { color: #a14f00; }
+.tk-i { color: #0e7490; }
+:root[data-theme="dark"] .tk-k { color: #8fb0ff; }
+:root[data-theme="dark"] .tk-s { color: #7fd3a8; }
+:root[data-theme="dark"] .tk-c { color: #8a94a8; }
+:root[data-theme="dark"] .tk-n, :root[data-theme="dark"] .tk-d { color: #f0b46c; }
+:root[data-theme="dark"] .tk-b, :root[data-theme="dark"] .tk-i { color: #67d1e6; }
+:root[data-theme="dark"] .tk-f { color: #c4a5ff; }
+:root[data-theme="dark"] .ce-on .answerbox::selection { background: rgba(143, 176, 255, 0.3); }
+@media (max-width: 820px) { .ce-on { min-height: 34vh; } .ce-help { display: none; } }

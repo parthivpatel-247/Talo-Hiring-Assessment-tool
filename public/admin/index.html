@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=38" />
+  <link rel="stylesheet" href="/admin/admin.css?v=39" />
 </head>
 <body>
   <!-- Login -->
@@ -422,6 +422,10 @@
                   <label class="check-inline"><input type="checkbox" id="feat-ai-all" /> <span><strong>AI-likelihood on every answer</strong> — for the panel only</span></label>
                   <p class="muted feat-help">An estimate of how AI-generated each answer looks, shown in the candidate's detail and the full CSV. Part 2 answers always get it. It never changes the marks on Part 2 or on SQL/Python answers.</p>
                 </div>
+                <div class="feat-row support-only">
+                  <label class="check-inline"><input type="checkbox" id="feat-run-code" /> <span><strong>Candidates can run their code</strong></span></label>
+                  <p class="muted feat-help">A Run button under SQL and Python answers: SQL runs on the question's sample tables and shows the rows it returns; Python shows what the code prints, or its error. It runs in the candidate's browser and never says whether the answer is right. Python downloads about 13 MB the first time. Off: no Run button (examples you add to a question still get one).</p>
+                </div>
                 <div class="feat-row">
                   <label class="check-inline"><input type="checkbox" id="feat-interview" /> <span><strong>AI interview guide on shortlist</strong></span></label>
                   <p class="muted feat-help">When a candidate is shortlisted, AI writes 5–6 interview questions from their resume and answers, each with a model answer for the interviewer. Off: no guide, and the Generate button is hidden.</p>
@@ -716,7 +720,8 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=83"></script>
+  <script src="/editor/code-editor.js?v=1"></script>
+  <script src="/admin/admin.js?v=84"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

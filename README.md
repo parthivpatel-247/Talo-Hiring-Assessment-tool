@@ -79,6 +79,17 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   differs. A hint for the reviewer, never a mark: SQLite differs a little from MySQL and
   PostgreSQL. Code: `public/admin/sqlcheck.js`; SQLite is sql.js 1.17.0 (MIT,
   `public/vendor/sqljs/`); WebAssembly is allowed only there and for the Python check.
+- **Code editor** (Support, Part 1, SQL / Python / DSA answers): the answer box becomes a
+  small code editor: highlighting, line numbers, Tab / Shift+Tab indent (Esc then Tab
+  leaves it), auto-indent after `:`, closing brackets and quotes, Ctrl+/ comments, with
+  undo kept. The textarea stays the real input, so autosave, the word limit and the
+  copy/paste rules are unchanged. Staff see the same highlighting on the candidate's
+  page. Code: `public/editor/code-editor.js`.
+- **Candidates can run their code** (Support, Assessment settings, **off** by default):
+  a **Run** button under SQL answers runs the query on the question's sample tables
+  (SQLite) and shows the rows; under Python answers it shows what the code prints, or
+  its error (Pyodide, about 13 MB the first time). In the candidate's browser; it never
+  says whether the answer is right and changes no marks.
 - **Run on the examples** (Support, Part 1, Python and DSA questions with examples):
   candidates run their own code during the test on the examples the question shows
   (**Examples candidates can run**, a field on the question, each line

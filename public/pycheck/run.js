@@ -20,7 +20,7 @@
 
   function run(job, onStage) {
     return new Promise((resolve) => {
-      const w = new Worker('/pycheck/worker.js?v=1', { type: 'module' });
+      const w = new Worker('/pycheck/worker.js?v=2', { type: 'module' });
       const nonce = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
       const t0 = performance.now();
       let timer = setTimeout(() => done({ error: 'Python did not load in time. Try again.' }), LOAD_LIMIT_MS);

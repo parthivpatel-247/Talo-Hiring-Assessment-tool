@@ -61,6 +61,12 @@ you press **Start Part 2**.
   work, and each paste is recorded.
 - **Work on your own,** in one browser. Once you start, only that browser can continue
   your test.
+- **SQL and Python answers are typed in a code editor:** Tab indents (Shift+Tab undoes
+  it), Enter keeps your indentation, brackets and quotes close themselves, and Ctrl+/
+  comments out lines. To move on with the keyboard, press Esc, then Tab.
+- [If running code is on:] **Run** under an SQL answer shows the rows your query
+  returns on the sample tables; under a Python answer it shows what your code prints.
+  It doesn't tell you whether you're right, and it doesn't change your marks.
 - [If a question has examples to run:] **Run on the examples** under a coding question
   runs your code in your browser on the examples it shows. Write your answer as a
   function. Running doesn't save or change your marks; the first run takes a moment

@@ -248,3 +248,7 @@ INSERT INTO candidates (id,email,name,resume_r2_key,resume_filename,status,colle
 -- candidate still on the overview.
 INSERT INTO candidates (id,email,name,resume_r2_key,resume_filename,status) VALUES
  ('e2e-p4','p4@e2e.com','Gate Tester','resumes/e2e-p4.pdf','r.pdf','part2_ready');
+
+-- Candidate for the code editor and Run (e2e/code-editor.spec.ts).
+INSERT INTO candidates (id,email,name,resume_r2_key,resume_filename,status) VALUES
+ ('e2e-p5','p5@e2e.com','Editor Tester','resumes/e2e-p5.pdf','r.pdf','part2_ready');

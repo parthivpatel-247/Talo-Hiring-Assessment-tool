@@ -71,14 +71,16 @@ def _entry_points(tree):
     return out
 
 
-def _load(src, label):
+def _load(src, label, as_main=False):
     """Run the code once (to define its functions). Returns (namespace, tree, output, error)."""
     out = _Cap()
     try:
         tree = ast.parse(src, label)
     except SyntaxError as e:
         return None, None, "", _err(e, label)
-    ns = {"__name__": "__talo__", "__builtins__": builtins}
+    # "Run" runs the code as a script (its if __name__ == "__main__": block too);
+    # tests load it as a module, so a demo in that block doesn't run.
+    ns = {"__name__": "__main__" if as_main else "__talo__", "__builtins__": builtins}
     err = None
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         try:
@@ -148,7 +150,7 @@ def talo_run(payload_json):
     code, ref_src = p.get("code") or "", p.get("reference") or ""
     res = {"tests": [], "fn": None, "refFn": None}
 
-    ns, tree, load_out, load_err = _load(code, "<answer>")
+    ns, tree, load_out, load_err = _load(code, "<answer>", bool(p.get("asMain")))
     res["loadOut"], res["loadError"] = load_out, load_err
     if tree is None:
         return json.dumps(res)

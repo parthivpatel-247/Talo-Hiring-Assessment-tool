@@ -138,7 +138,7 @@
     $('c-py').dataset.state = 'wait'; $('c-py').querySelector('.note').firstChild.textContent = 'Downloading the Python runner… ';
     const t0 = performance.now();
     try {
-      if (!window.TaloPyCheck) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/pycheck/run.js?v=2'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+      if (!window.TaloPyCheck) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/pycheck/run.js?v=3'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
       const r = await window.TaloPyCheck.run({ code: 'def double(x):\n    return x * 2\n', reference: '', tests: [{ args: '21', expect: '42' }] });
       const secs = Math.round((performance.now() - t0) / 1000);
       const ok = r.result && r.result.tests && r.result.tests[0] && r.result.tests[0].status === 'pass';

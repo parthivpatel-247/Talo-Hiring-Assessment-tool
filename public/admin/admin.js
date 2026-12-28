@@ -397,7 +397,7 @@ function renderFeatures(preserveEdits) {
   const set = (id, v) => { const el = $(id); if (!el) return; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; el.disabled = !IS_MANAGER; };
   set('feat-two-part', f.twoPart); set('feat-p2-q', f.part2Questions); set('feat-p2-min', f.part2Minutes);
   set('feat-pinned-last', f.pinnedLast); set('feat-word-limit', f.wordLimit);
-  set('feat-ai-all', f.aiLikelihoodAll); set('feat-interview', f.interviewGuide);
+  set('feat-ai-all', f.aiLikelihoodAll); set('feat-interview', f.interviewGuide); set('feat-run-code', f.runCode);
   const p2 = $('feat-p2-pool');
   if (p2 && PART2_POOL) {
     const have = PART2_POOL.active || 0, need = f.part2Questions, req = PART2_POOL.required || 0;
@@ -421,6 +421,7 @@ if ($('features-save-btn')) $('features-save-btn').addEventListener('click', asy
       part2Minutes: Math.round(Number($('feat-p2-min').value)),
       pinnedLast: $('feat-pinned-last').checked,
       wordLimit: Math.round(Number($('feat-word-limit').value)),
+      runCode: $('feat-run-code').checked,
     });
   }
   const btn = $('features-save-btn'); btn.disabled = true;
@@ -1648,7 +1649,7 @@ let sqlCheckLoading = null;
 function loadSqlCheck() {
   if (window.TaloSqlCheck) return Promise.resolve();
   if (!sqlCheckLoading) sqlCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=1';
+    const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=2';
     s.onload = () => resolve(); s.onerror = () => { sqlCheckLoading = null; reject(new Error('Could not load the SQL check.')); };
     document.head.appendChild(s);
   });
@@ -1676,7 +1677,7 @@ let pyCheckLoading = null;
 function loadPyCheck() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!pyCheckLoading) pyCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=2';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=3';
     s.onload = () => resolve(); s.onerror = () => { pyCheckLoading = null; reject(new Error('Could not load the Python check.')); };
     document.head.appendChild(s);
   });
@@ -2581,6 +2582,12 @@ if ($('view-board')) {
   $('pipeline-board').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) showDetail(b.dataset.view); });
 }
 
+// A candidate's answer; SQL and Python answers highlighted like the candidate's editor saw them.
+function answerPre(a, part) {
+  const text = a.answer_text || '';
+  const lang = !IS_DOCS && part === 'part1' && text && window.TaloCodeEditor ? (a.category === 'sql' ? 'sql' : a.category === 'python' || a.category === 'dsa' ? 'python' : null) : null;
+  return lang ? `<pre class="softpre codepre">${window.TaloCodeEditor.highlight(text, lang)}</pre>` : `<pre class="softpre">${escapeHtml(text || '(no answer)')}</pre>`;
+}
 function countWordsAdmin(t) { const w = (t || '').trim(); return w ? w.split(/\s+/).length : 0; }
 // Writers site: Part 1 and Part 2 answers, each with its integrity notes.
 function docsAnswerSections(data, answerBlockFor, pasteCount, pasteMax) {
@@ -2649,7 +2656,7 @@ async function showDetail(id) {
       <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
         ${scorePill(a)}</div>
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
-      <pre class="softpre">${escapeHtml(a.answer_text || '(no answer)')}</pre>
+      ${answerPre(a, part)}
       ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}

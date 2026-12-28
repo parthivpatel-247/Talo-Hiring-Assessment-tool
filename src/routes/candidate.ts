@@ -122,6 +122,7 @@ export async function handleCandidateRoute(
       questions: p1q,
       wordLimit: f.wordLimit,
       twoPart: f.twoPart,
+      runCode: f.runCode,
       photo: await photoCheckOn(env),
       ...((await workspaceBrand(env)) ? { brand: await workspaceBrand(env) } : {}),
       ...(f.twoPart ? { parts: { part1: { questions: p1q, minutes: p1min }, part2: { questions: f.part2Questions, minutes: f.part2Minutes } } } : {}),

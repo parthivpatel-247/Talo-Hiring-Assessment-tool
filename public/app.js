@@ -10,6 +10,8 @@ const WORD_LIMIT = 1000;
 // a page with <body data-team="docs">; the support test's page has no team attribute.
 const TEAM = document.body && document.body.dataset.team === 'docs' ? 'docs' : 'support';
 const IS_DOCS = TEAM === 'docs';
+// Candidates may run their SQL / Python (Assessment settings, "Candidates can run their code").
+let RUN_CODE = false;
 // Both teams on one Talo: the Writers page lives at /writers/ and its calls go to
 // /api/writers/…, which the server runs against the Writers team's database.
 const API_BASE = IS_DOCS && /^\/writers(\/|$)/.test(location.pathname) ? '/api/writers/' : '/api/';
@@ -59,6 +61,7 @@ function applyTwoPartUi() {
       .then((cfg) => {
         if (cfg && cfg.assessmentMinutes) setAll('js-min', cfg.assessmentMinutes);
         if (cfg && cfg.photo) Photo.enable();
+        if (cfg && cfg.runCode) RUN_CODE = true;
         if (cfg && cfg.brand) applyBrand(cfg.brand);
         if (!IS_DOCS && cfg && cfg.questions) { setAll('js-qcount', cfg.questions); setAll('js-qcount-s', cfg.questions === 1 ? '' : 's'); }
         if (!IS_DOCS && cfg && Number(cfg.wordLimit) > 0) { DEFAULT_WORDS = Number(cfg.wordLimit); setAll('js-words', DEFAULT_WORDS); }
@@ -104,7 +107,7 @@ let runnerLoading = null;
 function loadRunner() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!runnerLoading) runnerLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=2';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=3';
     s.onload = () => resolve(); s.onerror = () => { runnerLoading = null; reject(new Error('Could not load the runner. Check your connection and try again.')); };
     document.head.appendChild(s);
   });
@@ -426,6 +429,11 @@ function makePart(part) {
   const qnav = $(`${part}-qnav`);
   const qpanel = $(`${part}-qpanel`);
   const answer = $(`${part}-answer`);
+  const apanel = answer.closest('.apanel') || answer.parentElement;
+  // The code editor (public/editor/code-editor.js) wraps the textarea: hide or place things next to the wrapper.
+  const answerHost = () => answer.closest('.ce-wrap') || answer;
+  const codeLang = (q) => (IS_DOCS || part !== 'part1' || !q || !window.TaloCodeEditor ? null
+    : q.category === 'sql' ? 'sql' : q.category === 'python' || q.category === 'dsa' ? 'python' : null);
   const wc = $(`${part}-wc`);
   const savedTag = $(`${part}-saved`);
   const prevBtn = $(`${part}-prev`);
@@ -510,19 +518,19 @@ function makePart(part) {
     wireReferenceJumps();
     // Multiple choice: pick one option instead of writing (the answer is its number).
     const isMcq = Array.isArray(q.options);
-    const label = answer.parentElement.querySelector(`label[for="${answer.id}"]`);
-    answer.classList.toggle('hidden', isMcq); wc.classList.toggle('hidden', isMcq);
+    const label = apanel.querySelector(`label[for="${answer.id}"]`);
+    if (window.TaloCodeEditor && !IS_DOCS) window.TaloCodeEditor.setLang(answer, null); // re-set below with the answer
+    answerHost().classList.toggle('hidden', isMcq); wc.classList.toggle('hidden', isMcq);
     if (label) label.textContent = isMcq ? 'Choose one answer' : 'Your answer';
-    let list = answer.parentElement.querySelector('.mcq-options');
+    let list = apanel.querySelector('.mcq-options');
     if (list) list.remove();
-    const oldRun = answer.parentElement.querySelector('.runbox');
-    if (oldRun) oldRun.remove();
+    apanel.querySelectorAll('.runbox').forEach((b) => b.remove());
     if (isMcq) {
       list = document.createElement('div');
       list.className = 'mcq-options'; list.setAttribute('role', 'radiogroup');
       const chosen = state.answers[q.id] ?? '';
       list.innerHTML = q.options.map((o, i) => `<label class="mcq-option${String(i) === chosen ? ' on' : ''}"><input type="radio" name="mcq-${escapeHtml(q.id)}" value="${i}"${String(i) === chosen ? ' checked' : ''} /> <b>${String.fromCharCode(65 + i)}.</b> <span>${escapeHtml(o)}</span></label>`).join('');
-      answer.insertAdjacentElement('afterend', list);
+      answerHost().insertAdjacentElement('afterend', list);
       list.addEventListener('change', (e) => {
         const v = e.target.value;
         state.answers[q.id] = v;
@@ -533,8 +541,10 @@ function makePart(part) {
       return;
     }
     answer.value = state.answers[q.id] || '';
+    if (codeLang(q)) window.TaloCodeEditor.setLang(answer, codeLang(q));
     updateWordCount();
     if (q.runExamples && !IS_DOCS) addRunBox(q);
+    else if (RUN_CODE && part === 'part1' && codeLang(q)) addPlainRun(q, codeLang(q));
   }
 
   // Run on the examples (Python and DSA questions with examples): the candidate's own code
@@ -547,7 +557,7 @@ function makePart(part) {
     box.innerHTML = `<div class="runhead"><button type="button" class="secondary runbtn">▶ Run on the examples</button>
       <span class="runnote">Runs your code in this browser on ${tests.length} example${tests.length === 1 ? '' : 's'}. Write it as a function. Running doesn't change your marks.</span></div>
       <div class="runout" aria-live="polite"></div>`;
-    answer.parentElement.appendChild(box);
+    answerHost().insertAdjacentElement('afterend', box);
     const btn = box.querySelector('.runbtn'), out = box.querySelector('.runout');
     btn.addEventListener('click', async () => {
       if (!answer.value.trim()) { out.innerHTML = '<p class="runmsg">Write your code above first.</p>'; return; }
@@ -561,6 +571,58 @@ function makePart(part) {
         out.innerHTML = runResultHtml(r);
       } catch (err) { out.innerHTML = `<p class="runmsg bad">${escapeHtml((err && err.message) || 'Could not run your code.')}</p>`; }
       finally { btn.disabled = false; btn.textContent = '▶ Run again'; }
+    });
+  }
+  // Run (Assessment settings, "Candidates can run their code"): SQL runs on the question's
+  // sample tables and shows the rows; Python shows what the code prints. In this browser;
+  // never says whether the answer is right, saves nothing.
+  let sqlLoading = null;
+  function loadSqlRunner() {
+    if (window.TaloSqlCheck) return Promise.resolve();
+    if (!sqlLoading) sqlLoading = new Promise((resolve, reject) => {
+      const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=2';
+      s.onload = () => resolve(); s.onerror = () => { sqlLoading = null; reject(new Error('Could not load the SQL runner. Check your connection and try again.')); };
+      document.head.appendChild(s);
+    });
+    return sqlLoading;
+  }
+  function addPlainRun(q, lang) {
+    if (lang === 'sql' && !q.sampleData) return; // nothing to run the query on
+    const box = document.createElement('div');
+    box.className = 'runbox';
+    box.innerHTML = `<div class="runhead"><button type="button" class="secondary runbtn">▶ ${lang === 'sql' ? 'Run query' : 'Run'}</button>
+      <span class="runnote">${lang === 'sql' ? 'Runs your query on the sample tables above (SQLite, so a few functions differ from MySQL or PostgreSQL)' : 'Runs your code in this browser and shows what it prints. Call your function with print(...) to see a result'}. It doesn't check your answer or change your marks.</span></div>
+      <div class="runout" aria-live="polite"></div>`;
+    answerHost().insertAdjacentElement('afterend', box);
+    const btn = box.querySelector('.runbtn'), out = box.querySelector('.runout');
+    btn.addEventListener('click', async () => {
+      if (!answer.value.trim()) { out.innerHTML = `<p class="runmsg">Write your ${lang === 'sql' ? 'query' : 'code'} above first.</p>`; return; }
+      btn.disabled = true;
+      try {
+        if (lang === 'sql') {
+          out.innerHTML = '<p class="runmsg">Running…</p>';
+          await loadSqlRunner();
+          const T = window.TaloSqlCheck;
+          const tables = T.parseTables(q.sampleData || '');
+          if (!tables.length) { out.innerHTML = '<p class="runmsg">This question has no sample tables to run on.</p>'; return; }
+          const r = await T.run(T.setupSql(tables), answer.value);
+          out.innerHTML = r.error ? `<p class="runmsg bad">${escapeHtml(r.error)}</p>`
+            : `${r.note ? `<p class="runmsg">${escapeHtml(r.note)}</p>` : `<p class="runmsg">${r.rows.length + (r.more || 0)} row${r.rows.length + (r.more || 0) === 1 ? '' : 's'}${r.more ? ` (first ${r.rows.length} shown)` : ''}.</p>`}${r.cols.length ? T.grid(r) : ''}`;
+        } else {
+          out.innerHTML = '<p class="runmsg">Loading Python in your browser (about 13 MB, only the first time)…</p>';
+          await loadRunner();
+          const r = await window.TaloPyCheck.run({ code: answer.value, reference: '', tests: [], asMain: true }, (stage) => {
+            if (stage === 'running') out.innerHTML = '<p class="runmsg">Running…</p>';
+          });
+          if (r.error) { out.innerHTML = `<p class="runmsg bad">${escapeHtml(r.error)}</p>`; return; }
+          const x = r.result || {};
+          const printed = x.loadOut ? `<pre class="runpre">${escapeHtml(x.loadOut)}</pre>` : '';
+          const err = x.loadError ? `<p class="runmsg bad">${escapeHtml(x.loadError)}</p>` : '';
+          const quiet = !x.loadOut && !x.loadError ? `<p class="runmsg">It ran and printed nothing.${x.fn ? ` To see a result, add a line like <code>print(${escapeHtml(x.fn.split('.').pop())}(…))</code>.` : ''}</p>` : '';
+          out.innerHTML = printed + err + quiet;
+        }
+      } catch (e) { out.innerHTML = `<p class="runmsg bad">${escapeHtml((e && e.message) || 'Could not run it.')}</p>`; }
+      finally { btn.disabled = false; btn.textContent = lang === 'sql' ? '▶ Run query again' : '▶ Run again'; }
     });
   }
   function parseExampleLines(text) {
@@ -657,6 +719,7 @@ function makePart(part) {
   // adds one more level.
   if ((part === 'part1' || part === 'part2' || part === 'part3') && !IS_DOCS) {
     answer.addEventListener('keydown', (e) => {
+      if (answer.dataset.code === 'on') return; // the code editor handles keys itself
       if (e.key === 'Tab' && !e.shiftKey) {
         // Plain Tab indents; Shift+Tab is left alone so keyboard users can move
         // focus out of the editor to the nav/save buttons (accessibility).

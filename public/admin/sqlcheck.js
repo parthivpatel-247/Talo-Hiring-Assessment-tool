@@ -122,5 +122,5 @@
     box.innerHTML = parts.join('');
   }
 
-  window.TaloSqlCheck = { check, parseTables, setupSql, compare };
+  window.TaloSqlCheck = { check, parseTables, setupSql, compare, run, grid };
 })();

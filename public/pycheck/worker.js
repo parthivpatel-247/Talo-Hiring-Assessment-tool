@@ -24,7 +24,7 @@ function lockdown() {
 }
 
 const ready = (async () => {
-  const harness = await (await fetch('/pycheck/harness.py?v=1')).text();
+  const harness = await (await fetch('/pycheck/harness.py?v=2')).text();
   const py = await loadPyodide({ indexURL: '/vendor/pyodide/', stdout: () => {}, stderr: () => {} });
   py.runPython(harness);
   return py.globals.get('talo_run');

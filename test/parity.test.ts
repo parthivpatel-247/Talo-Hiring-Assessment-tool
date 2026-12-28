@@ -66,7 +66,7 @@ describe('Assessment settings (feature switches)', () => {
   it('starts with the defaults that keep each site as it was', async () => {
     const a = await adminCookie();
     const cfg = await (await req('/api/admin/config', { headers: { Cookie: a } })).json<any>();
-    expect(cfg.features).toEqual({ twoPart: false, part2Questions: 2, part2Minutes: expect.any(Number), pinnedLast: false, wordLimit: 1000, aiLikelihoodAll: false, interviewGuide: true });
+    expect(cfg.features).toEqual({ twoPart: false, part2Questions: 2, part2Minutes: expect.any(Number), pinnedLast: false, wordLimit: 1000, aiLikelihoodAll: false, interviewGuide: true, runCode: false });
     expect(cfg.part2Pool).toEqual({ active: 3, required: 0 });
     // Part 2 questions are not counted in Part 1's bank.
     expect(cfg.pool.active).toEqual({ sql: 3, python: 2, dsa: 2, scenario: 2, mcq: 0 });
@@ -79,7 +79,7 @@ describe('Assessment settings (feature switches)', () => {
     const a = await adminCookie();
     const r = await req('/api/admin/features', post(a, { twoPart: true, part2Questions: 2, part2Minutes: 20, pinnedLast: true, wordLimit: 600, aiLikelihoodAll: true, interviewGuide: false }));
     expect(r.status).toBe(200);
-    expect((await r.json<any>()).features).toEqual({ twoPart: true, part2Questions: 2, part2Minutes: 20, pinnedLast: true, wordLimit: 600, aiLikelihoodAll: true, interviewGuide: false });
+    expect((await r.json<any>()).features).toEqual({ twoPart: true, part2Questions: 2, part2Minutes: 20, pinnedLast: true, wordLimit: 600, aiLikelihoodAll: true, interviewGuide: false, runCode: false });
     const pub = await (await req('/api/candidate/config')).json<any>();
     expect(pub).toMatchObject({ twoPart: true, wordLimit: 600, parts: { part2: { questions: 2, minutes: 20 } } });
     const audit = await env.DB.prepare("SELECT detail FROM admin_audit WHERE action = 'edit_features'").first<any>();
