@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.7 · Dec 2026
+
+- **Interview tool handoff** (off until three secrets are set): send a shortlisted
+  candidate to ScreenAI from their page; its signed results (status, score, verdict,
+  report link) show on the page. `docs/INTERVIEW-TOOL-API.md` is the contract the
+  interview tool needs to implement.
+
 ## v1.8.6 · Dec 2026
 
 - **Hiring stages:** Interview, Offer, Hired, Not selected and Withdrew after Shortlist,

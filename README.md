@@ -91,6 +91,14 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   script-loading function removed before the answer runs, stopped after 5 seconds.
   Nothing runs on the server. A hint, never a mark. Code: `public/admin/pycheck.js`,
   `public/pycheck/`, `src/lib/pycheck.ts`.
+- **Interview tool handoff** (both teams, **off** until `INTERVIEW_TOOL_URL`,
+  `INTERVIEW_TOOL_KEY` and `INTERVIEW_TOOL_WEBHOOK_SECRET` are set as secrets): a manager
+  sends a shortlisted candidate to Hevo's interview tool (ScreenAI) from their page;
+  Talo posts their details, resume and marks (idempotent per candidate), moves them to
+  Interview, and shows the tool's status, score, verdict and report link as signed
+  results come back to `/api/integrations/interview-tool/result`. The interview tool's
+  side isn't built yet: `docs/INTERVIEW-TOOL-API.md` is its contract. Code:
+  `src/lib/interview-tool.ts`.
 - **Hiring stages** (both teams): after Shortlist, a candidate moves through Interview →
   Offer → Hired, or ends as Not selected or Withdrew, from their page (with a note) or the
   **Hiring board** (Candidates → Hiring board: a column per stage, following the College
@@ -498,6 +506,7 @@ Some columns are added at runtime by the Worker (never in a migration); see
 
 - `CHANGELOG.md`: what changed in each release.
 - `docs/GO-LIVE.md`: backups and undo, email setup, trying changes on staging, moving to Hevo's accounts.
+- `docs/INTERVIEW-TOOL-API.md`: what the interview tool (ScreenAI) must implement for the handoff, and how to turn it on.
 - `docs/ADMIN-GUIDE.md`: running a drive, from inviting the team to exporting results.
 - `docs/CANDIDATE-GUIDE.md`: what students can expect, ready to paste into the invitation.
 - `docs/PRIVACY.md`: what Talo keeps, for how long, and who processes it.

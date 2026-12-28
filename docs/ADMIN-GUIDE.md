@@ -85,6 +85,8 @@ Button and card names below are as they appear on the page.
    After that, move shortlisted students through **Interview → Offer → Hired** (or Not
    selected / Withdrew) on their page or on the **Hiring board** (Candidates → Hiring
    board), with an optional note; their page lists every move, who made it and when.
+   If the interview tool is connected, **Send to the interview tool** on their page
+   invites them to a video interview and shows its result there when it's done.
    Everything about a candidate, stages included, is deleted after the retention period
    (15 days by default): export before then if the hiring runs longer.
 4. **Export.** **Export summary** (one row per student) or **Export full detail** (one

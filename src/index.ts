@@ -1,4 +1,5 @@
 import { ensurePhotoTable } from './lib/photos';
+import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
 import { ensurePipeline } from './lib/pipeline';
 import { ensureCandidateCodeTable } from './lib/candidate-code';
 import type { Env } from './types';
@@ -39,6 +40,10 @@ export default {
       }
       if (path.startsWith('/api/admin/')) {
         return await handleAdminRoute(request, env, ctx, path);
+      }
+      // Results from the interview tool (ScreenAI), signed with a shared secret.
+      if (path === '/api/integrations/interview-tool/result') {
+        return await handleInterviewToolWebhook(request, env);
       }
       // The Writers team's candidate page (/writers/) calls /api/writers/candidate/…:
       // the same routes, run with the Writers database (src/lib/teams.ts).
@@ -121,7 +126,8 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
   await ensureCandidateCodeTable(env);
   await ensurePhotoTable(env);
   await ensurePipeline(env);
-  const tables = ['candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  await ensureHandoffTable(env);
+  const tables = ['interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

@@ -18,6 +18,7 @@ import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, s
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
+import { ensureHandoffTable, handleInterviewToolAdmin } from '../lib/interview-tool';
 import { ensurePipeline, handlePipelineRoute, logDecision, matchesStatusFilter, statusWithStage } from '../lib/pipeline';
 import { photoCheckOn, setPhotoCheck, handleAdminPhotoRoute, ensurePhotoTable } from '../lib/photos';
 import { ensureCandidateCodeTable } from '../lib/candidate-code';
@@ -752,6 +753,10 @@ export async function handleAdminRoute(
   // Hiring stages after the test: Interview, Offer, Hired… (both teams, every staff role). See lib/pipeline.ts.
   const pipelineRes = await handlePipelineRoute(request, env, path, () => adminWho(mainEnv, request), audit);
   if (pipelineRes) return pipelineRes;
+
+  // Handoff to the interview tool (ScreenAI): send (manager), see the result (staff). See lib/interview-tool.ts.
+  const toolRes = await handleInterviewToolAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
+  if (toolRes) return toolRes;
 
   // Emails to campus candidates: invite, reminder, result (both teams, manager only). See admin-mail.ts.
   if (path.startsWith('/api/admin/candidate-mail')) {
@@ -1607,7 +1612,9 @@ export async function handleAdminRoute(
     await ensureCandidateCodeTable(env);
     await ensurePhotoTable(env);
     await ensurePipeline(env);
+    await ensureHandoffTable(env);
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM interview_handoffs WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_stage_log WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_photos WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_mail WHERE candidate_id = ?').bind(id),

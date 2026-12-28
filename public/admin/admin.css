@@ -796,3 +796,6 @@ textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12
 .stage-log li { margin: 3px 0; }
 .stage-note { color: var(--ink); margin-top: 1px; white-space: pre-wrap; }
 @media (max-width: 900px) { .board { grid-template-columns: repeat(5, 200px); } }
+
+.tool-line { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tool-line small { color: var(--muted); font-weight: 400; }

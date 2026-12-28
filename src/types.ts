@@ -37,6 +37,10 @@ export interface Env {
   EMAIL_PROVIDER?: string;
   EMAIL_FROM?: string;
   EMAIL_API_KEY?: string;
+  // Interview tool (ScreenAI) handoff: all three set = on (src/lib/interview-tool.ts). Secrets.
+  INTERVIEW_TOOL_URL?: string;
+  INTERVIEW_TOOL_KEY?: string;
+  INTERVIEW_TOOL_WEBHOOK_SECRET?: string;
   COLLEGES?: string; // comma-separated college names for segregation
 
   PART1_DURATION_MINUTES: string;

@@ -2321,6 +2321,37 @@ async function loadDetailStage(id) {
     } catch (err) { $('stage-status').textContent = err.message; btn.disabled = false; }
   });
 }
+// Interview tool (ScreenAI) handoff on the candidate's page (src/lib/interview-tool.ts).
+const TOOL_STATUS = { sent: 'Sent', invited: 'Invited', started: 'Interview started', completed: 'Interview done', expired: 'Invite expired', cancelled: 'Cancelled', failed: 'Not sent' };
+async function loadDetailTool(id, c) {
+  const box = $('detail-tool'); if (!box) return;
+  let r; try { r = await api(`/api/admin/candidates/${encodeURIComponent(id)}/interview-tool`); } catch { return; }
+  const h = r.handoff;
+  if (!r.on && !h) { box.innerHTML = ''; return; }
+  const canSend = r.on && IS_MANAGER && c && c.status === 'shortlisted' && !(r.handoff && r.handoff.status === 'completed');
+  const sentOk = h && h.status !== 'failed';
+  const parts = [];
+  if (h) {
+    const st = TOOL_STATUS[h.status] || h.status;
+    parts.push(`<span class="pill ${h.status === 'completed' ? 'ok' : h.status === 'failed' || h.status === 'expired' || h.status === 'cancelled' ? 'warn' : 'info'}">${escapeHtml(st)}</span>`);
+    if (h.score != null) parts.push(`<strong>${num(h.score)}${h.max_score != null ? `<small>/${num(h.max_score)}</small>` : ''}</strong>`);
+    if (h.verdict) parts.push(`<span>${escapeHtml(h.verdict)}</span>`);
+    if (h.report_url) parts.push(`<a href="${escapeHtml(h.report_url)}" target="_blank" rel="noopener noreferrer">Open the interview report</a>`);
+  }
+  box.innerHTML = `<div class="kv"><span class="k">Interview tool</span><span class="tool-line">${parts.join(' ') || '<span class="muted">Not sent</span>'}
+    ${canSend ? `<button class="secondary sm" id="tool-send" type="button">${sentOk ? 'Send again' : 'Send to the interview tool'}</button>` : ''}</span></div>
+    ${h && h.sent_at ? `<p class="muted" style="font-size:12px;margin:-2px 0 6px">Sent by ${escapeHtml(h.sent_by || 'a manager')} · ${escapeHtml(localTime(h.sent_at))}${h.updated_at && h.updated_at !== h.sent_at ? ` · last update ${escapeHtml(localTime(h.updated_at))}` : ''}</p>` : ''}
+    ${h && h.last_error ? `<p class="muted" style="font-size:12px;margin:-2px 0 6px;color:var(--danger)">${escapeHtml(h.last_error)}</p>` : ''}
+    <span class="muted" id="tool-status" style="font-size:12.5px"></span>`;
+  const btn = $('tool-send');
+  if (btn) btn.addEventListener('click', async () => {
+    if (!confirm(`Send ${c.name || c.email} to the interview tool?\n\nIt receives their name, email, college, resume and Talo marks, and invites them to a video interview. Sending again never makes a second interview.`)) return;
+    btn.disabled = true; $('tool-status').textContent = 'Sending…';
+    try { await api(`/api/admin/candidates/${encodeURIComponent(id)}/interview-tool/send`, { method: 'POST' }); await loadDetailTool(id, c); loadDetailStage(id); refreshCandidates().catch(() => {}); }
+    catch (err) { $('tool-status').textContent = err.message; btn.disabled = false; }
+  });
+}
+
 // Hiring board: shortlisted candidates in columns by stage (follows the College filter).
 let boardView = false;
 const BOARD_COLS = [['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['offer', 'Offer'], ['hired', 'Hired'], ['closed', 'Closed']];
@@ -2403,7 +2434,7 @@ let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
   CURRENT_DETAIL = data;
-  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); }, 0); // after the page below is drawn
+  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); }, 0); // after the page below is drawn
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -2464,6 +2495,7 @@ async function showDetail(id) {
         <div class="kv"><span class="k">College</span><span>${escapeHtml(c.college || '—')}</span></div>
         <div class="kv"><span class="k">Status</span><span><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span></span></div>
         <div id="detail-stage"></div>
+        <div id="detail-tool"></div>
         ${totalHtml}
         <div class="kv"><span class="k">Skills</span><span>${(c.skills || []).map(escapeHtml).join(', ') || '—'}</span></div>
         <div class="kv"><span class="k">Projects</span><span>${(c.projects || []).map((p) => escapeHtml(p.name)).join(', ') || '—'}</span></div>

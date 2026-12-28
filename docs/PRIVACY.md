@@ -90,6 +90,11 @@ and clears old counters nightly.
   sign-in codes and invites) and, when a manager sends them or Code at sign-in is on,
   campus candidates' names and email addresses with the invite, reminder, result or
   sign-in code email.
+- **Hevo's interview tool (ScreenAI)**, only if it is connected (three secrets, off by
+  default) and only for a candidate a manager sends: their name, email, college, resume
+  PDF, skills and Talo marks. It sends back the interview's status, score, verdict and a
+  link to its report, kept with the candidate in Talo. The tool keeps its own copy under
+  its own rules (`docs/INTERVIEW-TOOL-API.md`).
 
 ## Who can see it
 
