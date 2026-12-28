@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.4 · Dec 2026
+
+- **System check page** (`/check/`): students check their browser, screen, cookies,
+  connection, full screen, camera (if the photo check is on) and the Python runner
+  before the test. Linked from the sign-in pages.
+
 ## v1.9.3 · Dec 2026
 
 - **Bulk actions:** tick candidates, or select the top N by total, then Shortlist,

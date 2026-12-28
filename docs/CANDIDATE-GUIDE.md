@@ -20,6 +20,9 @@ our assessment site, Talo.
 - A laptop or desktop computer with an up-to-date browser (Chrome, Edge or Firefox).
   A phone or tablet won't work well: the test runs in full screen.
 - A steady internet connection.
+- **Check your computer first,** a day or two before: open [Talo's check page]
+  (`https://<talo address>/check/`) on the computer and network you'll use. It takes
+  two minutes and tells you what to fix.
 - **The email address on the resume you sent us.** It's how you sign in; there is no
   password. If it doesn't work, tell the invigilator: don't try other addresses.
 - [If the photo check is on:] **A webcam.** The test takes one photo when you begin

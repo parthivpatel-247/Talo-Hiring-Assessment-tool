@@ -18,11 +18,15 @@
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 
 # The candidate test pages may use the camera, only for the Photo check (off unless a
-# manager turns it on; src/lib/photos.ts). Every other page keeps camera=().
+# manager turns it on; src/lib/photos.ts), and /check/ lets students try their camera
+# before the test. Every other page keeps camera=().
 /test/*
   ! Permissions-Policy
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
 /writers/*
+  ! Permissions-Policy
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
+/check/*
   ! Permissions-Policy
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
 

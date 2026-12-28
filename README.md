@@ -122,6 +122,11 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   results come back to `/api/integrations/interview-tool/result`. The interview tool's
   side isn't built yet: `docs/INTERVIEW-TOOL-API.md` is its contract. Code:
   `src/lib/interview-tool.ts`.
+- **System check page** (`/check/`, and `/check/?team=writers`; no sign-in): students
+  check their computer days before the test: browser (desktop, recent), screen size,
+  cookies, connection to Talo (round trips and a short download), full screen, the
+  camera if the photo check is on, and optionally the Python runner (13 MB). Nothing is
+  saved. Linked from both sign-in pages. Code: `public/check/`.
 - **Bulk actions** (both teams; any staff role except Interviewer): tick candidates in
   the list (or **select the top N by total** in the current view), then **Shortlist**,
   **Reject** or **Move to stage** in one go, after a confirm naming them. Same rules as

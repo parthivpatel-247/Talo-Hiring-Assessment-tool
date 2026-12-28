@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Talo — Check your computer before the test</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('talo-theme') || 'light'; }
+    catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=22" />
+  <link rel="stylesheet" href="/check/check.css?v=1" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <main class="wrap">
+    <section class="card hero">
+      <h1 class="hero-title">Check your computer before the test</h1>
+      <p class="hero-sub">Two minutes, a day or two before your test, on the computer and network you'll use. Nothing here is saved or sent to the hiring team.</p>
+      <ol class="checks" id="checks" aria-live="polite">
+        <li id="c-browser"><span class="dot" aria-hidden="true"></span><div><strong>Browser</strong><p class="note">Checking…</p></div></li>
+        <li id="c-screen"><span class="dot" aria-hidden="true"></span><div><strong>Screen</strong><p class="note">Checking…</p></div></li>
+        <li id="c-cookies"><span class="dot" aria-hidden="true"></span><div><strong>Cookies</strong><p class="note">Checking…</p></div></li>
+        <li id="c-net"><span class="dot" aria-hidden="true"></span><div><strong>Connection to Talo</strong><p class="note">Checking…</p></div></li>
+        <li id="c-full"><span class="dot" aria-hidden="true"></span><div><strong>Full screen</strong><p class="note">The test runs in full screen. <button class="secondary" id="full-btn" type="button">Try full screen</button></p></div></li>
+        <li id="c-cam" hidden><span class="dot" aria-hidden="true"></span><div><strong>Camera</strong><p class="note">This test takes a few photos to check who is taking it. <button class="secondary" id="cam-btn" type="button">Test my camera</button></p><video id="cam-preview" muted playsinline hidden></video></div></li>
+        <li id="c-py"><span class="dot" aria-hidden="true"></span><div><strong>Running code (optional)</strong><p class="note">Only for tests with coding questions: downloads the Python runner once (about 13 MB). <button class="secondary" id="py-btn" type="button">Try it</button></p></div></li>
+      </ol>
+      <div class="notice info" id="summary" role="status">Checking your computer…</div>
+      <p class="footnote">On the day: use this computer, plug in the charger, close other apps and tabs, and don't switch away from the test (switching is recorded).</p>
+    </section>
+  </main>
+  <script src="/check/check.js?v=1"></script>
+</body>
+</html>

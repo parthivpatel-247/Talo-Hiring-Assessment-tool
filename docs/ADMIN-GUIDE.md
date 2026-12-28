@@ -32,7 +32,9 @@ Button and card names below are as they appear on the page.
 6. **Tell the candidates.** `docs/CANDIDATE-GUIDE.md` is written to be pasted into the
    invitation email. With an email provider set up, Talo can send it for you once the
    resumes are in: **Overview → Emails to candidates → Invite** (add the date and time
-   to the text first, and **Preview** before you send).
+   to the text first, and **Preview** before you send). Ask students to open
+   **`/check/`** (Writers: `/check/?team=writers`) on their own computer a day or two
+   before: it finds a blocked camera, full screen or a slow network before the test.
 
 ## The day before
 
