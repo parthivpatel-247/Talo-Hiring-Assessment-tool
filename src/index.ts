@@ -1,6 +1,7 @@
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
 import { ensurePipeline } from './lib/pipeline';
+import { resolveWorkspace, handlePlatformRoute, activeWorkspaceEnvs } from './lib/workspaces';
 import { ensureCandidateCodeTable } from './lib/candidate-code';
 import type { Env } from './types';
 import { handleAdminRoute } from './routes/admin';
@@ -37,6 +38,14 @@ export default {
       if (path.startsWith('/api/')) {
         const limited = await requestGuard(request, env);
         if (limited) return limited;
+      }
+      // Company workspaces (off by default; src/lib/workspaces.ts): on a company's host,
+      // everything below runs with that company's database and settings.
+      if (path.startsWith('/api/')) {
+        const ws = await resolveWorkspace(request, env);
+        if (ws instanceof Response) return ws;
+        if (ws) env = ws;
+        else if (path.startsWith('/api/platform/')) return await handlePlatformRoute(request, env, path);
       }
       if (path.startsWith('/api/admin/')) {
         return await handleAdminRoute(request, env, ctx, path);
@@ -87,6 +96,14 @@ export default {
     ctx.waitUntil(purgeRateLimits(env).catch((err) => console.error('rate_limits purge failed:', err)));
     // Finished staff invites (both sites).
     ctx.waitUntil(purgeSigninLeftovers(env));
+    // Company workspaces (if on): the same retention, in each company's own database.
+    ctx.waitUntil(activeWorkspaceEnvs(env).then(async (list) => {
+      for (const w of list) {
+        await purgeExpiredCandidates(w).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} retention purge failed:`, err));
+        await purgeExpiredLive(w).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} live purge failed:`, err));
+        await purgeSigninLeftovers(w).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} sign-in purge failed:`, err));
+      }
+    }).catch((err) => console.error('Workspace purges failed:', err)));
   },
 };
 

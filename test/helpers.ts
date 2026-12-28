@@ -25,6 +25,11 @@ export async function migrate() {
   // Storage is reset between tests, so the once-per-instance schema cache must be too.
   resetEnsureCache();
   resetAuthSchemaCache();
+  await migrateDb(env.DB);
+}
+
+/** Apply the Support migrations to any database (e.g. a company workspace's). */
+export async function migrateDb(db: D1Database) {
   for (const sql of [m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16, m17]) {
     // Strip both full-line and inline "-- ..." comments before splitting on ';'
     // (some inline comments contain semicolons, which would break naive splitting).
@@ -36,7 +41,7 @@ export async function migrate() {
       // PRAGMA foreign_keys toggles aren't needed in the test D1 (tables are empty
       // during migration) and miniflare's D1 rejects them — skip them.
       if (/^PRAGMA\s/i.test(stmt)) continue;
-      await env.DB.prepare(stmt).run();
+      await db.prepare(stmt).run();
     }
   }
 }

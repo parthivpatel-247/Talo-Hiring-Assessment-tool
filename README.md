@@ -91,6 +91,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   script-loading function removed before the answer runs, stopped after 5 seconds.
   Nothing runs on the server. A hint, never a mark. Code: `public/admin/pycheck.js`,
   `public/pycheck/`, `src/lib/pycheck.ts`.
+- **Company workspaces** (outside companies, **off** unless `WORKSPACES_ENABLED = "true"`):
+  each company gets its own D1 database (bound as `DB_CO_<NAME>`) and host
+  (`<slug>.<WORKSPACE_BASE_DOMAIN>`); a request on that host runs entirely in the
+  company's database, with Hevo's own logins, email sender, Google sign-in, Writers and
+  interview tool removed. Hevo's platform admin registers companies and invites their
+  first manager through `/api/platform/*` (`PLATFORM_KEY`). Design, limits and steps:
+  `docs/WORKSPACES.md`. Code: `src/lib/workspaces.ts`.
 - **Interview tool handoff** (both teams, **off** until `INTERVIEW_TOOL_URL`,
   `INTERVIEW_TOOL_KEY` and `INTERVIEW_TOOL_WEBHOOK_SECRET` are set as secrets): a manager
   sends a shortlisted candidate to Hevo's interview tool (ScreenAI) from their page;
@@ -506,6 +513,7 @@ Some columns are added at runtime by the Worker (never in a migration); see
 
 - `CHANGELOG.md`: what changed in each release.
 - `docs/GO-LIVE.md`: backups and undo, email setup, trying changes on staging, moving to Hevo's accounts.
+- `docs/WORKSPACES.md`: company workspaces for outside companies: the design, Cloudflare limits, adding a company.
 - `docs/INTERVIEW-TOOL-API.md`: what the interview tool (ScreenAI) must implement for the handoff, and how to turn it on.
 - `docs/ADMIN-GUIDE.md`: running a drive, from inviting the team to exporting results.
 - `docs/CANDIDATE-GUIDE.md`: what students can expect, ready to paste into the invitation.

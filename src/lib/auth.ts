@@ -168,9 +168,10 @@ export async function verifyPassword(password: string, saltHex: string, hashHex:
 }
 
 /** admin_sessions.user_id links a session to its named account (NULL for the bootstrap login). */
-let sessionUserColReady = false;
+// Per database: a company workspace (src/lib/workspaces.ts) has its own admin_sessions.
+let sessionColsReady = new WeakSet<object>();
 async function ensureSessionUserCol(env: Env): Promise<void> {
-  if (sessionUserColReady) return;
+  if (sessionColsReady.has(authDb(env))) return;
   const cols = await authDb(env).prepare('PRAGMA table_info(admin_sessions)').all<{ name: string }>();
   if (!(cols.results ?? []).some((c) => c.name === 'user_id')) {
     // Another instance may add it at the same moment: "duplicate column" is success.
@@ -183,10 +184,10 @@ async function ensureSessionUserCol(env: Env): Promise<void> {
       .catch((err) => { if (!/duplicate column/i.test(String(err))) throw err; });
   }
   await authDb(env).prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_user ON admin_sessions(user_id)').run();
-  sessionUserColReady = true;
+  sessionColsReady.add(authDb(env));
 }
 /** Tests reset the database between cases. */
-export function resetAuthSchemaCache(): void { sessionUserColReady = false; }
+export function resetAuthSchemaCache(): void { sessionColsReady = new WeakSet(); }
 
 export async function createAdminSession(env: Env, role: AdminRole = 'manager', userId: string | null = null, viaConfig: AdminRole | null = null, team: TeamId | null = null): Promise<{ cookie: string; token: string; role: AdminRole }> {
   // Role is carried inside the HMAC-signed token, so it can't be tampered with

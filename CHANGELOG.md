@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.8 · Dec 2026
+
+- **Company workspaces** (switched off): a database and host per outside company,
+  with Hevo-only settings kept out, a platform API to register companies and invite
+  their first manager, and the nightly clean-up per company. `docs/WORKSPACES.md`.
+- Staff sign-in now prepares each database's session table on its own (it was done
+  once per Worker instance, which a second database would have missed).
+
 ## v1.8.7 · Dec 2026
 
 - **Interview tool handoff** (off until three secrets are set): send a shortlisted

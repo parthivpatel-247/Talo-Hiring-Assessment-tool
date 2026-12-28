@@ -41,6 +41,11 @@ export interface Env {
   INTERVIEW_TOOL_URL?: string;
   INTERVIEW_TOOL_KEY?: string;
   INTERVIEW_TOOL_WEBHOOK_SECRET?: string;
+  // Company workspaces (src/lib/workspaces.ts, docs/WORKSPACES.md): off unless WORKSPACES_ENABLED = "true".
+  WORKSPACES_ENABLED?: string;
+  WORKSPACE_BASE_DOMAIN?: string;
+  PLATFORM_KEY?: string; // secret: Hevo's key for /api/platform/*
+  WORKSPACE_SLUG?: string; // set by Talo on a company's requests, never in wrangler.toml
   COLLEGES?: string; // comma-separated college names for segregation
 
   PART1_DURATION_MINUTES: string;
