@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.1 · Dec 2026
+
+- `docs/GO-LIVE.md`: backups and undo (D1 Time Travel, exports), Resend email setup,
+  trying risky changes on staging, the new `/test/` link, and moving the repo and
+  hosting to Hevo's accounts (backup files are already git-ignored).
+
 ## v1.8.0 · Dec 2026
 
 - **Product site at `/`**: what Talo is, how a drive works, the teams, privacy, and

@@ -460,6 +460,7 @@ Some columns are added at runtime by the Worker (never in a migration); see
 ## Documentation
 
 - `CHANGELOG.md`: what changed in each release.
+- `docs/GO-LIVE.md`: backups and undo, email setup, trying changes on staging, moving to Hevo's accounts.
 - `docs/ADMIN-GUIDE.md`: running a drive, from inviting the team to exporting results.
 - `docs/CANDIDATE-GUIDE.md`: what students can expect, ready to paste into the invitation.
 - `docs/PRIVACY.md`: what Talo keeps, for how long, and who processes it.
