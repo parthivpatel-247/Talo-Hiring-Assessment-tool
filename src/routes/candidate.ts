@@ -1,3 +1,4 @@
+import { ensureRunExamplesCol, PYCHECK_CATEGORIES } from '../lib/pycheck';
 import type { Env, Candidate } from '../types';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
 import { MCQ, ensureMcqCols, parseOptions, validChoice } from '../lib/mcq';
@@ -179,17 +180,20 @@ export async function handleCandidateRoute(
   // reference answer, expected output, rubric, checkpoints or marks.
   const questionsFor = async () => {
     await ensureMcqCols(env);
+    await ensureRunExamplesCol(env);
     const rows = await env.DB.prepare(
-      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, pa2.answer_text AS answer
+      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, qb.run_examples, pa2.answer_text AS answer
        FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers pa2 ON pa2.candidate_id = pa.candidate_id AND pa2.question_id = qb.id
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(candidate.id)
-      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; answer: string | null }>();
+      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; run_examples: string | null; answer: string | null }>();
     // Multiple choice sends the options, never which one is right (correct_option is not selected).
+    // Python/DSA: the examples the candidate may run (never the staff-only test inputs).
     return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '',
-      ...(q.category === MCQ ? { options: parseOptions(q.options_json) } : {}) }));
+      ...(q.category === MCQ ? { options: parseOptions(q.options_json) } : {}),
+      ...(q.run_examples && PYCHECK_CATEGORIES.has(q.category) ? { runExamples: q.run_examples } : {}) }));
   };
   // Part 2 (open book): the candidate's copies, with the sample data and hint of the
   // bank question each came from. Never the reference answer, rubric or marks.

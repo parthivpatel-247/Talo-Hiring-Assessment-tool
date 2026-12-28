@@ -444,3 +444,15 @@ button.ghost { color: var(--accent-text); }
 .mcq-option:hover { border-color: var(--line-strong); }
 .mcq-option.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; background: var(--accent-soft); }
 .mcq-option input { margin-top: 3px; accent-color: var(--accent); }
+
+/* Run on the examples (Python questions with examples) */
+.runbox { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--line-soft, transparent); }
+.runhead { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.runnote { color: var(--muted); font-size: 12.5px; }
+.runmsg { margin: 8px 0 4px; font-size: 13px; }
+.runmsg.ok, .runbox .ok { color: var(--ok); }
+.runmsg.bad, .runbox .bad { color: var(--danger); }
+.runtable { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+.runtable th, .runtable td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.runtable code, .runbox code { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; word-break: break-word; }
+.runpre { max-height: 160px; overflow: auto; font-size: 12px; white-space: pre-wrap; }

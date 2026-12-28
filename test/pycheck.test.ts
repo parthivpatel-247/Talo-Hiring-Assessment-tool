@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { env, fetchMock } from 'cloudflare:test';
 import { migrate, req, seedQuestions, seedCandidate, adminCookie, panelCookie, candidateCookie, openAiReply } from './helpers';
-import { cleanTestInputs } from '../src/lib/pycheck';
+import { cleanTestInputs, cleanRunExamples } from '../src/lib/pycheck';
 
 /** Test inputs for the Python check (src/lib/pycheck.ts): admin-only, never to candidates. */
 const send = (cookie: string, body: unknown, method = 'PUT'): RequestInit => ({ method, headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -45,6 +45,28 @@ describe('Python check test inputs', () => {
     for (const q of rows) { expect(q.sample_data).toBe('s'); expect(q.test_inputs).toBe('[1, 1]\n[]'); }
     expect(r.remaining).toBe(0);
     expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM question_bank WHERE sample_data = 'NEW'").first('n')).toBe(0);
+  });
+
+  it('examples candidates can run: managers set them, every line has its answer, and candidates get them', async () => {
+    expect((await req('/api/admin/questions/qb-py-1', send(mgr, { run_examples: '[1, 2]' }))).status).toBe(400); // no "-> answer"
+    expect((await req('/api/admin/questions/qb-sql-1', send(mgr, { run_examples: '1 -> 1' }))).status).toBe(400);
+    expect((await req('/api/admin/questions/qb-py-1', send(await panelCookie(), { run_examples: '1 -> 1' }))).status).toBe(403);
+    expect((await req('/api/admin/questions/qb-py-1', send(mgr, { run_examples: '[1, 1, 2] -> [1, 2]', test_inputs: 'SECRET_INPUT' }))).status).toBe(200);
+    await seedCandidate('c2', 'c2@x.com', 'part1_ready');
+    await env.DB.prepare("INSERT INTO part1_assignments (candidate_id, question_id, position) VALUES ('c2', 'qb-py-1', 1), ('c2', 'qb-sql-1', 2)").run();
+    const c = (await candidateCookie('c2@x.com')).cookie;
+    await req('/api/candidate/part1/start', { method: 'POST', headers: { Cookie: c } });
+    const body = await (await req('/api/candidate/part1/questions', { headers: { Cookie: c } })).json<any>();
+    const qs = body.questions ?? body;
+    const py = qs.find((q: any) => q.id === 'qb-py-1');
+    expect(py?.runExamples).toBe('[1, 1, 2] -> [1, 2]');
+    expect(JSON.stringify(body)).not.toContain('SECRET_INPUT');
+    expect(qs.find((q: any) => q.id === 'qb-sql-1')?.runExamples).toBeUndefined();
+    // Cleared: no Run button.
+    await req('/api/admin/questions/qb-py-1', send(mgr, { run_examples: '' }));
+    expect(await env.DB.prepare("SELECT run_examples FROM question_bank WHERE id = 'qb-py-1'").first('run_examples')).toBeNull();
+    expect(cleanRunExamples('a -> 1\n'.repeat(9)).ok).toBe(false);
+    expect(cleanRunExamples('# note\n"a b" -> 2')).toEqual({ ok: true, value: '# note\n"a b" -> 2' });
   });
 
   it('cleans test inputs', () => {

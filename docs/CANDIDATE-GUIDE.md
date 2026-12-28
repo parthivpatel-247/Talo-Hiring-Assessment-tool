@@ -58,6 +58,10 @@ you press **Start Part 2**.
   work, and each paste is recorded.
 - **Work on your own,** in one browser. Once you start, only that browser can continue
   your test.
+- [If a question has examples to run:] **Run on the examples** under a coding question
+  runs your code in your browser on the examples it shows. Write your answer as a
+  function. Running doesn't save or change your marks; the first run takes a moment
+  to load.
 - **Don't refresh or close the page.** That ends your test. If it happens by
   accident, tell the invigilator straight away.
 

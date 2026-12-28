@@ -26,7 +26,8 @@
   ! Permissions-Policy
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
 
-# Python check (admin only): Python runs as WebAssembly in a worker with no other access.
+# Python check (staff) and Run on the examples (candidates): Python runs as WebAssembly
+# in a worker with no other access.
 /pycheck/*
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'

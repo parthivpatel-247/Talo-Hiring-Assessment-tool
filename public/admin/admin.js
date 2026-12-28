@@ -1625,7 +1625,7 @@ document.addEventListener('click', async (e) => {
 });
 
 // Python check: run a candidate's Python answer on the question's test inputs, in this
-// browser (public/admin/pycheck.js). Loaded only when someone clicks.
+// browser (public/pycheck/run.js). Loaded only when someone clicks.
 function pyCheckable(a) {
   const code = (a.answer_text || '').trim();
   if (!code) return false;
@@ -1636,7 +1636,7 @@ let pyCheckLoading = null;
 function loadPyCheck() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!pyCheckLoading) pyCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/admin/pycheck.js?v=1';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=2';
     s.onload = () => resolve(); s.onerror = () => { pyCheckLoading = null; reject(new Error('Could not load the Python check.')); };
     document.head.appendChild(s);
   });
@@ -1650,6 +1650,15 @@ document.addEventListener('click', async (e) => {
   try { await loadPyCheck(); await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output }); }
   catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
   finally { b.disabled = false; b.textContent = 'Run again'; }
+});
+// Examples candidates can run on a Python/DSA question (Question bank, managers).
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-resave]'); if (!b) return;
+  const id = b.dataset.resave; const st = $(`re-status-${id}`);
+  b.disabled = true;
+  try { await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ run_examples: $(`re-${id}`).value }) }); if (st) st.textContent = 'Saved. Candidates who load the question from now on get the Run button.'; }
+  catch (err) { if (st) st.textContent = err.message; }
+  finally { b.disabled = false; }
 });
 // Test inputs on a Python/DSA question (Question bank, managers).
 document.addEventListener('click', async (e) => {
@@ -1902,7 +1911,13 @@ function questionDetailHtml(q) {
         ? `<textarea id="ti-${q.id}" rows="5" class="mono" spellcheck="false" placeholder="[1, 2, 2, 3]&#10;'a b  c', 2&#10;[3, 1, 2] -> [1, 2, 3]">${escapeHtml(q.test_inputs || '')}</textarea>
           <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-tisave="${q.id}">Save test inputs</button><span class="muted" id="ti-status-${q.id}" style="font-size:12.5px"></span></div>`
         : `<pre class="softpre">${escapeHtml(q.test_inputs || '(none)')}</pre>`}
-      <p class="muted" style="margin:6px 0 0;font-size:12.5px">One test per line: the arguments of one call to the answer's function. The check compares the candidate's function with the reference answer's on each line; add <code>-> value</code> to give the expected value yourself. Candidates never see these.</p></div>` : ''}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">One test per line: the arguments of one call to the answer's function. The check compares the candidate's function with the reference answer's on each line; add <code>-> value</code> to give the expected value yourself. Candidates never see these.</p></div>
+    <div class="detail-block"><h3>Examples candidates can run (shown to candidates)</h3>
+      ${IS_MANAGER && !q.deleted_at
+        ? `<textarea id="re-${q.id}" rows="3" class="mono" spellcheck="false" placeholder="[1, 2, 2, 3] -> [1, 2, 3]&#10;[] -> []">${escapeHtml(q.run_examples || '')}</textarea>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-resave="${q.id}">Save examples</button><span class="muted" id="re-status-${q.id}" style="font-size:12.5px"></span></div>`
+        : `<pre class="softpre">${escapeHtml(q.run_examples || '(none)')}</pre>`}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">With examples here, candidates get <strong>Run on the examples</strong> under this question (Part 1): their own code runs in their browser on these, and they see whether it gives the answer after <code>-></code>. Every line needs one. Use simple cases; keep the hard ones in the test inputs above. Empty = no Run button.</p></div>` : ''}
     ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change marks, word limit or part</h3>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div><label class="field" for="qe-marks-${q.id}">Marks</label><input type="number" id="qe-marks-${q.id}" min="1" max="100" step="1" value="${num(q.marks)}" style="width:110px" /></div>

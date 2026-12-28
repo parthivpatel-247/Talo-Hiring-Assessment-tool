@@ -1,5 +1,6 @@
-/* Talo Python check (admin, candidate detail). Runs a candidate's Python answer against the
-   question's test inputs in the reviewer's browser: a fresh Web Worker each time
+/* Talo Python runner. Staff: the Python check in candidate detail (render, check). Candidates:
+   "Run on the examples" on the test page (run, parseTests; public/app.js). Runs Python answers
+   in the user's own browser: a fresh Web Worker each time
    (public/pycheck/worker.js) loads Python (Pyodide, about 13 MB, cached after the first
    time), removes network access, runs public/pycheck/harness.py and is ended after
    RUN_LIMIT_MS. Nothing runs on the server. The result is a hint, not a mark. */

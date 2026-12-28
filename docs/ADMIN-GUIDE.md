@@ -18,6 +18,9 @@ Button and card names below are as they appear on the page.
    are drawn by least-used rotation, so the bank is used evenly. On Support you can
    also add multiple-choice questions (type MCQ), marked instantly; set how many each
    student gets under MCQ in Assessment length.
+   For Python questions, **Examples candidates can run** (one `args -> expected` per
+   line) gives students a **Run on the examples** button during the test. Keep the
+   harder cases in **Test inputs**, which only staff see.
 3. **Assessment length and settings** (on the **Resumes** page). Set the questions and
    minutes. On Support, **Assessment settings** has the optional second part (open
    book) and "Chosen questions last". Changes apply to candidates who start after you

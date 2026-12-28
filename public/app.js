@@ -87,6 +87,18 @@ function applyTwoPartUi() {
   else run();
 })();
 
+// Python runner for "Run on the examples" (public/pycheck/run.js), loaded on the first click.
+let runnerLoading = null;
+function loadRunner() {
+  if (window.TaloPyCheck) return Promise.resolve();
+  if (!runnerLoading) runnerLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=2';
+    s.onload = () => resolve(); s.onerror = () => { runnerLoading = null; reject(new Error('Could not load the runner. Check your connection and try again.')); };
+    document.head.appendChild(s);
+  });
+  return runnerLoading;
+}
+
 async function api(path, opts = {}, tries = 0) {
   const { noRetry, ...fetchOpts } = opts;
   const res = await fetch(apiUrl(path), {
@@ -491,6 +503,8 @@ function makePart(part) {
     if (label) label.textContent = isMcq ? 'Choose one answer' : 'Your answer';
     let list = answer.parentElement.querySelector('.mcq-options');
     if (list) list.remove();
+    const oldRun = answer.parentElement.querySelector('.runbox');
+    if (oldRun) oldRun.remove();
     if (isMcq) {
       list = document.createElement('div');
       list.className = 'mcq-options'; list.setAttribute('role', 'radiogroup');
@@ -508,6 +522,58 @@ function makePart(part) {
     }
     answer.value = state.answers[q.id] || '';
     updateWordCount();
+    if (q.runExamples && !IS_DOCS) addRunBox(q);
+  }
+
+  // Run on the examples (Python and DSA questions with examples): the candidate's own code
+  // runs in this browser (public/pycheck/), on the examples the question shows. It saves
+  // nothing and changes no marks.
+  function addRunBox(q) {
+    const tests = parseExampleLines(q.runExamples);
+    const box = document.createElement('div');
+    box.className = 'runbox';
+    box.innerHTML = `<div class="runhead"><button type="button" class="secondary runbtn">▶ Run on the examples</button>
+      <span class="runnote">Runs your code in this browser on ${tests.length} example${tests.length === 1 ? '' : 's'}. Write it as a function. Running doesn't change your marks.</span></div>
+      <div class="runout" aria-live="polite"></div>`;
+    answer.parentElement.appendChild(box);
+    const btn = box.querySelector('.runbtn'), out = box.querySelector('.runout');
+    btn.addEventListener('click', async () => {
+      if (!answer.value.trim()) { out.innerHTML = '<p class="runmsg">Write your code above first.</p>'; return; }
+      btn.disabled = true;
+      out.innerHTML = '<p class="runmsg">Loading Python in your browser (about 13 MB, only the first time)…</p>';
+      try {
+        await loadRunner();
+        const r = await window.TaloPyCheck.run({ code: answer.value, reference: '', tests }, (stage) => {
+          if (stage === 'running') out.innerHTML = '<p class="runmsg">Running…</p>';
+        });
+        out.innerHTML = runResultHtml(r);
+      } catch (err) { out.innerHTML = `<p class="runmsg bad">${escapeHtml((err && err.message) || 'Could not run your code.')}</p>`; }
+      finally { btn.disabled = false; btn.textContent = '▶ Run again'; }
+    });
+  }
+  function parseExampleLines(text) {
+    return String(text || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => {
+      const i = l.lastIndexOf(' -> ');
+      return i > 0 ? { args: l.slice(0, i).trim(), expect: l.slice(i + 4).trim() } : { args: l, expect: null };
+    });
+  }
+  function runResultHtml(r) {
+    if (r.error) return `<p class="runmsg bad">${escapeHtml(r.error)}</p>`;
+    const x = r.result || {};
+    if (!x.fn) {
+      if (x.loadError) return `<p class="runmsg bad">Your code doesn't run: ${escapeHtml(x.loadError)}</p>`;
+      return `<p class="runmsg">No function found. Write your answer as a function (for example <code>def solve(nums):</code>) so it can be run on the examples.</p>${x.loadOut ? `<pre class="runpre">${escapeHtml(x.loadOut)}</pre>` : ''}`;
+    }
+    const tests = x.tests || [];
+    const ok = tests.filter((t) => t.status === 'pass' || t.status === 'printed').length;
+    const rows = tests.map((t) => {
+      const good = t.status === 'pass' || t.status === 'printed';
+      const got = t.status === 'error' || t.status === 'badtest' ? `<span class="bad">${escapeHtml(t.error)}</span>` : `<code>${escapeHtml(t.got)}</code>${t.status === 'printed' ? ' <small>(printed; return it instead)</small>' : t.status === 'order' ? ' <small>(same items, different order)</small>' : ''}`;
+      return `<tr><td><code>${escapeHtml(t.args)}</code></td><td><code>${escapeHtml(t.expected ?? '')}</code></td><td>${got}</td><td>${good ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'}</td></tr>`;
+    }).join('');
+    return `<p class="runmsg ${ok === tests.length ? 'ok' : ''}">${ok} of ${tests.length} examples give the expected answer. Ran <code>${escapeHtml(x.fn)}</code>.</p>
+      ${x.loadError ? `<p class="runmsg">Note: running your code once stopped with ${escapeHtml(x.loadError)}.</p>` : ''}
+      <table class="runtable"><thead><tr><th>Input</th><th>Expected</th><th>Your result</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
   }
 
   function updateWordCount() {

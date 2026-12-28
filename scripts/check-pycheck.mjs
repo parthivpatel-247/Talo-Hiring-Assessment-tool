@@ -1,4 +1,4 @@
-// Checks the Python check (public/admin/pycheck.js + public/pycheck/harness.py) with the
+// Checks the Python check (public/pycheck/run.js + public/pycheck/harness.py) with the
 // same Pyodide the browser uses, run here in Node. Part of `npm test`.
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ctx = { window: {}, console };
-vm.runInNewContext(readFileSync(root + 'public/admin/pycheck.js', 'utf8'), ctx);
+vm.runInNewContext(readFileSync(root + 'public/pycheck/run.js', 'utf8'), ctx);
 const { parseTests } = ctx.window.TaloPyCheck;
 assert.equal(JSON.stringify(parseTests('[1, 2]\n\n# note\n"a -> b", 2 -> 3\n')), JSON.stringify([{ args: '[1, 2]', expect: null }, { args: '"a -> b", 2', expect: '3' }]));
 

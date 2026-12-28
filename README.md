@@ -79,6 +79,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   differs. A hint for the reviewer, never a mark: SQLite differs a little from MySQL and
   PostgreSQL. Code: `public/admin/sqlcheck.js`; SQLite is sql.js 1.17.0 (MIT,
   `public/vendor/sqljs/`); WebAssembly is allowed only there and for the Python check.
+- **Run on the examples** (Support, Part 1, Python and DSA questions with examples):
+  candidates run their own code during the test on the examples the question shows
+  (**Examples candidates can run**, a field on the question, each line
+  `args -> expected`). It runs in their browser with the same runner as the Python check
+  (`public/pycheck/`), saves nothing and changes no marks. Staff-only test inputs and
+  the model answer never reach them. First run downloads Python (about 13 MB, cached):
+  on a busy campus network, have a few students try it before the drive.
 - **Python check** (Support, candidate detail): **Run the tests (Python)** under a Python
   answer (or a DSA answer written in Python) calls the candidate's function with each of
   the question's **test inputs** and compares it with what the model answer returns
@@ -89,7 +96,7 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   MPL-2.0, `public/vendor/pyodide/`, about 13 MB, cached after the first run) in the
   staff member's browser: a fresh Web Worker each run, with every network and
   script-loading function removed before the answer runs, stopped after 5 seconds.
-  Nothing runs on the server. A hint, never a mark. Code: `public/admin/pycheck.js`,
+  Nothing runs on the server. A hint, never a mark. Code: `public/pycheck/run.js`,
   `public/pycheck/`, `src/lib/pycheck.ts`.
 - **Hiring funnel** (both teams, every staff role; nav → Hiring funnel): how many
   candidates reached each step (uploaded, started, submitted, shortlisted, interview,

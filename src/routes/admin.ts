@@ -27,7 +27,7 @@ import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
-import { ensureTestInputsCol, cleanTestInputs, PYCHECK_CATEGORIES } from '../lib/pycheck';
+import { ensureTestInputsCol, cleanTestInputs, PYCHECK_CATEGORIES, ensureRunExamplesCol, cleanRunExamples } from '../lib/pycheck';
 import { MCQ, ensureMcqCols, ensureMcqAllowed, validateMcq, parseOptions, markMcq, choiceLabel } from '../lib/mcq';
 import { pinnedLimitError } from '../lib/pinned';
 import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
@@ -1193,6 +1193,7 @@ export async function handleAdminRoute(
     await ensureRequiredCol(env);
     await ensureFeatureCols(env); // part (1/2) and word_limit
     await ensureTestInputsCol(env);
+    await ensureRunExamplesCol(env);
     // ?deleted=1 returns the soft-deleted bin (for restore); otherwise only live rows.
     const qUrl = new URL(request.url);
     const wantDeleted = qUrl.searchParams.get('deleted') === '1';
@@ -1374,7 +1375,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1398,6 +1399,13 @@ export async function handleAdminRoute(
       const t = cleanTestInputs(b.test_inputs);
       if (!t.ok) return json({ error: t.error }, { status: 400 });
       testInputsEdit = t.value ?? '';
+    }
+    let runExamplesEdit: string | null | undefined;
+    if (b.run_examples !== undefined) {
+      if (!PYCHECK_CATEGORIES.has(q.category)) return json({ error: 'Examples to run are for Python and DSA questions.' }, { status: 400 });
+      const t = cleanRunExamples(b.run_examples);
+      if (!t.ok) return json({ error: t.error }, { status: 400 });
+      runExamplesEdit = t.value;
     }
     let mcqEdit: { options: string[]; correct: number } | null = null;
     if (q.category === MCQ) {
@@ -1434,9 +1442,10 @@ export async function handleAdminRoute(
         q.id
       )
       .run();
+    if (runExamplesEdit !== undefined) { await ensureRunExamplesCol(env); await env.DB.prepare('UPDATE question_bank SET run_examples = ? WHERE id = ?').bind(runExamplesEdit, q.id).run(); }
     if (testInputsEdit !== undefined) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsEdit, q.id).run(); }
     if (mcqEdit) await env.DB.prepare('UPDATE question_bank SET options_json = ?, correct_option = ? WHERE id = ?').bind(JSON.stringify(mcqEdit.options), mcqEdit.correct, q.id).run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs'] as const).filter((k) => b[k] != null);
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }

@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.1 · Dec 2026
+
+- **Run on the examples:** candidates can run their Python answer on a question's
+  examples during the test, in their own browser (a new field on Python and DSA
+  questions; off when empty). Staff-only test inputs stay staff-only.
+
 ## v1.9.0 · Dec 2026
 
 - **Stage emails:** Interview invite, Offer and Not selected, with editable texts. The
