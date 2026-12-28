@@ -292,6 +292,29 @@
               </table>
             </div>
           </section>
+          <section class="card" id="insights-card">
+            <div class="card-head">
+              <div>
+                <h2>Question insights</h2>
+                <p class="muted" style="margin:4px 0 0;font-size:13px">From the graded answers: how hard each question is, and whether it separates strong candidates from weak ones (how its score moves with the rest of the test). Flags need at least 5 graded answers.</p>
+              </div>
+              <div class="r"><button id="insights-refresh" class="secondary sm" type="button">Refresh</button></div>
+            </div>
+            <div class="chips-row" id="insights-filter" style="padding:0 20px 12px" role="tablist" aria-label="Show"></div>
+            <div class="table-wrap">
+              <table id="insights-table">
+                <thead><tr><th>Type</th><th>Question</th><th class="tnum" title="Candidates who have had it, ever / in the current cohort">Given to</th><th class="tnum">Graded</th><th class="tnum">Average</th><th class="tnum" title="Answers left blank">Blank</th><th class="tnum" title="Correlation with the rest of the test: 0.3 or more separates well; under 0.1 hardly at all">Separates</th><th>Note</th></tr></thead>
+                <tbody><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+            <div class="card-head" style="border-top:1px solid var(--line)"><h2 style="font-size:15px">Results by college</h2></div>
+            <div class="table-wrap">
+              <table id="college-table">
+                <thead><tr><th>College</th><th class="tnum">Candidates</th><th class="tnum">Finished</th><th class="tnum">Graded</th><th class="tnum">Average score</th><th class="tnum">Shortlisted</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </section>
         </section>
 
         <!-- Resumes -->
@@ -646,7 +669,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=73"></script>
+  <script src="/admin/admin.js?v=74"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

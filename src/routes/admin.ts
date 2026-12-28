@@ -17,6 +17,7 @@ import { isManagerOnlyRoute, MANAGER_ONLY_MESSAGE } from '../lib/roles';
 import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, signinInfo, type AuthDeps } from './admin-auth';
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
+import { handleInsightsRoute } from './admin-insights';
 import { ensureCandidateCodeTable } from '../lib/candidate-code';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
@@ -725,6 +726,10 @@ export async function handleAdminRoute(
   // Live interviews (Support): hiring roles, the case bank, the AI prompts and the candidates. See admin-live*.ts.
   const liveRes = await handleLiveAdminRoute(request, env, mainEnv, path, actx, audit);
   if (liveRes) return liveRes;
+
+  // Question insights and results by college (both teams, every staff role). See admin-insights.ts.
+  const insightsRes = await handleInsightsRoute(request, env, path);
+  if (insightsRes) return insightsRes;
 
   // Emails to campus candidates: invite, reminder, result (both teams, manager only). See admin-mail.ts.
   if (path.startsWith('/api/admin/candidate-mail')) {

@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.2 · Dec 2026
+
+- **Question insights** on the Question bank page (both teams): use, average score,
+  blanks and separation per question, with flags, and results by college.
+
 ## v1.8.1 · Dec 2026
 
 - `docs/GO-LIVE.md`: backups and undo (D1 Time Travel, exports), Resend email setup,

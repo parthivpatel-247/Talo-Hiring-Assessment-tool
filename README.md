@@ -65,6 +65,10 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
 - **Manual marks**: managers can change one answer's marks or a candidate's final
   total, with a reason. The AI's marks stay visible, the manual mark counts
   everywhere, and grading again never overwrites it.
+- **Question insights** (Question bank page): for each question, how many candidates
+  have had it, the average share of its marks, blank answers, and how well it separates
+  strong from weak candidates (its correlation with the rest of the test), with flags
+  for very easy, very hard and "doesn't separate"; plus results by college.
 - Integrity flags, an activity log of every admin action, CSV exports (summary and
   full detail), and interview guides built from each candidate's resume and answers
   (support).

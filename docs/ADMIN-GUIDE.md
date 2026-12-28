@@ -78,7 +78,11 @@ Button and card names below are as they appear on the page.
    interview guide on shortlist").
 4. **Export.** **Export summary** (one row per student) or **Export full detail** (one
    row per answer), filtered by college and status if you like.
-5. **Save what you need within 15 days.** Talo deletes each student, their resume,
+5. **Look after the bank.** **Question bank → Question insights** shows which
+   questions were very easy, very hard, or didn't separate strong candidates from
+   weak ones, and the results by college. Reword or retire the flagged ones before the
+   next drive.
+6. **Save what you need within 15 days.** Talo deletes each student, their resume,
    answers, marks and the related Activity log entries 15 days after the resume was
    uploaded. Export before then. See `docs/PRIVACY.md`.
 

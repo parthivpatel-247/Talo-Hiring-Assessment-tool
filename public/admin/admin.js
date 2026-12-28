@@ -179,7 +179,7 @@ function showView(name) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('hidden', v.id !== `view-${name}`));
   if (name === 'access' && IS_MANAGER) loadMembers();
   if (switching && name === 'activity') { refreshFlags().catch(() => {}); refreshAudit().catch(() => {}); }
-  if (switching && name === 'questions') refreshQuestions().catch(() => {});
+  if (switching && name === 'questions') { refreshQuestions().catch(() => {}); refreshInsights().catch(() => {}); }
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
   if (switching && name === 'live' && window.TaloLive) window.TaloLive.load();
   const meta = VIEWS[name] || VIEWS.overview;
@@ -1536,6 +1536,44 @@ if (bulkFileInput) {
 }
 
 let showingDeletedQuestions = false;
+// ---- Question insights and results by college (src/routes/admin-insights.ts) ----
+let INSIGHTS = null, insightsFilter = 'all';
+const INSIGHT_NOTE = { easy: ['Very easy', 'Most candidates score 90% or more: it barely separates anyone.'], hard: ['Very hard', 'Most candidates score 20% or less: check the wording and the marking.'], flat: ['Doesn\'t separate', 'Its score hardly moves with the rest of the test: strong and weak candidates do about as well.'], few: ['Few answers', 'Fewer than 5 graded answers so far.'] };
+const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+async function refreshInsights() {
+  const tb = document.querySelector('#insights-table tbody'); if (!tb) return;
+  try { INSIGHTS = await api('/api/admin/insights'); }
+  catch (e) { tb.innerHTML = `<tr><td colspan="8" class="empty">Could not load the insights: ${escapeHtml(e.message)}</td></tr>`; return; }
+  renderInsights();
+}
+function renderInsights() {
+  if (!INSIGHTS) return;
+  const qs = INSIGHTS.questions;
+  const count = (f) => qs.filter((q) => (f === 'all' ? true : f === 'flagged' ? q.flag && q.flag !== 'few' : q.flag === f)).length;
+  const filters = [['all', 'All'], ['flagged', 'Needs a look'], ['easy', 'Very easy'], ['hard', 'Very hard'], ['flat', "Doesn't separate"], ['few', 'Few answers']];
+  $('insights-filter').innerHTML = filters.map(([v, l]) => `<button class="fchip ${insightsFilter === v ? 'on' : ''}" data-ins="${v}">${l} <span class="fchip-n">${count(v)}</span></button>`).join('');
+  const shown = qs.filter((q) => (insightsFilter === 'all' ? true : insightsFilter === 'flagged' ? q.flag && q.flag !== 'few' : q.flag === insightsFilter));
+  const tb = document.querySelector('#insights-table tbody');
+  tb.innerHTML = shown.length ? shown.map((q) => {
+    const note = q.flag ? INSIGHT_NOTE[q.flag] : null;
+    const sep = q.separation == null ? '—' : q.separation.toFixed(2);
+    return `<tr${q.active ? '' : ' class="muted"'}>
+      <td><span class="badge muted">${escapeHtml(categoryLabel(q.category))}</span>${!IS_DOCS && q.part === 2 ? ' <span class="badge">Part 2</span>' : ''}${q.active ? '' : ' <span class="pill muted">off</span>'}</td>
+      <td>${escapeHtml(q.prompt.slice(0, 90))}${q.prompt.length > 90 ? '…' : ''}</td>
+      <td class="tnum">${num(q.seenEver)} / ${num(q.inCohort)}</td>
+      <td class="tnum">${num(q.graded)}</td>
+      <td class="tnum">${pct(q.avgPct)}</td>
+      <td class="tnum">${pct(q.blankPct)}</td>
+      <td class="tnum">${sep}</td>
+      <td>${note ? `<span class="pill ${q.flag === 'few' ? 'muted' : 'warn'}" title="${escapeHtml(note[1])}">${escapeHtml(note[0])}</span>` : (q.graded ? '<span class="pill ok">fine</span>' : '')}</td>
+    </tr>`;
+  }).join('') : '<tr><td colspan="8" class="empty">No questions here.</td></tr>';
+  const cb = document.querySelector('#college-table tbody');
+  cb.innerHTML = INSIGHTS.colleges.length ? INSIGHTS.colleges.map((c) => `<tr><td>${escapeHtml(c.college || 'Unassigned')}</td><td class="tnum">${num(c.candidates)}</td><td class="tnum">${num(c.finished)}</td><td class="tnum">${num(c.graded)}</td><td class="tnum">${pct(c.avgPct)}</td><td class="tnum">${num(c.shortlisted)}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">No candidates yet.</td></tr>';
+}
+if ($('insights-filter')) $('insights-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-ins]'); if (!b) return; insightsFilter = b.dataset.ins; renderInsights(); });
+if ($('insights-refresh')) $('insights-refresh').addEventListener('click', refreshInsights);
+
 async function refreshQuestions() {
   const { questions, deletedCount } = await api('/api/admin/questions' + (showingDeletedQuestions ? '?deleted=1' : ''));
   // nav badge always reflects the LIVE bank size, even while viewing the deleted bin.
