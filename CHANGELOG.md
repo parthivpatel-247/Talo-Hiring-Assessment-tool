@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.4 · Dec 2026
+
+- **Photo check** (off by default; decide on its use first): one photo at the start and
+  up to two at random, with the candidate told first and free to refuse; shown on the
+  candidate's page; deleted with the candidate. Camera allowed only on the test pages.
+
 ## v1.8.3 · Dec 2026
 
 - **SQL check** in candidate detail (Support): run an SQL answer on the question's sample

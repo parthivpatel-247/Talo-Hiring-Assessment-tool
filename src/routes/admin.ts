@@ -18,6 +18,7 @@ import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, s
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
+import { photoCheckOn, setPhotoCheck, handleAdminPhotoRoute, ensurePhotoTable } from '../lib/photos';
 import { ensureCandidateCodeTable } from '../lib/candidate-code';
 import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
@@ -726,6 +727,21 @@ export async function handleAdminRoute(
   // Live interviews (Support): hiring roles, the case bank, the AI prompts and the candidates. See admin-live*.ts.
   const liveRes = await handleLiveAdminRoute(request, env, mainEnv, path, actx, audit);
   if (liveRes) return liveRes;
+
+  // Photo check: the switch (manager), and a candidate's photos (staff). See lib/photos.ts.
+  if (path === '/api/admin/photo-check') {
+    if (request.method === 'GET') return json({ on: await photoCheckOn(env) });
+    if (request.method === 'PUT') {
+      if (role !== 'manager') return json({ error: MANAGER_ONLY_MESSAGE }, { status: 403 });
+      const b = await request.json<{ on?: unknown }>().catch(() => ({} as { on?: unknown }));
+      if (typeof b.on !== 'boolean') return json({ error: 'Say whether to turn the photo check on or off.' }, { status: 400 });
+      await setPhotoCheck(env, b.on);
+      await audit(env, 'photo_check', null, b.on ? 'Photo check on: candidates are asked for camera photos during the test' : 'Photo check off');
+      return json({ ok: true, on: b.on });
+    }
+  }
+  const photoRes = await handleAdminPhotoRoute(request, env, path);
+  if (photoRes) return photoRes;
 
   // Question insights and results by college (both teams, every staff role). See admin-insights.ts.
   const insightsRes = await handleInsightsRoute(request, env, path);
@@ -1554,7 +1570,9 @@ export async function handleAdminRoute(
     await ensurePart3Schema(env);
     await ensureMailSchema(env);
     await ensureCandidateCodeTable(env);
+    await ensurePhotoTable(env);
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM candidate_photos WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_mail WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_codes WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),

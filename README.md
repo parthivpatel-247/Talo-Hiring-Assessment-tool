@@ -65,6 +65,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
 - **Manual marks**: managers can change one answer's marks or a candidate's final
   total, with a reason. The AI's marks stay visible, the manual mark counts
   everywhere, and grading again never overwrites it.
+- **Photo check** (both teams, **off** until a manager turns it on in Resumes → Photo
+  check; decide first whether Hevo may use it, see `docs/PRIVACY.md`): candidates are
+  told before they begin and asked for the camera before full screen; one 320×240 photo
+  at the start and up to two at random times, shown on the candidate's page to that
+  team only, deleted with the candidate. No camera or not allowed: the test goes on
+  and the panel sees "no photo". The camera is allowed only on `/test/` and
+  `/writers/` (`public/_headers`). Code: `src/lib/photos.ts`.
 - **SQL check** (Support, candidate detail): **Run against the sample tables** under an
   SQL answer runs it on the question's sample data in the staff member's own browser
   (SQLite in a Web Worker, stopped after 3 seconds; nothing runs on the server or is

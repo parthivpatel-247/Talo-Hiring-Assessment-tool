@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
 import { MCQ, ensureMcqCols, parseOptions, validChoice } from '../lib/mcq';
 import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
@@ -119,6 +120,7 @@ export async function handleCandidateRoute(
       questions: p1q,
       wordLimit: f.wordLimit,
       twoPart: f.twoPart,
+      photo: await photoCheckOn(env),
       ...(f.twoPart ? { parts: { part1: { questions: p1q, minutes: p1min }, part2: { questions: f.part2Questions, minutes: f.part2Minutes } } } : {}),
     });
   }
@@ -150,6 +152,11 @@ export async function handleCandidateRoute(
   const started = !!at?.part1_started_at;
   const closed = !!at?.part1_submitted_at;
   const pastDeadline = () => !!at?.part1_deadline_at && Date.now() > Date.parse(String(at.part1_deadline_at));
+  // Photo check (off unless a manager turned it on): src/lib/photos.ts. Running = a part is open.
+  if (path === '/api/candidate/photo' && request.method === 'POST') {
+    const p2running = attemptTwoPart(env, at, features) && !!at?.part2_started_at && !at?.part2_submitted_at;
+    return handleCandidatePhoto(request, env, candidate.id, (started && !closed) || p2running);
+  }
   // The whole test is over: both parts closed, the candidate ready for grading.
   // Guarded so a late or duplicate close can't revert an admin-set status.
   const finishAll = async () => {

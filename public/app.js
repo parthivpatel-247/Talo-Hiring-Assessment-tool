@@ -58,6 +58,7 @@ function applyTwoPartUi() {
       .then((r) => (r.ok ? r.json() : null))
       .then((cfg) => {
         if (cfg && cfg.assessmentMinutes) setAll('js-min', cfg.assessmentMinutes);
+        if (cfg && cfg.photo) Photo.enable();
         if (!IS_DOCS && cfg && cfg.questions) { setAll('js-qcount', cfg.questions); setAll('js-qcount-s', cfg.questions === 1 ? '' : 's'); }
         if (!IS_DOCS && cfg && Number(cfg.wordLimit) > 0) { DEFAULT_WORDS = Number(cfg.wordLimit); setAll('js-words', DEFAULT_WORDS); }
         if (!IS_DOCS && cfg) {
@@ -332,11 +333,63 @@ async function routeToStage(name) {
     sync();
   }
 })();
-$('begin-part1-btn').addEventListener('click', () => {
+$('begin-part1-btn').addEventListener('click', async () => {
   const chk = $('consent-chk');
   if (chk && !chk.checked) return; // guard: can't begin without consenting
+  // Photo check: ask for the camera now, before full screen, so the browser's question
+  // can't count as leaving the test. The photo is sent once the clock starts.
+  if (Photo.on) { const b = $('begin-part1-btn'); b.disabled = true; await Photo.takeStart(); b.disabled = false; }
   hide('overview-section'); show('part1-section'); P1.prefetch();
 });
+
+// ---- Photo check (only when the hiring team turned it on; src/lib/photos.ts) ----
+// One photo when the test starts and up to 2 more at random times. Small (320×240
+// JPEG), sent only to Talo. No camera, or not allowed: the test goes on, and the
+// panel sees "no photo".
+const Photo = {
+  on: false, start: null, timers: [],
+  enable() {
+    if (this.on) return;
+    this.on = true;
+    const consent = document.querySelector('label.consent');
+    if (consent && !$('photo-note')) {
+      const n = document.createElement('div');
+      n.id = 'photo-note'; n.className = 'notice';
+      n.textContent = 'This test uses your camera: one photo when you begin and up to two more at random times. Only the hiring team sees them, and they are deleted after 15 days. If you don\'t allow the camera, you can still take the test.';
+      consent.parentNode.insertBefore(n, consent);
+    }
+  },
+  async snap() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return null;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user' }, audio: false });
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.srcObject = stream;
+      await v.play();
+      await new Promise((r) => setTimeout(r, 400)); // let the camera settle on exposure
+      const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+      c.getContext('2d').drawImage(v, 0, 0, 320, 240);
+      return c.toDataURL('image/jpeg', 0.6);
+    } catch { return null; }
+    finally { if (stream) stream.getTracks().forEach((t) => t.stop()); }
+  },
+  async takeStart() { if (!this.start) this.start = (await this.snap()) || 'none'; },
+  send(kind, image) {
+    return api('/api/candidate/photo', { method: 'POST', noRetry: true, body: JSON.stringify(image && image !== 'none' ? { kind, image } : { kind: 'none' }) }).catch(() => {});
+  },
+  /** After the clock starts: the start photo, then 2 more at random times in the part. */
+  started(seconds) {
+    if (!this.on || this.timers.length) return;
+    this.send('start', this.start);
+    if (!this.start || this.start === 'none') return; // no camera: nothing more to take
+    const span = Math.max(60, Number(seconds) || 0) * 1000;
+    for (let k = 0; k < 2; k++) {
+      const at = span * (0.2 + Math.random() * 0.65);
+      this.timers.push(setTimeout(async () => { const img = await this.snap(); if (img) this.send('random', img); }, at));
+    }
+  },
+};
 
 // ---- Generic split-screen part controller ----
 function makePart(part) {
@@ -767,6 +820,7 @@ async function beginPart(part, resuming) {
       engageLockdown();
       currentPart = { ctrl: P1, onExpire: finishPart1 };
       P1.startHeartbeat(() => finishPart1());
+      if (!resuming) Photo.started(durationSeconds);
     } catch (err) {
       if (err && err.status === 401) { sessionEnded(err.code); return; }
       {

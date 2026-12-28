@@ -1,3 +1,4 @@
+import { ensurePhotoTable } from '../lib/photos';
 import { ensureCandidateCodeTable } from '../lib/candidate-code';
 import { ensureMailSchema } from './admin-mail';
 import type { Env, Candidate } from '../types';
@@ -635,7 +636,8 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
   const sub = "SELECT id FROM candidates WHERE created_at < datetime('now', ?)";
   await ensureMailSchema(env);
   await ensureCandidateCodeTable(env);
-  const tables = ['candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  await ensurePhotoTable(env);
+  const tables = ['candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

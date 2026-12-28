@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=30" />
+  <link rel="stylesheet" href="/admin/admin.css?v=31" />
 </head>
 <body>
   <!-- Login -->
@@ -435,7 +435,15 @@
               <div id="upload-status" class="notice hidden"></div>
             </div>
           </section>
-        </section>
+        <section class="card mgr-only" id="photo-check-card">
+            <div class="card-head"><div><h2>Photo check</h2><p class="muted" style="margin:4px 0 0;font-size:13px">Off by default. Turn it on only once Hevo has agreed it may be used: it collects candidates' photos.</p></div></div>
+            <div class="card-body">
+              <label class="check-inline"><input type="checkbox" id="photo-check-chk" /> <span>Ask candidates for their camera: one photo when they begin and up to two more at random times</span></label>
+              <p class="muted" style="margin:8px 0 0;font-size:12.5px">Candidates are told before they begin, and can still take the test without a camera (the panel then sees "no photo"). Photos are small, shown only to this team on the candidate's page, and deleted with the candidate (after 15 days). No face matching or AI.</p>
+              <div id="photo-check-status" class="notice hidden"></div>
+            </div>
+          </section>
+          </section>
 
         <!-- Access / members -->
         <section class="view hidden" id="view-access">
@@ -669,7 +677,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=75"></script>
+  <script src="/admin/admin.js?v=76"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 # What Talo keeps, and for how long
 
 *An internal description of how Talo handles personal data, from the code as of
-v1.7.10. It is a starting point for Hevo's privacy notice, not legal advice: have
+v1.8.4. It is a starting point for Hevo's privacy notice, not legal advice: have
 whoever owns privacy at Hevo review it before anything is published to students.*
 
 ## Whose data
@@ -33,6 +33,13 @@ records both outcomes. The period is `DATA_RETENTION_DAYS` (Support) and
 
 **Exports are copies.** A CSV export downloaded before the 15 days is outside Talo and
 is not deleted with it. Store it where Hevo keeps hiring records.
+
+**Photo check (off by default):** only if a manager turns it on, candidates are asked
+for their camera and up to 3 small photos (one at the start, up to two at random) are
+kept with their record, shown only to that team, and deleted with it (15 days). A
+candidate who refuses still takes the test. **Before turning it on, Hevo should decide
+whether it may collect candidates' photos, and say so in its privacy notice** (this is
+biometric-adjacent personal data in many places).
 
 **Sign-in codes:** when Code at sign-in is on, a 6-digit code is emailed to the student
 and only an HMAC of it is kept, for 10 minutes; the row (send count only) is deleted

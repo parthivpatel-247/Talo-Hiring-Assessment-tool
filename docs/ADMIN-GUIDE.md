@@ -22,9 +22,11 @@ Button and card names below are as they appear on the page.
    minutes. On Support, **Assessment settings** has the optional second part (open
    book) and "Chosen questions last". Changes apply to candidates who start after you
    save.
-4. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so
+4. **Photo check** (Resumes page) stays off unless Hevo has agreed to use it. When on,
+   candidates are asked for their camera and the photos appear on their page.
+5. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so
    candidates can be grouped and filtered.
-5. **Tell the candidates.** `docs/CANDIDATE-GUIDE.md` is written to be pasted into the
+6. **Tell the candidates.** `docs/CANDIDATE-GUIDE.md` is written to be pasted into the
    invitation email. With an email provider set up, Talo can send it for you once the
    resumes are in: **Overview → Emails to candidates → Invite** (add the date and time
    to the text first, and **Preview** before you send).

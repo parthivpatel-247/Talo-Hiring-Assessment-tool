@@ -22,6 +22,8 @@ our assessment site, Talo.
 - A steady internet connection.
 - **The email address on the resume you sent us.** It's how you sign in; there is no
   password. If it doesn't work, tell the invigilator: don't try other addresses.
+- [If the photo check is on:] **A webcam.** The test takes one photo when you begin
+  and up to two more; if you don't allow the camera you can still take the test.
 - [If Code at sign-in is on:] **Access to that email** during the test: we send a
   6-digit code there when you sign in.
 

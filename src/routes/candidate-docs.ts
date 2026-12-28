@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
 import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
@@ -307,6 +308,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
       part1WordLimit: cfg.part1WordLimit,
       assessmentMinutes: cfg.part1.minutes + cfg.part2.minutes,
       open: await docsStartOpen(env),
+      photo: await photoCheckOn(env),
     });
   }
 
@@ -321,6 +323,12 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
 
   if (path === '/api/candidate/me' && request.method === 'GET') {
     return json({ candidate: { name: candidate.name, email: candidate.email, status: candidateStage(candidate.status) }, attempt: publicAttempt(at) });
+  }
+
+  // Photo check (off unless a manager turned it on): src/lib/photos.ts. Running = a part is open.
+  if (path === '/api/candidate/photo' && request.method === 'POST') {
+    const running = (!!at?.part1_started_at && !at?.part1_submitted_at) || (!!at?.part2_started_at && !at?.part2_submitted_at);
+    return handleCandidatePhoto(request, env, candidate.id, running);
   }
 
   // Loaded once per request, and only by the routes that need them.

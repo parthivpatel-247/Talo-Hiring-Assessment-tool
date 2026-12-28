@@ -287,6 +287,7 @@ async function loadConfig({ preserveEdits = false } = {}) {
   if (!IS_DOCS) renderSupportLength(preserveEdits);
   renderFeatures(preserveEdits);
   if (IS_MANAGER) loadMail(preserveEdits);
+  loadPhotoCheck();
 }
 
 // ---- Emails to candidates (Overview, manager only; src/routes/admin-mail.ts) ----
@@ -1574,6 +1575,29 @@ function renderInsights() {
 if ($('insights-filter')) $('insights-filter').addEventListener('click', (e) => { const b = e.target.closest('[data-ins]'); if (!b) return; insightsFilter = b.dataset.ins; renderInsights(); });
 if ($('insights-refresh')) $('insights-refresh').addEventListener('click', refreshInsights);
 
+// Photo check: a candidate's photos on their page (src/lib/photos.ts).
+async function loadDetailPhotos(id) {
+  const box = $('detail-photos'); if (!box) return;
+  let r; try { r = await api(`/api/admin/candidates/${encodeURIComponent(id)}/photos`); } catch { return; }
+  if (!r.photos.length) { box.innerHTML = r.on ? '<h3 style="margin:14px 0 6px">Photos</h3><p class="muted" style="font-size:12.5px;margin:0">None yet.</p>' : ''; return; }
+  const when = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  box.innerHTML = '<h3 style="margin:14px 0 6px">Photos</h3><div class="photo-row">' + r.photos.map((p) => p.kind === 'none'
+    ? `<div class="photo none"><span>No photo</span><small>camera not allowed or missing · ${escapeHtml(when(p.taken_at))}</small></div>`
+    : `<a class="photo" href="/api/admin/candidates/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}" target="_blank" rel="noopener"><img src="/api/admin/candidates/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}" alt="${p.kind === 'start' ? 'At the start' : 'During the test'}" loading="lazy" /><small>${p.kind === 'start' ? 'Start' : 'During'} · ${escapeHtml(when(p.taken_at))}</small></a>`).join('') + '</div><p class="muted" style="font-size:12px;margin:6px 0 0">Deleted with the candidate. For checking who took the test, nothing else.</p>';
+}
+// Photo check switch (Resumes page, manager only).
+async function loadPhotoCheck() {
+  const chk = $('photo-check-chk'); if (!chk) return;
+  try { chk.checked = !!(await api('/api/admin/photo-check')).on; } catch { /* keep */ }
+  chk.disabled = !IS_MANAGER;
+}
+if ($('photo-check-chk')) $('photo-check-chk').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  if (on && !confirm('Turn on the photo check? Candidates who start from now on are asked for their camera: one photo at the start and up to two more during the test. Use it only once Hevo has agreed it may be used (docs/PRIVACY.md).')) { e.target.checked = false; return; }
+  try { await api('/api/admin/photo-check', { method: 'PUT', body: JSON.stringify({ on }) }); setNotice('photo-check-status', on ? 'Photo check is on.' : 'Photo check is off.', 'ok'); }
+  catch (err) { e.target.checked = !on; setNotice('photo-check-status', err.message, 'warn'); }
+});
+
 // SQL check: run a candidate's SQL answer on the question's sample tables, in this
 // browser (public/admin/sqlcheck.js, loaded the first time it's used).
 let sqlCheckLoading = null;
@@ -2242,6 +2266,7 @@ let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
   CURRENT_DETAIL = data;
+  setTimeout(() => loadDetailPhotos(id), 0); // after the page below is drawn
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -2293,6 +2318,7 @@ async function showDetail(id) {
         <h3 style="margin-bottom:10px">Resume</h3>
         <iframe class="resume-frame" src="/api/admin/candidates/${id}/resume" title="Resume"></iframe>
         <p class="muted" style="font-size:.8rem;margin-top:6px">${escapeHtml(c.resume_filename || '')}</p>
+        <div id="detail-photos"></div>
       </div>
       <div class="detail-main">
         <h2 style="margin-top:0">${escapeHtml(c.name || '(unparsed)')}</h2>
