@@ -82,6 +82,11 @@ Button and card names below are as they appear on the page.
    student their result (each student gets it once). On Support, shortlisting can write an
    interview guide from the student's resume and answers (Assessment settings, "AI
    interview guide on shortlist").
+   After that, move shortlisted students through **Interview → Offer → Hired** (or Not
+   selected / Withdrew) on their page or on the **Hiring board** (Candidates → Hiring
+   board), with an optional note; their page lists every move, who made it and when.
+   Everything about a candidate, stages included, is deleted after the retention period
+   (15 days by default): export before then if the hiring runs longer.
 4. **Export.** **Export summary** (one row per student) or **Export full detail** (one
    row per answer), filtered by college and status if you like.
 5. **Look after the bank.** **Question bank → Question insights** shows which

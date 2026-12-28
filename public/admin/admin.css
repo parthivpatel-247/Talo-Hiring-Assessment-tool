@@ -778,3 +778,21 @@ td strong { font-family: var(--font-sans); }
 .pystat.ok { background: var(--ok-soft); color: var(--ok); } .pystat.warn { background: var(--warn-soft); color: var(--warn); } .pystat.bad { background: var(--danger-soft); color: var(--danger); }
 .pyout { max-height: 220px; overflow: auto; }
 textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; width: 100%; }
+
+/* Hiring stages and the hiring board */
+.board { display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; padding: 14px 20px 20px; overflow-x: auto; }
+.bcol { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; min-height: 120px; }
+.bcol h3 { font-size: 13px; margin: 0 0 8px; display: flex; align-items: center; gap: 4px; }
+.bcard { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; box-shadow: var(--shadow-sm); }
+.bname { background: none; border: 0; padding: 0; font-weight: 600; color: var(--ink); text-align: left; cursor: pointer; font-size: 13px; box-shadow: none; }
+.bname:hover { color: var(--accent); text-decoration: underline; filter: none; }
+.bmeta { color: var(--muted); font-size: 12px; margin: 2px 0 6px; }
+.bmove { width: 100%; font-size: 12px; padding: 3px 6px; }
+.bempty { font-size: 12px; margin: 4px 2px; }
+.stage-move { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 4px; }
+.stage-move select { width: auto; min-width: 150px; }
+.stage-move input { flex: 1; min-width: 200px; }
+.stage-log { margin: 6px 0 10px; padding-left: 18px; font-size: 12.5px; }
+.stage-log li { margin: 3px 0; }
+.stage-note { color: var(--ink); margin-top: 1px; white-space: pre-wrap; }
+@media (max-width: 900px) { .board { grid-template-columns: repeat(5, 200px); } }

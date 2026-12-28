@@ -22,6 +22,7 @@ whoever owns privacy at Hevo review it before anything is published to students.
 | Interview questions written for them | AI, from their resume and answers | 15 days |
 | Activity log entries about them (who changed what) | the admin | 15 days |
 | Which emails Talo sent them (invite, reminder, result) and when | Emails to candidates | 15 days |
+| Hiring stage after shortlisting (Interview, Offer, Hired, Not selected, Withdrew), who moved them, when, and the team's note | the team | 15 days |
 
 **How the 15 days work.** Every night (03:00 UTC) Talo deletes every candidate whose
 resume was uploaded more than 15 days earlier, with everything in the table above,

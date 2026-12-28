@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=32" />
+  <link rel="stylesheet" href="/admin/admin.css?v=33" />
 </head>
 <body>
   <!-- Login -->
@@ -200,6 +200,7 @@
             <div class="card-head">
               <h2>Candidates</h2>
               <div class="r">
+                <div class="seg" role="group" aria-label="Show as"><button class="seg-btn on" id="view-list" type="button" aria-pressed="true">List</button><button class="seg-btn" id="view-board" type="button" aria-pressed="false">Hiring board</button></div>
                 <button class="secondary sm" id="export-summary">Export summary</button>
                 <button class="secondary sm" id="export-full">Export full detail</button>
               </div>
@@ -218,7 +219,8 @@
               </div>
               <span class="fcount" id="filter-count"></span>
             </div>
-            <div class="table-wrap">
+            <div id="pipeline-board" class="board" hidden></div>
+            <div class="table-wrap" id="candidate-table-wrap">
               <table id="candidate-table">
                 <thead><tr><th>Candidate</th><th>College</th><th>Status</th><th title="Times the candidate left the test: switched tab or window, or left full-screen">Tab switches</th><th>Score</th><th>Total</th><th style="text-align:right">Actions</th></tr></thead>
                 <tbody></tbody>
@@ -677,7 +679,7 @@
     </div>
   </div>
 
-  <script src="/admin/admin.js?v=77"></script>
+  <script src="/admin/admin.js?v=78"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

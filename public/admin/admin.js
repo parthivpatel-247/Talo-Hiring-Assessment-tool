@@ -466,7 +466,7 @@ async function refreshFlags() {
     const sev = f.severity === 'high' ? 'danger' : 'warn';
     const items = f.items.map((it) => `<li><span class="pill ${it.severity === 'high' ? 'danger' : 'warn'}">${escapeHtml(it.label)}</span> ${escapeHtml(it.detail)}</li>`).join('');
     const who = escapeHtml(f.name || '(no name)') + ' · ' + escapeHtml(f.email) + (f.college ? ' · ' + escapeHtml(f.college) : '');
-    return `<div class="flag-card ${sev}" style="border:1px solid var(--line);border-left:4px solid var(--${f.severity === 'high' ? 'danger' : 'warn'});border-radius:10px;padding:10px 12px;margin-bottom:8px">
+    return `<div class="flag-card ${sev}" style="border:1px solid var(--border);border-left:4px solid var(--${f.severity === 'high' ? 'danger' : 'warn'});border-radius:10px;padding:10px 12px;margin-bottom:8px">
       <div style="font-weight:600;margin-bottom:4px">${who}</div>
       <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7">${items}</ul>
     </div>`;
@@ -1292,7 +1292,8 @@ async function enterDashboard() {
 // Status filter chips.
 const STATUS_FILTERS = [
   ['all', 'All'], ['in_progress', 'In progress'], ['submitted', 'Submitted'],
-  ['evaluated', 'Evaluated'], ['shortlisted', 'Shortlisted'], ['rejected', 'Rejected'], ['part2_ready', 'Not started'],
+  ['evaluated', 'Evaluated'], ['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['offer', 'Offer'], ['hired', 'Hired'],
+  ['rejected', 'Rejected'], ['part2_ready', 'Not started'],
 ];
 function buildStatusFilter() {
   const fs = $('filter-status');
@@ -2006,7 +2007,11 @@ function collegeCell(c) {
 // OTHER filter (college counts respect the status filter and vice versa), so an
 // empty combination is obviously empty rather than looking broken.
 function matchesCollege(c, f) { return f === 'all' ? true : f === '__none' ? !c.college : c.college === f; }
-function matchesStatus(c, f) { return f === 'all' ? true : c.status === f; }
+function matchesStatus(c, f) {
+  if (f === 'all') return true;
+  if (STAGE_KEYS.includes(f)) return c.status === 'shortlisted' && c.stage === f; // a hiring stage
+  return c.status === f;
+}
 function syncFilterChips() {
   const list = allCandidates || [];
   document.querySelectorAll('#filter-status [data-status]').forEach((b) => {
@@ -2028,6 +2033,7 @@ function renderCandidateTable() {
   const tbody = document.querySelector('#candidate-table tbody');
   if (!tbody) return;
   syncFilterChips();
+  if (boardView) renderBoard();
   const rows = applyFilterSort(allCandidates);
   const countEl = $('filter-count');
   if (countEl) countEl.textContent = allCandidates.length ? `${rows.length} of ${allCandidates.length} shown` : '';
@@ -2052,7 +2058,7 @@ function renderCandidateTable() {
     return `<tr>
       <td><div class="cand"><span class="avatar" style="background:${avColor(c.id)}">${escapeHtml(initials(c.name, c.email))}</span><div><div class="nm">${escapeHtml(nm)}</div><div class="em">${escapeHtml(em)}</div></div></div></td>
       <td>${collegeCell(c)}</td>
-      <td><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span>${flags}</td>
+      <td>${statusCell(c)}${flags}</td>
       <td>${tabSwitchCell(c)}</td>
       <td>${IS_DOCS || (c.part2 && c.part2.max > 0)
         ? (c.part1.graded || c.part2.graded ? `<span class="score" title="Part 1">${num(c.part1.awarded)}<small>/${num(c.part1.max)}</small></span> <span class="score" title="Part 2">${num(c.part2.awarded)}<small>/${num(c.part2.max)}</small></span>` : '<span class="muted">—</span>')
@@ -2268,6 +2274,92 @@ const STATUS_LABELS = {
 };
 function statusLabel(s) { return STATUS_LABELS[s] || (s || '').replace(/_/g, ' '); }
 
+/* ---- Hiring stages after the test (src/lib/pipeline.ts) ---- */
+const STAGE_KEYS = ['interview', 'offer', 'hired', 'not_selected', 'withdrew'];
+const STAGE_LABELS = { shortlisted: 'Shortlisted', interview: 'Interview', offer: 'Offer', hired: 'Hired', not_selected: 'Not selected', withdrew: 'Withdrew', rejected: 'Rejected' };
+const STAGE_PILL = { interview: 'info', offer: 'ok', hired: 'ok', not_selected: 'danger', withdrew: 'muted' };
+function sinceText(at) {
+  if (!at) return '';
+  const d = Math.floor((Date.now() - new Date(String(at).replace(' ', 'T') + (String(at).endsWith('Z') ? '' : 'Z')).getTime()) / 86400000);
+  return d <= 0 ? 'today' : d === 1 ? '1 day' : `${d} days`;
+}
+function localTime(at) {
+  if (!at) return '';
+  const d = new Date(String(at).replace(' ', 'T') + (/[zZ]|[+-]\d\d:?\d\d$/.test(String(at)) ? '' : 'Z')); // D1 times are UTC
+  return isNaN(d) ? String(at) : d.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function statusCell(c) {
+  if (c.status === 'shortlisted' && c.stage) {
+    return `<span class="pill ${STAGE_PILL[c.stage] || 'muted'}" title="Shortlisted, then ${escapeHtml(STAGE_LABELS[c.stage])}${c.stageAt ? ` (${sinceText(c.stageAt)})` : ''}">${escapeHtml(STAGE_LABELS[c.stage] || c.stage)}</span>`;
+  }
+  return `<span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span>`;
+}
+async function moveStage(id, stage, note) {
+  return api(`/api/admin/candidates/${encodeURIComponent(id)}/stage`, { method: 'POST', body: JSON.stringify({ stage, note: note || undefined }) });
+}
+// Candidate page: the current stage, a way to move it, and the history.
+async function loadDetailStage(id) {
+  const box = $('detail-stage'); if (!box) return;
+  let r; try { r = await api(`/api/admin/candidates/${encodeURIComponent(id)}/stages`); } catch { return; }
+  const hist = r.history || [];
+  if (r.status !== 'shortlisted' && !hist.length) { box.innerHTML = ''; return; }
+  const cur = r.stage || 'shortlisted';
+  const canMove = r.status === 'shortlisted' && TEAM_ROLE !== 'interviewer';
+  box.innerHTML = `<div class="kv"><span class="k">Hiring stage</span><span>${r.status === 'shortlisted' ? `<span class="pill ${STAGE_PILL[cur] || 'ok'}">${escapeHtml(STAGE_LABELS[cur])}</span>` : '<span class="muted">Not shortlisted</span>'}</span></div>
+    ${canMove ? `<div class="stage-move"><select id="stage-to" aria-label="Move to stage">${['shortlisted', ...STAGE_KEYS].map((s) => `<option value="${s}"${s === cur ? ' selected' : ''}>${STAGE_LABELS[s]}</option>`).join('')}</select>
+      <input type="text" id="stage-note" maxlength="500" placeholder="Note (optional), e.g. interview on 12 Jan with Priya" />
+      <button class="primary sm" id="stage-save" type="button">Move</button><span class="muted" id="stage-status" style="font-size:12.5px"></span></div>` : ''}
+    ${hist.length ? `<ol class="stage-log">${hist.map((h) => `<li><strong>${escapeHtml(STAGE_LABELS[h.stage] || h.stage)}</strong> <span class="muted">· ${escapeHtml(h.by || '')} · ${escapeHtml(localTime(h.at))}</span>${h.note ? `<div class="stage-note">${escapeHtml(h.note)}</div>` : ''}</li>`).join('')}</ol>` : ''}`;
+  const btn = $('stage-save');
+  if (btn) btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const out = await moveStage(id, $('stage-to').value, $('stage-note').value.trim());
+      if (out.unchanged) { $('stage-status').textContent = 'Already at that stage.'; btn.disabled = false; return; }
+      await loadDetailStage(id);
+      refreshCandidates().catch(() => {});
+    } catch (err) { $('stage-status').textContent = err.message; btn.disabled = false; }
+  });
+}
+// Hiring board: shortlisted candidates in columns by stage (follows the College filter).
+let boardView = false;
+const BOARD_COLS = [['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['offer', 'Offer'], ['hired', 'Hired'], ['closed', 'Closed']];
+function renderBoard() {
+  const el = $('pipeline-board'); if (!el) return;
+  const list = (allCandidates || []).filter((c) => c.status === 'shortlisted' && matchesCollege(c, filterCollege));
+  const colOf = (c) => (!c.stage ? 'shortlisted' : c.stage === 'not_selected' || c.stage === 'withdrew' ? 'closed' : c.stage);
+  const canMove = TEAM_ROLE !== 'interviewer';
+  el.innerHTML = BOARD_COLS.map(([key, label]) => {
+    const cards = list.filter((c) => colOf(c) === key).sort((a, b) => (b.totalAwarded || 0) - (a.totalAwarded || 0));
+    return `<section class="bcol" data-col="${key}"><h3>${escapeHtml(label)} <span class="fchip-n">${cards.length}</span></h3>${cards.map((c) => `
+      <article class="bcard">
+        <button class="bname" type="button" data-view="${c.id}">${escapeHtml(c.name || c.email || '(unparsed)')}</button>
+        <div class="bmeta">${escapeHtml(c.college || 'Unassigned')} · ${num(c.totalAwarded)}/${num(c.totalMax)}${c.stageAt ? ` · ${escapeHtml(sinceText(c.stageAt))}` : ''}${c.stage === 'not_selected' || c.stage === 'withdrew' ? ` · ${escapeHtml(STAGE_LABELS[c.stage])}` : ''}</div>
+        ${canMove ? `<select class="bmove" data-move="${c.id}" aria-label="Move ${escapeHtml(c.name || '')}"><option value="">Move to…</option>${['shortlisted', ...STAGE_KEYS].filter((s) => s !== (c.stage || 'shortlisted')).map((s) => `<option value="${s}">${STAGE_LABELS[s]}</option>`).join('')}</select>` : ''}
+      </article>`).join('') || '<p class="muted bempty">None</p>'}</section>`;
+  }).join('');
+  if (!list.length) el.insertAdjacentHTML('afterbegin', '<p class="muted" style="grid-column:1/-1;margin:0">No shortlisted candidates yet. Shortlist candidates from the list after grading; they appear here.</p>');
+}
+function setBoardView(on) {
+  boardView = on;
+  $('pipeline-board').hidden = !on; $('candidate-table-wrap').hidden = on;
+  $('view-board').classList.toggle('on', on); $('view-list').classList.toggle('on', !on);
+  $('view-board').setAttribute('aria-pressed', String(on)); $('view-list').setAttribute('aria-pressed', String(!on));
+  const fs = document.querySelector('#filter-status')?.closest('.fgroup'); if (fs) fs.hidden = on;
+  if (on) renderBoard();
+}
+if ($('view-board')) {
+  $('view-board').addEventListener('click', () => setBoardView(true));
+  $('view-list').addEventListener('click', () => setBoardView(false));
+  $('pipeline-board').addEventListener('change', async (e) => {
+    const s = e.target.closest('[data-move]'); if (!s || !s.value) return;
+    s.disabled = true;
+    try { await moveStage(s.dataset.move, s.value); await refreshCandidates(); }
+    catch (err) { alert(err.message); s.disabled = false; s.value = ''; }
+  });
+  $('pipeline-board').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) showDetail(b.dataset.view); });
+}
+
 function countWordsAdmin(t) { const w = (t || '').trim(); return w ? w.split(/\s+/).length : 0; }
 // Writers site: Part 1 and Part 2 answers, each with its integrity notes.
 function docsAnswerSections(data, answerBlockFor, pasteCount, pasteMax) {
@@ -2311,7 +2403,7 @@ let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
   CURRENT_DETAIL = data;
-  setTimeout(() => loadDetailPhotos(id), 0); // after the page below is drawn
+  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); }, 0); // after the page below is drawn
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -2371,6 +2463,7 @@ async function showDetail(id) {
         <div class="kv"><span class="k">Email</span><span>${escapeHtml(c.email)}</span></div>
         <div class="kv"><span class="k">College</span><span>${escapeHtml(c.college || '—')}</span></div>
         <div class="kv"><span class="k">Status</span><span><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span></span></div>
+        <div id="detail-stage"></div>
         ${totalHtml}
         <div class="kv"><span class="k">Skills</span><span>${(c.skills || []).map(escapeHtml).join(', ') || '—'}</span></div>
         <div class="kv"><span class="k">Projects</span><span>${(c.projects || []).map((p) => escapeHtml(p.name)).join(', ') || '—'}</span></div>
@@ -2380,7 +2473,7 @@ async function showDetail(id) {
           <h3 style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">Interview guide <button class="secondary sm" id="gen-interview-btn">${data.interviewQuestions.length ? 'Regenerate' : 'Generate'}</button></h3>
           <p class="muted" style="margin:0 0 12px;font-size:12.5px">Personalised questions from this candidate's own projects &amp; skills — why they made a choice and what would work better — each with a model answer so the interviewer has clarity. Built from the latest attempt.</p>
           ${data.interviewQuestions.length ? data.interviewQuestions.map((q, i) => `
-            <div style="margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--line)">
+            <div style="margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border)">
               <p style="margin:0 0 6px"><strong>${i + 1}. ${escapeHtml(q.question)}</strong>${q.based_on ? ` <span class="badge muted">${escapeHtml(q.based_on)}</span>` : ''}</p>
               ${q.model_answer ? `<p style="margin:0 0 6px"><span class="pill ok">Model answer</span> ${escapeHtml(q.model_answer)}</p>` : ''}
               ${q.follow_up ? `<p class="muted" style="margin:0">Follow-up: ${escapeHtml(q.follow_up)}</p>` : ''}

@@ -1,4 +1,5 @@
 import { ensurePhotoTable } from '../lib/photos';
+import { ensurePipeline, matchesStatusFilter, statusWithStage } from '../lib/pipeline';
 import { ensureCandidateCodeTable } from '../lib/candidate-code';
 import { ensureMailSchema } from './admin-mail';
 import type { Env, Candidate } from '../types';
@@ -529,10 +530,11 @@ async function exportDocsCsv(env: Env, url: URL): Promise<Response> {
   const statusFilter = url.searchParams.get('status') || 'all';
   const cfg = await getDocsConfig(env);
 
-  let cands = (await env.DB.prepare('SELECT * FROM candidates ORDER BY college, created_at').all<Candidate>()).results ?? [];
+  await ensurePipeline(env);
+  let cands = (await env.DB.prepare('SELECT * FROM candidates ORDER BY college, created_at').all<Candidate & { stage?: string | null }>()).results ?? [];
   if (collegeFilter === '__none') cands = cands.filter((c) => !c.college);
   else if (collegeFilter !== 'all') cands = cands.filter((c) => (c.college || '') === collegeFilter);
-  if (statusFilter !== 'all') cands = cands.filter((c) => c.status === statusFilter);
+  cands = cands.filter((c) => matchesStatusFilter(c, statusFilter));
   const emailOut = (e: string) => (e.startsWith('pending+') ? '' : e);
 
   // Whole-cohort reads, grouped in memory (one query per table, not per candidate).
@@ -574,7 +576,7 @@ async function exportDocsCsv(env: Env, url: URL): Promise<Response> {
       const at = attempts.get(c.id) || {};
       const ps = pasteStats(c.id);
       lines.push([
-        csvEsc(c.college || ''), csvEsc(c.name), csvEsc(emailOut(c.email)), csvEsc(c.status), at.login_count ?? '',
+        csvEsc(c.college || ''), csvEsc(c.name), csvEsc(emailOut(c.email)), csvEsc(statusWithStage(c)), at.login_count ?? '',
         s1.awarded, s1.max, s2.awarded, s2.max, totalOf(c, s1, s2), s1.max + s2.max, s1.graded || s2.graded ? 'yes' : 'no',
         at.part1_tab_switch_count ?? 0, at.part2_tab_switch_count ?? 0, ps.pastes, ps.chars,
         c.manual_total != null ? csvEsc(`yes (AI total ${s1.awarded + s2.awarded})${c.manual_total_reason ? `: ${c.manual_total_reason}` : ''}`) : '',
@@ -585,7 +587,7 @@ async function exportDocsCsv(env: Env, url: URL): Promise<Response> {
     for (const c of cands) {
       const r1 = g1.get(c.id) || [], r2 = g2.get(c.id) || [];
       const s1 = sum(r1), s2 = sum(r2);
-      const base = [csvEsc(c.college || ''), csvEsc(c.name), csvEsc(emailOut(c.email)), csvEsc(c.status), totalOf(c, s1, s2), s1.max + s2.max];
+      const base = [csvEsc(c.college || ''), csvEsc(c.name), csvEsc(emailOut(c.email)), csvEsc(statusWithStage(c)), totalOf(c, s1, s2), s1.max + s2.max];
       const row = (part: string, q: any, i: number) => [
         ...base, part, i + 1, csvEsc(q.prompt), csvEsc(q.answer_text || ''), words(q.answer_text), q.word_limit || defaultWordLimit(cfg, part === 'Part 1' || part === 'part1' ? 'part1' : 'part2'),
         eff(q) ?? '', (eff(q) != null ? q.max_marks : null) ?? q.marks ?? '', csvEsc(q.ai_reasoning || ''), csvEsc(fmtDed(q.deductions)),
@@ -637,7 +639,8 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
   await ensureMailSchema(env);
   await ensureCandidateCodeTable(env);
   await ensurePhotoTable(env);
-  const tables = ['candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  await ensurePipeline(env);
+  const tables = ['candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

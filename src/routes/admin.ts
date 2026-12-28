@@ -18,6 +18,7 @@ import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, s
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
+import { ensurePipeline, handlePipelineRoute, logDecision, matchesStatusFilter, statusWithStage } from '../lib/pipeline';
 import { photoCheckOn, setPhotoCheck, handleAdminPhotoRoute, ensurePhotoTable } from '../lib/photos';
 import { ensureCandidateCodeTable } from '../lib/candidate-code';
 import { ensureSigninSchema } from '../lib/signin';
@@ -747,6 +748,10 @@ export async function handleAdminRoute(
   // Question insights and results by college (both teams, every staff role). See admin-insights.ts.
   const insightsRes = await handleInsightsRoute(request, env, path);
   if (insightsRes) return insightsRes;
+
+  // Hiring stages after the test: Interview, Offer, Hired… (both teams, every staff role). See lib/pipeline.ts.
+  const pipelineRes = await handlePipelineRoute(request, env, path, () => adminWho(mainEnv, request), audit);
+  if (pipelineRes) return pipelineRes;
 
   // Emails to campus candidates: invite, reminder, result (both teams, manager only). See admin-mail.ts.
   if (path.startsWith('/api/admin/candidate-mail')) {
@@ -1538,8 +1543,9 @@ export async function handleAdminRoute(
   if (path === '/api/admin/candidates' && request.method === 'GET') {
     // Cohort-wide aggregates (a few parallel GROUP BY queries) instead of 4 queries
     // per candidate — keeps "Refresh" fast even for large cohorts.
+    await ensurePipeline(env);
     const [rows, sums] = await Promise.all([
-      env.DB.prepare('SELECT * FROM candidates ORDER BY created_at').all<Candidate>(),
+      env.DB.prepare('SELECT * FROM candidates ORDER BY created_at').all<Candidate & { stage?: string | null; stage_at?: string | null }>(),
       cohortSummaries(env),
     ]);
     const candidates = (rows.results ?? []).map((c) => {
@@ -1552,6 +1558,8 @@ export async function handleAdminRoute(
         email: c.email.startsWith('pending+') ? null : c.email,
         status: c.status,
         college: c.college ?? null,
+        stage: c.status === 'shortlisted' ? (c.stage ?? null) : null,
+        stageAt: c.status === 'shortlisted' ? (c.stage_at ?? null) : null,
         accessRevoked: !!c.access_revoked,
         retakeGranted: !!c.retake_granted,
         loginCount: sums.logins.get(c.id) ?? 0,
@@ -1598,7 +1606,9 @@ export async function handleAdminRoute(
     await ensureMailSchema(env);
     await ensureCandidateCodeTable(env);
     await ensurePhotoTable(env);
+    await ensurePipeline(env);
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM candidate_stage_log WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_photos WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_mail WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_codes WHERE candidate_id = ?').bind(id),
@@ -1703,10 +1713,11 @@ export async function handleAdminRoute(
     const collegeFilter = url.searchParams.get('college') || 'all';
     const statusFilter = url.searchParams.get('status') || 'all';
 
-    let candRows = (await env.DB.prepare('SELECT * FROM candidates ORDER BY college, created_at').all<Candidate>()).results ?? [];
+    await ensurePipeline(env);
+    let candRows = (await env.DB.prepare('SELECT * FROM candidates ORDER BY college, created_at').all<Candidate & { stage?: string | null }>()).results ?? [];
     if (collegeFilter === '__none') candRows = candRows.filter((c) => !c.college);
     else if (collegeFilter !== 'all') candRows = candRows.filter((c) => (c.college || '') === collegeFilter);
-    if (statusFilter !== 'all') candRows = candRows.filter((c) => c.status === statusFilter);
+    candRows = candRows.filter((c) => matchesStatusFilter(c, statusFilter));
 
     const esc = (v: unknown) => {
       let s = v == null ? '' : String(v);
@@ -1733,7 +1744,7 @@ export async function handleAdminRoute(
         const tabs = sums.tabs.get(c.id);
         const at = { login_count: sums.logins.get(c.id), part1_tab_switch_count: tabs?.part1, part2_tab_switch_count: tabs?.part2, part3_tab_switch_count: tabs?.part3 };
         lines.push([
-          esc(c.college || ''), esc(c.name), esc(emailOut(c.email)), esc(c.status), esc(at.login_count ?? ''),
+          esc(c.college || ''), esc(c.name), esc(emailOut(c.email)), esc(statusWithStage(c)), esc(at.login_count ?? ''),
           p1.awarded, p1.max, p2.awarded, p2.max, p3.awarded, p3.max,
           c.manual_total != null ? Number(c.manual_total) : p1.awarded + p2.awarded + p3.awarded, p1.max + p2.max + p3.max,
           at.part1_tab_switch_count ?? 0, at.part2_tab_switch_count ?? 0, at.part3_tab_switch_count ?? 0,
@@ -1773,7 +1784,7 @@ export async function handleAdminRoute(
         const p1 = sums.p1.get(c.id) ?? EMPTY_SUMMARY;
         const p2 = sums.p2.get(c.id) ?? EMPTY_SUMMARY;
         const p3 = sums.p3.get(c.id) ?? EMPTY_SUMMARY;
-        const base = [esc(c.college || ''), esc(c.name), esc(emailOut(c.email)), esc(c.status), c.manual_total != null ? Number(c.manual_total) : p1.awarded + p2.awarded + p3.awarded, p1.max + p2.max + p3.max];
+        const base = [esc(c.college || ''), esc(c.name), esc(emailOut(c.email)), esc(statusWithStage(c)), c.manual_total != null ? Number(c.manual_total) : p1.awarded + p2.awarded + p3.awarded, p1.max + p2.max + p3.max];
         // Score = the manager's manual mark when there is one, else the AI's.
         const sc = (q: any) => (q.manual_score ?? q.ai_score ?? '');
         const manualCols = (q: any) => [q.ai_score ?? '', q.manual_score != null ? esc(`changed by manager${q.manual_reason ? `: ${q.manual_reason}` : ''}`) : ''];
@@ -2169,6 +2180,7 @@ export async function handleAdminRoute(
     // flip a candidate who is testing again (after Resume) or being graded.
     const decided = await decideCandidate(env, id, action === 'shortlist' ? 'shortlisted' : 'rejected');
     if (decided) return decided;
+    await logDecision(env, id, action === 'shortlist' ? 'shortlisted' : 'rejected', await adminWho(mainEnv, request));
     // AI interview guide (Assessment settings): written when a candidate is shortlisted.
     if (action === 'shortlist' && (await getFeatures(env)).interviewGuide) {
       const candidate = (await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first()) as Candidate | null;

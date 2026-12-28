@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.6 · Dec 2026
+
+- **Hiring stages:** Interview, Offer, Hired, Not selected and Withdrew after Shortlist,
+  with a note and a history of who moved whom and when; a **Hiring board** with a
+  column per stage; stage filters; exports show the stage.
+
 ## v1.8.5 · Dec 2026
 
 - **Python check:** under a Python answer, run the candidate's function on the

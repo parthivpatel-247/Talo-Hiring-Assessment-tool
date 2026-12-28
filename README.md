@@ -91,6 +91,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   script-loading function removed before the answer runs, stopped after 5 seconds.
   Nothing runs on the server. A hint, never a mark. Code: `public/admin/pycheck.js`,
   `public/pycheck/`, `src/lib/pycheck.ts`.
+- **Hiring stages** (both teams): after Shortlist, a candidate moves through Interview →
+  Offer → Hired, or ends as Not selected or Withdrew, from their page (with a note) or the
+  **Hiring board** (Candidates → Hiring board: a column per stage, following the College
+  filter). Every move is kept with who made it and when (`candidate_stage_log`, shortlist
+  and reject included); a reject clears the stage. The Status filter and the exports
+  know the stages. Any staff role except Interviewer can move a candidate, as with
+  Shortlist. Deleted with the candidate (retention). Code: `src/lib/pipeline.ts`.
 - **Question insights** (Question bank page): for each question, how many candidates
   have had it, the average share of its marks, blank answers, and how well it separates
   strong from weak candidates (its correlation with the rest of the test), with flags
