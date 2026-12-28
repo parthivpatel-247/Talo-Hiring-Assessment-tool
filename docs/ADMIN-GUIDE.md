@@ -81,7 +81,8 @@ Button and card names below are as they appear on the page.
    arguments per line, or let Enrich all fill them). AI marks can be wrong: a manager can change one answer's mark,
    or the final total, with a reason (**manual marks**). The AI's mark stays visible,
    and grading again never overwrites a manual mark.
-3. **Decide.** **Shortlist** or **Reject**. **Emails to candidates** can then tell each
+3. **Decide.** **Shortlist** or **Reject**, one at a time or many: tick candidates (or
+   **select the top N by total**) and use the bar above the list. **Emails to candidates** can then tell each
    student their result (each student gets it once). On Support, shortlisting can write an
    interview guide from the student's resume and answers (Assessment settings, "AI
    interview guide on shortlist").

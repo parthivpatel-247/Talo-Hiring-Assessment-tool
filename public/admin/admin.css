@@ -823,3 +823,15 @@ textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12
 .ws-logo { width: 32px; height: 32px; object-fit: contain; border-radius: 6px; background: #fff; }
 .ws-logo-big { max-height: 56px; max-width: 200px; margin-top: 6px; border: 1px solid var(--border); border-radius: 6px; background: #fff; padding: 4px; }
 @media (max-width: 720px) { .ws-grid { grid-template-columns: 1fr; } }
+
+/* Bulk actions on the candidate list */
+.bulkbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 13px; min-height: 44px; }
+.bulkbar .bulk-top, .bulkbar .bulk-acts { display: inline-flex; gap: 8px; align-items: center; }
+.bulkbar .bulk-top[hidden], .bulkbar .bulk-acts[hidden] { display: none; }
+.bulkbar input[type=number] { width: 70px; padding: 3px 6px; }
+.bulkbar select { width: auto; font-size: 12.5px; padding: 3px 6px; }
+.danger-text { color: var(--danger); }
+.selcol { width: 34px; padding-right: 0 !important; }
+tr.selrow td { background: var(--accent-soft); }
+#pipeline-board:not([hidden]) ~ .bulkbar { display: none; }
+body.interviewer .bulkbar, body.interviewer .selcol { display: none !important; }

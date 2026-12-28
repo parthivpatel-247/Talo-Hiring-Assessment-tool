@@ -18,6 +18,7 @@ import { handleAdminAuthRoute, handleResetLinkRoute, handleSigninManagerRoute, s
 import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
+import { handleBulkRoute } from './admin-bulk';
 import { handleFunnelRoute } from './admin-funnel';
 import { handleWorkspaceSettingsRoute, workspaceBrand } from '../lib/workspace-settings';
 import { ensureHandoffTable, handleInterviewToolAdmin } from '../lib/interview-tool';
@@ -755,6 +756,10 @@ export async function handleAdminRoute(
   // Hiring stages after the test: Interview, Offer, Hired… (both teams, every staff role). See lib/pipeline.ts.
   const pipelineRes = await handlePipelineRoute(request, env, path, () => adminWho(mainEnv, request), audit);
   if (pipelineRes) return pipelineRes;
+
+  // Bulk Shortlist / Reject / Move stage on many candidates (both teams). See admin-bulk.ts.
+  const bulkRes = await handleBulkRoute(request, env, path, () => adminWho(mainEnv, request), audit);
+  if (bulkRes) return bulkRes;
   const funnelRes = await handleFunnelRoute(request, env, path);
   if (funnelRes) return funnelRes;
   // A company workspace's own AI key, email sender and logo (company hosts only, manager).

@@ -2092,12 +2092,13 @@ function renderCandidateTable() {
   if (!tbody) return;
   syncFilterChips();
   if (boardView) renderBoard();
+  syncSelection();
   const rows = applyFilterSort(allCandidates);
   const countEl = $('filter-count');
   if (countEl) countEl.textContent = allCandidates.length ? `${rows.length} of ${allCandidates.length} shown` : '';
-  if (!allCandidates.length) { tbody.innerHTML = '<tr><td colspan="7" class="empty">No candidates yet — upload resumes in the Resumes tab.</td></tr>'; return; }
+  if (!allCandidates.length) { tbody.innerHTML = '<tr><td colspan="8" class="empty">No candidates yet — upload resumes in the Resumes tab.</td></tr>'; return; }
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty">No candidates match this filter. <button class="secondary sm" id="clear-filters-btn" style="margin-left:8px">Clear filters</button></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="empty">No candidates match this filter. <button class="secondary sm" id="clear-filters-btn" style="margin-left:8px">Clear filters</button></td></tr>';
     const cb = $('clear-filters-btn'); if (cb) cb.addEventListener('click', clearFilters);
     return;
   }
@@ -2113,7 +2114,8 @@ function renderCandidateTable() {
               <button data-toggle-access="${c.id}">${svg('ban', 15)} ${c.accessRevoked ? 'Restore access' : 'Revoke and reject'}</button>
               ${fix}` : '';
     const delItem = IS_MANAGER ? `<button class="danger" data-delete="${c.id}">${svg('trash', 15)} Delete</button>` : '';
-    return `<tr>
+    return `<tr class="${SELECTED.has(c.id) ? 'selrow' : ''}">
+      <td class="selcol"><input type="checkbox" data-sel="${c.id}" aria-label="Select ${escapeHtml(nm)}"${SELECTED.has(c.id) ? ' checked' : ''} /></td>
       <td><div class="cand"><span class="avatar" style="background:${avColor(c.id)}">${escapeHtml(initials(c.name, c.email))}</span><div><div class="nm">${escapeHtml(nm)}</div><div class="em">${escapeHtml(em)}</div></div></div></td>
       <td>${collegeCell(c)}</td>
       <td>${statusCell(c)}${flags}</td>
@@ -2475,6 +2477,70 @@ if ($('funnel-csv')) $('funnel-csv').addEventListener('click', () => {
   a.download = `talo-funnel-${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
+
+// Bulk actions (src/routes/admin-bulk.ts): select candidates, then Shortlist, Reject or
+// Move to a stage in one go. The selection survives refreshes and filter changes.
+const SELECTED = new Set();
+function shownCandidates() { return applyFilterSort(allCandidates || []); }
+function syncSelection() {
+  const ids = new Set((allCandidates || []).map((c) => c.id));
+  for (const id of [...SELECTED]) if (!ids.has(id)) SELECTED.delete(id);
+  const n = SELECTED.size, bar = $('bulk-bar'); if (!bar) return;
+  $('bulk-count').textContent = n ? `${n} selected` : 'Select candidates with the boxes, or';
+  $('bulk-top').hidden = !!n; $('bulk-acts').hidden = !n;
+  const shown = shownCandidates();
+  const all = $('sel-all');
+  if (all) { const k = shown.filter((c) => SELECTED.has(c.id)).length; all.checked = !!shown.length && k === shown.length; all.indeterminate = k > 0 && k < shown.length; }
+  const st = $('bulk-stage');
+  if (st && st.options.length === 1) st.insertAdjacentHTML('beforeend', ['shortlisted', ...STAGE_KEYS].map((s) => `<option value="${s}">${STAGE_LABELS[s]}</option>`).join(''));
+}
+function namesOf(ids) {
+  const by = new Map((allCandidates || []).map((c) => [c.id, c.name || c.email || c.id]));
+  const names = ids.map((id) => by.get(id) || id);
+  return names.slice(0, 12).join('\n') + (names.length > 12 ? `\n…and ${names.length - 12} more` : '');
+}
+async function runBulk(body, verb) {
+  const ids = [...SELECTED];
+  if (!ids.length) return;
+  if (!confirm(`${verb} these ${ids.length} candidate(s)?\n\n${namesOf(ids)}`)) return;
+  const st = $('bulk-status'); st.textContent = 'Working…';
+  try {
+    const r = await api('/api/admin/candidates/bulk', { method: 'POST', body: JSON.stringify({ ...body, ids }) });
+    const parts = [`${r.changed} changed`];
+    if (r.already) parts.push(`${r.already} already there`);
+    if (r.skipped) parts.push(`${r.skipped} skipped (${body.action === 'stage' ? 'not shortlisted' : 'not graded yet, or revoked'})`);
+    st.textContent = parts.join(' · ') + (body.action === 'shortlist' && r.changed ? '. Interview guides are written from each candidate’s page.' : '.');
+    SELECTED.clear();
+    await refreshCandidates();
+  } catch (err) { st.textContent = err.message; }
+}
+if ($('bulk-bar')) {
+  document.querySelector('#candidate-table tbody').addEventListener('change', (e) => {
+    const box = e.target.closest('[data-sel]'); if (!box) return;
+    if (box.checked) SELECTED.add(box.dataset.sel); else SELECTED.delete(box.dataset.sel);
+    box.closest('tr').classList.toggle('selrow', box.checked);
+    $('bulk-status').textContent = ''; syncSelection();
+  });
+  $('sel-all').addEventListener('change', (e) => {
+    for (const c of shownCandidates()) { if (e.target.checked) SELECTED.add(c.id); else SELECTED.delete(c.id); }
+    renderCandidateTable();
+  });
+  $('bulk-top-btn').addEventListener('click', () => {
+    const n = Math.max(1, Math.min(200, Number($('bulk-top-n').value) || 10));
+    const graded = shownCandidates().filter((c) => c.part1.graded || c.part2.graded || c.manualTotal != null)
+      .sort((a, b) => (b.totalAwarded || 0) - (a.totalAwarded || 0)).slice(0, n);
+    SELECTED.clear(); graded.forEach((c) => SELECTED.add(c.id));
+    $('bulk-status').textContent = graded.length < n ? `Only ${graded.length} graded candidate(s) in this view.` : '';
+    renderCandidateTable();
+  });
+  $('bulk-clear').addEventListener('click', () => { SELECTED.clear(); $('bulk-status').textContent = ''; renderCandidateTable(); });
+  $('bulk-shortlist').addEventListener('click', () => runBulk({ action: 'shortlist' }, 'Shortlist'));
+  $('bulk-reject').addEventListener('click', () => runBulk({ action: 'reject' }, 'Reject'));
+  $('bulk-stage').addEventListener('change', (e) => {
+    const s = e.target.value; e.target.value = '';
+    if (s) runBulk({ action: 'stage', stage: s }, `Move to ${STAGE_LABELS[s]}:`);
+  });
+}
 
 // Hiring board: shortlisted candidates in columns by stage (follows the College filter).
 let boardView = false;

@@ -168,6 +168,9 @@ describe('support site stays inside Cloudflare Workers Free limits', () => {
     expect(left).toBe(0);
     const graded = await env.DB.prepare("SELECT COUNT(*) AS n FROM candidates WHERE status = 'evaluated'").first<any>();
     expect(graded.n).toBe(N);
+    const everyone = (await env.DB.prepare('SELECT id FROM candidates').all<{ id: string }>()).results.map((r) => r.id);
+    await step('admin: bulk shortlist (whole cohort)', '/api/admin/candidates/bulk', post(admin, { action: 'shortlist', ids: everyone }));
+    await step('admin: bulk move stage (whole cohort)', '/api/admin/candidates/bulk', post(admin, { action: 'stage', stage: 'interview', ids: everyone }));
     await step('admin: export summary', '/api/admin/export.csv?format=summary');
     await step('admin: export full', '/api/admin/export.csv?format=full');
     await step('admin: add question', '/api/admin/questions', post(admin, { category: 'sql', prompt: 'New question', marks: 3 }));

@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.3 · Dec 2026
+
+- **Bulk actions:** tick candidates, or select the top N by total, then Shortlist,
+  Reject or Move to a stage in one go (up to 200), with a confirm that names them.
+
 ## v1.9.2 · Dec 2026
 
 - **Company settings for workspaces** (still switched off overall): each company's own

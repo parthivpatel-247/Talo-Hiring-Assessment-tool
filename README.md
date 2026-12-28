@@ -122,6 +122,12 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   results come back to `/api/integrations/interview-tool/result`. The interview tool's
   side isn't built yet: `docs/INTERVIEW-TOOL-API.md` is its contract. Code:
   `src/lib/interview-tool.ts`.
+- **Bulk actions** (both teams; any staff role except Interviewer): tick candidates in
+  the list (or **select the top N by total** in the current view), then **Shortlist**,
+  **Reject** or **Move to stage** in one go, after a confirm naming them. Same rules as
+  one at a time (only graded candidates; only shortlisted ones change stage; a reject
+  clears the stage), with a history line each; the AI interview guide isn't written in
+  bulk. Up to 200 at once, a fixed handful of queries (`src/routes/admin-bulk.ts`).
 - **Hiring stages** (both teams): after Shortlist, a candidate moves through Interview →
   Offer → Hired, or ends as Not selected or Withdrew, from their page (with a note) or the
   **Hiring board** (Candidates → Hiring board: a column per stage, following the College
