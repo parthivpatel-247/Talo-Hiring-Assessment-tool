@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=40" />
+  <link rel="stylesheet" href="/admin/admin.css?v=41" />
 </head>
 <body>
   <!-- Login -->
@@ -277,7 +277,9 @@
                 <div><label class="field" for="q-wordlimit">Word limit</label><input type="number" id="q-wordlimit" min="50" max="10000" step="50" placeholder="default" /></div>
                 <div><label class="field" for="q-required">Every candidate</label><label class="check-inline"><input type="checkbox" id="q-required" /> <span>Always include</span></label></div>
                 <div class="support-only"><label class="field" for="q-difficulty">Difficulty</label><select id="q-difficulty"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></div>
+                <div class="support-only"><label class="field" for="q-tags">Topic tags</label><input type="text" id="q-tags" list="tag-list" placeholder="joins, window functions" maxlength="300" /></div>
               </div>
+              <datalist id="tag-list"></datalist>
               <label class="field" for="q-prompt">Question</label>
               <textarea id="q-prompt" placeholder="e.g. Table: orders (order_id, customer_id, amount, status). Write a query to…"></textarea>
               <div class="support-only hidden" id="q-mcq-box">
@@ -395,6 +397,18 @@
                 <span class="muted" id="sup-length-total" style="align-self:center"></span>
               </div>
               <div id="duration-status" class="notice hidden"></div>
+            </div>
+          </section>
+          <section class="card support-only" id="rules-card">
+            <div class="card-head"><div><h2>Paper rules</h2><p class="muted" style="margin:4px 0 0;font-size:13px">Make every candidate's paper balanced: inside the counts above, how many of a type must be of a difficulty or topic tag. The rest of each type is drawn at random.</p></div></div>
+            <div class="card-body">
+              <div class="table-wrap"><table class="mini rules-table"><thead><tr><th>Questions</th><th>Type</th><th>Difficulty</th><th>Topic tag</th><th>Matching in the bank</th><th></th></tr></thead><tbody id="rules-body"></tbody></table></div>
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+                <button class="secondary sm mgr-only" id="rules-add" type="button">Add a rule</button>
+                <button class="primary sm mgr-only" id="rules-save" type="button">Save rules</button>
+                <span class="muted" id="rules-status" style="font-size:12.5px"></span>
+              </div>
+              <p class="muted" style="margin:10px 0 0;font-size:12.5px">Example: SQL count 2 with rules "1 SQL · easy" and "1 SQL · hard · joins" gives each candidate one easy SQL question and one hard joins question. "Every candidate" questions count toward a rule they match. Tags are set on each question (Question bank).</p>
             </div>
           </section>
           <section class="card" id="features-card">
@@ -727,7 +741,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=87"></script>
+  <script src="/admin/admin.js?v=88"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>

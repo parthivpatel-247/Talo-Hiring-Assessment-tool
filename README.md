@@ -148,6 +148,15 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   cookies, connection to Talo (round trips and a short download), full screen, the
   camera if the photo check is on, and optionally the Python runner (13 MB). Nothing is
   saved. Linked from both sign-in pages. Code: `public/check/`.
+- **Topic tags and paper rules** (Support, Part 1): questions carry a difficulty and up
+  to 8 topic tags (set when adding, in the question's View, or in Bulk import as
+  `tags`). **Resumes → Paper rules** sets constraints inside Assessment length, e.g.
+  "1 SQL · easy" and "1 SQL · hard · joins": each candidate's paper meets every rule for
+  a type first ("Every candidate" questions count toward a rule they match), then the
+  rest of the type is drawn by the usual least-used rotation. Rules can't add up to more
+  than a type's count (and the count can't drop below them); a rule with too few
+  matching active questions is shown in red, and candidates can't start until it's met.
+  Code: `src/lib/paper-rules.ts`, `src/lib/randomize.ts`.
 - **Auto-check on hidden tests** (Support): **Check code on hidden tests** (Overview,
   Results analysis; also offered when you press Analyze) runs every finished Python
   answer (Python questions, and DSA answers in Python) on its question's staff-only test

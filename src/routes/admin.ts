@@ -32,6 +32,7 @@ import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/tea
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
 import { ensureCodeLangCol, answerLang, CODE_LANGS } from '../lib/code-langs';
+import { ensureTagsCol, cleanTags, getPaperRules, validateRules, savePaperRules, ruleMatches, RULE_CATEGORIES } from '../lib/paper-rules';
 import { ensureTestInputsCol, cleanTestInputs, PYCHECK_CATEGORIES, ensureRunExamplesCol, cleanRunExamples } from '../lib/pycheck';
 import { MCQ, ensureMcqCols, ensureMcqAllowed, validateMcq, parseOptions, markMcq, choiceLabel } from '../lib/mcq';
 import { pinnedLimitError } from '../lib/pinned';
@@ -760,6 +761,31 @@ export async function handleAdminRoute(
   const similarRes = await handleSimilarRoute(request, env, path);
   if (similarRes) return similarRes;
 
+  // Paper rules (Support): constraints on each candidate's Part 1 inside Assessment length. See lib/paper-rules.ts.
+  if (path === '/api/admin/paper-rules' && !isDocs(env)) {
+    await ensureTagsCol(env);
+    await ensureFeatureCols(env);
+    if (request.method === 'PUT') {
+      if (role !== 'manager') return json({ error: MANAGER_ONLY_MESSAGE }, { status: 403 });
+      const b = await request.json<{ rules?: unknown }>().catch(() => ({} as { rules?: unknown }));
+      const v = validateRules(b.rules ?? [], await getSupportCounts(env));
+      if (!v.ok) return json({ error: v.error }, { status: 400 });
+      await savePaperRules(env, v.rules);
+      await audit(env, 'paper_rules', null, v.rules.length ? v.rules.map((r) => `${r.count} ${r.category}${r.difficulty ? ` ${r.difficulty}` : ''}${r.tag ? ` #${r.tag}` : ''}`).join('; ') : 'cleared');
+    } else if (request.method !== 'GET') return json({ error: 'Method not allowed' }, { status: 405 });
+    const [rules, counts] = await Promise.all([getPaperRules(env), getSupportCounts(env)]);
+    const qs = (await env.DB.prepare(
+      "SELECT category, difficulty, tags FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario','mcq')"
+    ).all<{ category: string; difficulty: string | null; tags: string | null }>()).results ?? [];
+    const tagCount = new Map<string, number>();
+    for (const q of qs) for (const t of String(q.tags || '').split(',').filter(Boolean)) tagCount.set(t, (tagCount.get(t) || 0) + 1);
+    return json({
+      rules, counts, categories: RULE_CATEGORIES,
+      available: rules.map((r) => qs.filter((q) => q.category === r.category && ruleMatches(r, q)).length),
+      tags: [...tagCount.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([tag, n]) => ({ tag, n })),
+    });
+  }
+
   // Auto-check on hidden tests: answers to check, and the results (run in the browser). See admin-codecheck.ts.
   const codeCheckRes = await handleCodeCheckRoute(request, env, path, () => adminWho(mainEnv, request));
   if (codeCheckRes) return codeCheckRes;
@@ -907,6 +933,10 @@ export async function handleAdminRoute(
       minutes = m;
     }
     await ensureCollegeSchema(env); // guarantees the settings table exists
+    { // Paper rules must still fit inside the new counts.
+      const fit = validateRules(await getPaperRules(env), counts);
+      if (!fit.ok) return json({ error: fit.error.replace('Lower the rules or raise the count.', 'Change the paper rules first, or keep the count.') }, { status: 400 });
+    }
     await saveSupportCounts(env, counts);
     if (minutes != null) {
       await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('assessment_minutes', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(minutes)).run();
@@ -1215,6 +1245,7 @@ export async function handleAdminRoute(
     await ensureRequiredCol(env);
     await ensureFeatureCols(env); // part (1/2) and word_limit
     await ensureTestInputsCol(env);
+    await ensureTagsCol(env);
     await ensureRunExamplesCol(env);
     // ?deleted=1 returns the soft-deleted bin (for restore); otherwise only live rows.
     const qUrl = new URL(request.url);
@@ -1257,8 +1288,11 @@ export async function handleAdminRoute(
       wordLimit?: unknown;
       options?: unknown;
       correct?: unknown;
+      tags?: unknown;
     }>().catch(() => ({} as any));
     if (typeof body.prompt !== 'string' || !body.prompt.trim() || typeof body.category !== 'string') return json({ error: 'category and prompt are required' }, { status: 400 });
+    const tagsIn = cleanTags(body.tags);
+    if (!tagsIn.ok) return json({ error: tagsIn.error }, { status: 400 });
     // Multiple choice: options and the right one, Part 1 only, no AI enrichment.
     let mcq: { options: string[]; correct: number } | null = null;
     if (body.category === MCQ) {
@@ -1323,6 +1357,7 @@ export async function handleAdminRoute(
         mcq ? JSON.stringify(mcq.options) : null, mcq ? mcq.correct : null)
       .run();
     if (testInputs != null) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputs, id).run(); }
+    if (tagsIn.value) { await ensureTagsCol(env); await env.DB.prepare('UPDATE question_bank SET tags = ? WHERE id = ?').bind(tagsIn.value, id).run(); }
     await audit(env, 'add_question', null, `${body.category.toUpperCase()}${qPart === 2 ? ' · Part 2' : ''} · ${body.prompt.slice(0, 120)}`);
     return json({ ok: true, id, enrichError });
   }
@@ -1397,7 +1432,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown; tags: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1415,6 +1450,12 @@ export async function handleAdminRoute(
     const newWl = b.wordLimit === undefined ? (qRow.word_limit ?? null) : wordLimitValue(b.wordLimit);
     if (newWl === undefined) return json({ error: `Word limit must be a whole number from ${FEATURE_LIMITS.minWords} to ${FEATURE_LIMITS.maxWords}, or empty for the default.` }, { status: 400 });
     await ensureMcqCols(env);
+    let tagsEdit: string | null | undefined;
+    if (b.tags !== undefined) {
+      const t = cleanTags(b.tags);
+      if (!t.ok) return json({ error: t.error }, { status: 400 });
+      tagsEdit = t.value;
+    }
     let testInputsEdit: string | undefined;
     if (b.test_inputs !== undefined) {
       if (!PYCHECK_CATEGORIES.has(q.category)) return json({ error: 'Test inputs are for Python and DSA questions.' }, { status: 400 });
@@ -1465,9 +1506,10 @@ export async function handleAdminRoute(
       )
       .run();
     if (runExamplesEdit !== undefined) { await ensureRunExamplesCol(env); await env.DB.prepare('UPDATE question_bank SET run_examples = ? WHERE id = ?').bind(runExamplesEdit, q.id).run(); }
+    if (tagsEdit !== undefined) { await ensureTagsCol(env); await env.DB.prepare('UPDATE question_bank SET tags = ? WHERE id = ?').bind(tagsEdit, q.id).run(); }
     if (testInputsEdit !== undefined) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsEdit, q.id).run(); }
     if (mcqEdit) await env.DB.prepare('UPDATE question_bank SET options_json = ?, correct_option = ? WHERE id = ?').bind(JSON.stringify(mcqEdit.options), mcqEdit.correct, q.id).run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples'] as const).filter((k) => b[k] != null);
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples', 'tags'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }
@@ -1565,13 +1607,15 @@ export async function handleAdminRoute(
       await ensureMcqAllowed(env);
     }
     const stmt = env.DB.prepare(
-      `INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active, required, part, word_limit, options_json, correct_option) VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?, ?, ?)`
+      `INSERT INTO question_bank (id, category, prompt, reference_answer, marks, difficulty, status, active, required, part, word_limit, options_json, correct_option, tags) VALUES (?, ?, ?, ?, ?, ?, 'active', 1, ?, ?, ?, ?, ?, ?)`
     );
+    await ensureTagsCol(env);
     await env.DB.batch(
       fresh.map((q) => {
         const m = q.category === MCQ ? validateMcq(q.options, q.correct) : null;
+        const tg = cleanTags((q as { tags?: unknown }).tags);
         return stmt.bind(newId('q'), q.category, q.prompt, q.referenceAnswer ?? null, q.marks != null ? marksValue(q.marks) : defaultMarks(env, q.category as string), q.difficulty ?? 'medium', q.required === true ? 1 : 0, supportPartOf(q.part) ?? 1, wordLimitValue(q.wordLimit) ?? null,
-          m && m.ok ? JSON.stringify(m.options) : null, m && m.ok ? m.correct : null);
+          m && m.ok ? JSON.stringify(m.options) : null, m && m.ok ? m.correct : null, tg.ok ? tg.value : null);
       })
     );
     await audit(env, 'bulk_import', null, `${fresh.length} question(s)`);

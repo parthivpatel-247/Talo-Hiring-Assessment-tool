@@ -4,6 +4,7 @@ import { ensurePerfSchema, ensureRequiredCol, newId } from './db';
 import { getDocsConfig, DocsPoolTooSmall } from './team';
 import { getSupportCounts, WRITTEN_CATEGORIES } from './supportconfig';
 import { getFeatures, ensureFeatureCols } from './features';
+import { ensureTagsCol, getPaperRules, ruleMatches, ruleLabel } from './paper-rules';
 
 /**
  * Assigns each candidate a Part 1 set (N SQL + M Python + DSA + Scenario) by a
@@ -58,19 +59,21 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
   // Part 1 draws only from Part 1 questions (Part 2 questions sit in the same bank).
   await ensureFeatureCols(env);
   const features = await getFeatures(env);
+  await ensureTagsCol(env);
+  const rules = await getPaperRules(env);
   const pinnedRows = (await env.DB.prepare(
-    "SELECT id, category FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario','mcq') ORDER BY created_at, rowid"
-  ).all<{ id: string; category: string }>()).results ?? [];
+    "SELECT id, category, difficulty, tags FROM question_bank WHERE active = 1 AND deleted_at IS NULL AND required = 1 AND COALESCE(part, 1) = 1 AND category IN ('sql','python','dsa','scenario','mcq') ORDER BY created_at, rowid"
+  ).all<{ id: string; category: string; difficulty: string | null; tags: string | null }>()).results ?? [];
   const pinned = (cat: string) => pinnedRows.filter((r) => r.category === cat).map((r) => r.id);
   // The optional Part 1 questions of all four types in ONE read (one counter row each),
   // instead of one read per type: the draw below picks from it per type.
   const pool = (await env.DB.prepare(
-    `SELECT qb.id AS id, qb.category AS category, COALESCE(u.uses, 0) AS uses
+    `SELECT qb.id AS id, qb.category AS category, qb.difficulty AS difficulty, qb.tags AS tags, COALESCE(u.uses, 0) AS uses
      FROM question_bank qb
      LEFT JOIN question_usage u ON u.question_id = qb.id
      WHERE qb.category IN ('sql','python','dsa','scenario','mcq') AND qb.active = 1 AND qb.deleted_at IS NULL
        AND COALESCE(qb.required, 0) = 0 AND COALESCE(qb.part, 1) = 1`
-  ).all<{ id: string; category: string; uses: number }>()).results ?? [];
+  ).all<{ id: string; category: string; difficulty: string | null; tags: string | null; uses: number }>()).results ?? [];
   const pinnedPicked: string[] = [];
   const drawnPicked: string[] = [];
   const draw = (cat: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq', count: number) => {
@@ -78,7 +81,26 @@ export async function assignPart1Questions(env: Env, candidateId: string): Promi
     if (pinned(cat).length > count) {
       throw new SupportPart1TooSmall(`${cat.toUpperCase()} has ${pinned(cat).length} questions every candidate must get, but each candidate gets only ${count}. Raise the ${cat.toUpperCase()} count in Assessment length or untick some.`);
     }
-    const drawn = pickFromPool(pool.filter((q) => q.category === cat), count - must.length, seen);
+    // Paper rules for this type first: "Every candidate" questions count toward a rule
+    // they match (each toward one rule), then the rule's remaining questions are drawn
+    // from the questions that match it. The rest of the type is drawn from all of it.
+    const taken = new Set(must);
+    const credited = new Set<string>();
+    const drawn: string[] = [];
+    const catRules = rules.filter((r) => r.category === cat);
+    const ruled = catRules.reduce((n, r) => n + r.count, 0);
+    if (ruled > count) throw new SupportPart1TooSmall(`The ${cat.toUpperCase()} paper rules ask for ${ruled} questions, but each candidate gets ${count} ${cat.toUpperCase()}. Lower the rules or raise the count in Assessment length.`);
+    for (const rule of catRules) {
+      const have = pinnedRows.filter((r) => r.category === cat && taken.has(r.id) && !credited.has(r.id) && ruleMatches(rule, r)).slice(0, rule.count);
+      have.forEach((r) => credited.add(r.id));
+      const need = rule.count - have.length;
+      if (need <= 0) continue;
+      const got = pickFromPool(pool.filter((q) => q.category === cat && !taken.has(q.id) && ruleMatches(rule, q)), need, seen);
+      if (got.length < need) throw new SupportPart1TooSmall(`The paper rule "${ruleLabel(rule)}" needs ${rule.count} active Part 1 questions that match, but the bank has ${have.length + got.length}. Tag or add more, or change the rule.`);
+      got.forEach((id) => taken.add(id));
+      drawn.push(...got);
+    }
+    drawn.push(...pickFromPool(pool.filter((q) => q.category === cat && !taken.has(q.id)), count - must.length - drawn.length, seen));
     pinnedPicked.push(...must);
     drawnPicked.push(...drawn);
     return [...must, ...drawn];

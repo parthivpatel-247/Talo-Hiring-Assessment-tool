@@ -30,9 +30,13 @@ Button and card names below are as they appear on the page.
    start after you save.
 4. **Photo check** (Resumes page) stays off unless Hevo has agreed to use it. When on,
    candidates are asked for their camera and the photos appear on their page.
-5. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so
+5. **Paper rules** (optional, Resumes page): to give every candidate a balanced paper,
+   tag questions by topic and difficulty (Question bank → View), then add rules such
+   as "1 SQL · easy" and "1 SQL · hard · joins". Each rule shows how many active
+   questions match; a red one means candidates can't start until you add or tag more.
+6. **Colleges.** In **Resumes → Colleges**, name the colleges in this drive, so
    candidates can be grouped and filtered.
-6. **Tell the candidates.** `docs/CANDIDATE-GUIDE.md` is written to be pasted into the
+7. **Tell the candidates.** `docs/CANDIDATE-GUIDE.md` is written to be pasted into the
    invitation email. With an email provider set up, Talo can send it for you once the
    resumes are in: **Overview → Emails to candidates → Invite** (add the date and time
    to the text first, and **Preview** before you send). Ask students to open

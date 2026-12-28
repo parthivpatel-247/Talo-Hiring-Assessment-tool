@@ -847,3 +847,10 @@ body.interviewer .bulkbar, body.interviewer .selcol { display: none !important; 
 .simtable td { vertical-align: top; }
 .simcmp { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
 .simcmp pre { max-height: 320px; overflow: auto; font-size: 12px; }
+
+/* Topic tags and paper rules */
+.qtags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.qtag { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.qtag.diff-easy { color: var(--ok); } .qtag.diff-hard { color: var(--danger); }
+.rules-table td { vertical-align: middle; }
+.rules-table select, .rules-table input { font-size: 13px; padding: 4px 6px; }

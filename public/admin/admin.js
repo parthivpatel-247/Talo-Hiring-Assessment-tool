@@ -292,6 +292,7 @@ async function loadConfig({ preserveEdits = false } = {}) {
   renderFeatures(preserveEdits);
   if (IS_MANAGER) loadMail(preserveEdits);
   loadPhotoCheck();
+  if (!IS_DOCS) loadPaperRules().catch(() => {});
 }
 
 // ---- Emails to candidates (Overview, manager only; src/routes/admin-mail.ts) ----
@@ -1430,7 +1431,7 @@ $('q-add-btn').addEventListener('click', async () => {
   if (!prompt) { setNotice('qform-status', 'Enter the question text.', 'warn'); return; }
   const btn = $('q-add-btn'); btn.disabled = true; btn.innerHTML = IS_DOCS ? '<span class="spinner"></span> Adding…' : '<span class="spinner"></span> Enriching…';
   try {
-    const body = IS_DOCS ? { category, prompt } : { category, prompt, referenceAnswer, difficulty: $('q-difficulty').value, part: Number(($('q-part') && $('q-part').value) || 1) };
+    const body = IS_DOCS ? { category, prompt } : { category, prompt, referenceAnswer, difficulty: $('q-difficulty').value, part: Number(($('q-part') && $('q-part').value) || 1), tags: ($('q-tags') && $('q-tags').value) || '' };
     if (!IS_DOCS && category === 'mcq') {
       body.options = mcqOptionsTyped(); body.correct = $('q-correct').value === '' ? null : Number($('q-correct').value);
       delete body.referenceAnswer; delete body.wordLimit;
@@ -1443,7 +1444,7 @@ $('q-add-btn').addEventListener('click', async () => {
     else if (body.part === 2 && !r.enrichError) setNotice('qform-status', 'Added to Part 2 (open book) and enriched.', 'ok');
     else if (category === 'mcq') setNotice('qform-status', 'Added. It is marked instantly by its right option.', 'ok');
     else setNotice('qform-status', r.enrichError ? `Added, but AI enrichment failed (${r.enrichError}).` : 'Added and enriched.', r.enrichError ? 'warn' : 'ok');
-    $('q-prompt').value = ''; $('q-answer').value = ''; $('q-marks').value = '';
+    $('q-prompt').value = ''; $('q-answer').value = ''; $('q-marks').value = ''; if ($('q-tags')) $('q-tags').value = '';
     if ($('q-options')) { $('q-options').value = ''; renderCorrectSelect(); }
     if ($('q-wordlimit')) $('q-wordlimit').value = '';
     if ($('q-required')) $('q-required').checked = false;
@@ -1700,6 +1701,62 @@ document.addEventListener('click', async (e) => {
   catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
   finally { b.disabled = false; b.textContent = 'Run again'; }
 });
+// Difficulty and tags on a question (Question bank → View, managers).
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-tagsave]'); if (!b) return;
+  const id = b.dataset.tagsave; const st = $(`qd-tags-st-${id}`);
+  b.disabled = true;
+  try {
+    await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ difficulty: $(`qd-diff-${id}`).value, tags: $(`qd-tags-${id}`).value }) });
+    if (st) st.textContent = 'Saved.';
+    refreshQuestions().catch(() => {}); loadPaperRules().catch(() => {});
+  } catch (err) { if (st) st.textContent = err.message; }
+  finally { b.disabled = false; }
+});
+
+// Paper rules (Resumes page, Support; src/lib/paper-rules.ts).
+let RULES = null;
+async function loadPaperRules() {
+  const body = $('rules-body'); if (!body || IS_DOCS) return;
+  RULES = await api('/api/admin/paper-rules');
+  const dl = $('tag-list'); if (dl) dl.innerHTML = RULES.tags.map((t) => `<option value="${escapeHtml(t.tag)}">`).join('');
+  renderPaperRules();
+}
+function renderPaperRules(local) {
+  const body = $('rules-body'); if (!body || !RULES) return;
+  const rules = local || RULES.rules;
+  const cats = { sql: 'SQL', python: 'Python', dsa: 'DSA', scenario: 'Scenario', mcq: 'MCQ' };
+  const dis = IS_MANAGER ? '' : ' disabled';
+  body.innerHTML = rules.length ? rules.map((r, i) => `<tr data-rule="${i}">
+      <td><input type="number" min="1" max="20" class="r-count" value="${num(r.count)}" style="width:70px"${dis} /></td>
+      <td><select class="r-cat"${dis}>${Object.entries(cats).map(([k, v]) => `<option value="${k}"${r.category === k ? ' selected' : ''}>${v}</option>`).join('')}</select> <span class="muted" style="font-size:12px">of ${num(RULES.counts[r.category] || 0)}</span></td>
+      <td><select class="r-diff"${dis}><option value="">any</option>${['easy', 'medium', 'hard'].map((d) => `<option value="${d}"${r.difficulty === d ? ' selected' : ''}>${d}</option>`).join('')}</select></td>
+      <td><input type="text" class="r-tag" list="tag-list" value="${escapeHtml(r.tag || '')}" placeholder="any" style="width:170px"${dis} /></td>
+      <td class="muted">${local ? '—' : (() => { const n = RULES.available[i] || 0; return n >= r.count ? `${n} active` : `<span style="color:var(--danger)">${n} active: too few</span>`; })()}</td>
+      <td>${IS_MANAGER ? `<button class="ghost sm" type="button" data-rule-del="${i}">Remove</button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="muted">No rules: each type is drawn at random from all of its questions.</td></tr>';
+}
+function rulesFromForm() {
+  return [...document.querySelectorAll('#rules-body [data-rule]')].map((tr) => ({
+    count: Number(tr.querySelector('.r-count').value), category: tr.querySelector('.r-cat').value,
+    difficulty: tr.querySelector('.r-diff').value || null, tag: tr.querySelector('.r-tag').value.trim() || null,
+  }));
+}
+if ($('rules-add')) {
+  $('rules-add').addEventListener('click', () => renderPaperRules([...rulesFromForm(), { count: 1, category: 'sql', difficulty: 'easy', tag: null }]));
+  $('rules-body').addEventListener('click', (e) => { const b = e.target.closest('[data-rule-del]'); if (!b) return; const r = rulesFromForm(); r.splice(Number(b.dataset.ruleDel), 1); renderPaperRules(r); });
+  $('rules-save').addEventListener('click', async () => {
+    const st = $('rules-status'); st.textContent = 'Saving…';
+    try {
+      RULES = await api('/api/admin/paper-rules', { method: 'PUT', body: JSON.stringify({ rules: rulesFromForm() }) }); renderPaperRules();
+      const short = RULES.rules.filter((r, i) => (RULES.available[i] || 0) < r.count).length;
+      st.textContent = short ? `Saved, but ${short} rule${short === 1 ? ' has' : 's have'} too few matching questions: candidates can't start until you add or tag more, or change the rule.` : 'Saved. Applies to candidates who start from now on.';
+      st.style.color = short ? 'var(--danger)' : '';
+    }
+    catch (err) { st.textContent = err.message; }
+  });
+}
+
 // Auto-check on hidden tests (src/routes/admin-codecheck.ts): run each finished Python
 // answer on its question's test inputs in this browser and store passed/total, which
 // grading gives the AI as evidence.
@@ -1832,6 +1889,7 @@ if ($('similar-run')) {
 }
 
 async function refreshQuestions() {
+  if (!IS_DOCS && !RULES) loadPaperRules().catch(() => {}); // the tag suggestions
   const { questions, deletedCount } = await api('/api/admin/questions' + (showingDeletedQuestions ? '?deleted=1' : ''));
   // nav badge always reflects the LIVE bank size, even while viewing the deleted bin.
   if (!showingDeletedQuestions) $('nav-q').textContent = questions.length;
@@ -1882,7 +1940,7 @@ async function refreshQuestions() {
   }
 
   tbody.innerHTML = questions.map((q) => `<tr>
-      <td><span class="badge muted">${escapeHtml(categoryLabel(q.category))}</span>${!IS_DOCS && Number(q.part) === 2 ? ' <span class="badge">Part 2 · open book</span>' : ''}${q.required ? ' <span class="badge">Every candidate</span>' : ''}</td>
+      <td><span class="badge muted">${escapeHtml(categoryLabel(q.category))}</span>${!IS_DOCS && Number(q.part) === 2 ? ' <span class="badge">Part 2 · open book</span>' : ''}${q.required ? ' <span class="badge">Every candidate</span>' : ''}${!IS_DOCS ? `<div class="qtags">${q.difficulty ? `<span class="qtag diff-${escapeHtml(q.difficulty)}">${escapeHtml(q.difficulty)}</span>` : ''}${String(q.tags || '').split(',').filter(Boolean).map((t) => `<span class="qtag">${escapeHtml(t)}</span>`).join('')}</div>` : ''}</td>
       <td>${escapeHtml(q.prompt.slice(0, 96))}${q.prompt.length > 96 ? '…' : ''}</td>
       <td class="tnum">${num(q.marks)}</td>
       <td>${questionExtraCell(q)}</td>
@@ -2064,6 +2122,12 @@ function questionDetailHtml(q) {
     <div class="detail-block"><h3>Expected output (used for grading)</h3><pre class="softpre">${escapeHtml(q.expected_output || '(none — click Enrich all to generate)')}</pre></div>
     <div class="detail-block"><h3>Reference answer (admin only)</h3><pre class="softpre">${escapeHtml(q.reference_answer || '(none)')}</pre></div>
     <div class="detail-block"><h3>Grading rubric (admin only)</h3><pre class="softpre">${escapeHtml(q.rubric || '(none)')}</pre></div>
+    <div class="detail-block"><h3>Difficulty and topic tags (for paper rules)</h3>
+      ${IS_MANAGER && !q.deleted_at
+        ? `<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap"><div><label class="field" for="qd-diff-${q.id}">Difficulty</label><select id="qd-diff-${q.id}">${['easy', 'medium', 'hard'].map((d) => `<option value="${d}"${(q.difficulty || 'medium') === d ? ' selected' : ''}>${d}</option>`).join('')}</select></div>
+          <div style="flex:1;min-width:220px"><label class="field" for="qd-tags-${q.id}">Topic tags</label><input type="text" id="qd-tags-${q.id}" list="tag-list" maxlength="300" value="${escapeHtml(String(q.tags || '').split(',').join(', '))}" placeholder="joins, window functions" /></div>
+          <button class="secondary sm" type="button" data-tagsave="${q.id}">Save</button><span class="muted" id="qd-tags-st-${q.id}" style="font-size:12.5px"></span></div>`
+        : `<p style="margin:0">${escapeHtml(q.difficulty || 'medium')}${q.tags ? ` · ${escapeHtml(String(q.tags).split(',').join(', '))}` : ''}</p>`}</div>
     ${(q.category === 'dsa' || q.category === 'scenario') ? `<div class="detail-block"><h3>Marking checkpoints (admin only · used for grace-mark grading)</h3><pre class="softpre">${escapeHtml(q.checkpoints || '(none — click "Enrich all with AI" to generate)')}</pre></div>` : ''}
     ${(q.category === 'python' || q.category === 'dsa') ? `<div class="detail-block"><h3>Test inputs (admin only · for the Python check)</h3>
       ${IS_MANAGER && !q.deleted_at
