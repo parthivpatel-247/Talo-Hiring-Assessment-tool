@@ -25,3 +25,11 @@
 /writers/*
   ! Permissions-Policy
   Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=()
+
+# Python check (admin only): Python runs as WebAssembly in a worker with no other access.
+/pycheck/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+/vendor/pyodide/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'

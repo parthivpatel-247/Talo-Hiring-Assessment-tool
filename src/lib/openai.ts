@@ -134,6 +134,7 @@ export interface EnrichedQuestion {
   rubric: string; // admin-only grading rubric
   hint: string | null; // a short nudge toward the technique, shown to the candidate on demand
   checkpoints: string | null; // DSA/scenario only: itemized marking checkpoints (one per line), admin-only
+  test_inputs?: string | null; // Python/DSA: one call's arguments per line, for the Python check (admin-only)
 }
 
 export async function enrichQuestion(
@@ -144,7 +145,7 @@ export async function enrichQuestion(
 ): Promise<EnrichedQuestion> {
   const wantsCheckpoints = category === 'dsa' || category === 'scenario';
   const system = `You prepare a written coding/SQL screening question for display and grading.
-Return ONLY JSON: {"sample_data": string|null, "expected_output": string|null, "rubric": string, "hint": string, "checkpoints": string|null}.
+Return ONLY JSON: {"sample_data": string|null, "expected_output": string|null, "rubric": string, "hint": string, "checkpoints": string|null, "test_inputs": string|null}.
 - "sample_data": a small, concrete example shown to the candidate to make the task clear. Always provide it (only return null if truly impossible). Never include the reference solution.
     * SQL: produce a small, realistic sample of each named table as a Markdown table (5-8 rows, plausible values consistent with the question), clearly labelling each table with its name.
     * Python / DSA / Scenario (code or algorithm problems): show a worked "Example" — a fenced code block with the input value(s) exactly as named in the prompt, then a fenced code block with the expected result for that input, labelled "Input:" and "Output:". If the prompt already gives an example, restate it cleanly; when it helps, add ONE extra small example (different input + its output). Show data only — never the solution code.
@@ -156,7 +157,10 @@ Return ONLY JSON: {"sample_data": string|null, "expected_output": string|null, "
 - "hint": one short sentence shown to the candidate on demand — a nudge toward the right technique or data structure (e.g. "Think about a hash map for O(n) lookups" or "Scan from the right and track the max"). It must NOT give away the full solution or the answer. Keep it to a single helpful line.
 - "checkpoints": ${wantsCheckpoints
     ? `a list of 4-6 concrete MARKING CHECKPOINTS (one per line, no numbering or bullets), each a single gradable criterion a correct answer should satisfy — e.g. "Use a hash set for O(1) membership checks", "Scan once and track the running max", "Handle the empty-input case", "Explain O(n) time and O(1) extra space". Phrase each as a checkable fact about the approach/logic, NOT the full solution. These let a grader award partial/grace marks per checkpoint. Admin-only.`
-    : 'null (not needed for SQL/Python — those are graded by matching the expected output).'}`;
+    : 'null (not needed for SQL/Python — those are graded by matching the expected output).'}
+- "test_inputs": ${category === 'python' || category === 'dsa'
+    ? `ONLY when the reference answer is Python code that defines a function: 4 to 8 test calls for that function, one per line, each written as the call's ARGUMENTS only (no function name, no result), as valid Python literals, e.g. "[1, 2, 2, 3]" or "'a b  c', 2". Cover a normal case, the prompt's example, and edge cases (empty input, one item, duplicates, negatives, large values) that the question allows. Admin-only — a reviewer runs the candidate's function and the reference on these. Otherwise null.`
+    : 'null.'}`;
   const user = `Category: ${category}
 Question:
 ${prompt}

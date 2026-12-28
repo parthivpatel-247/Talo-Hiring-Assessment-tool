@@ -1,0 +1,13 @@
+Pyodide 314.0.8 (Python 3.14 compiled to WebAssembly), from the npm package "pyodide".
+These five files are unmodified copies:
+  pyodide.mjs  pyodide.asm.mjs  pyodide.asm.wasm  python_stdlib.zip  pyodide-lock.json
+
+Pyodide is distributed under the Mozilla Public License 2.0:
+  https://mozilla.org/MPL/2.0/
+Source code: https://github.com/pyodide/pyodide (tag 314.0.8)
+
+python_stdlib.zip holds the CPython standard library, under the Python Software
+Foundation License: https://docs.python.org/3/license.html
+
+Talo uses it only in the admin's Python check (public/pycheck/), in the reviewer's
+browser. It is never sent to candidates.

@@ -78,7 +78,19 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   saved) and shows the result next to the expected output, with "matches" or what
   differs. A hint for the reviewer, never a mark: SQLite differs a little from MySQL and
   PostgreSQL. Code: `public/admin/sqlcheck.js`; SQLite is sql.js 1.17.0 (MIT,
-  `public/vendor/sqljs/`), the only place the security headers allow WebAssembly.
+  `public/vendor/sqljs/`); WebAssembly is allowed only there and for the Python check.
+- **Python check** (Support, candidate detail): **Run the tests (Python)** under a Python
+  answer (or a DSA answer written in Python) calls the candidate's function with each of
+  the question's **test inputs** and compares it with what the model answer returns
+  (or with a value given as `args -> expected`): matches, printed instead of returned,
+  same items in another order, different, or the error and line. Test inputs are an
+  admin-only field on Python and DSA questions (Question bank; Enrich all fills them for
+  Python questions without touching what candidates see). It runs Python (Pyodide 314.0.8,
+  MPL-2.0, `public/vendor/pyodide/`, about 13 MB, cached after the first run) in the
+  staff member's browser: a fresh Web Worker each run, with every network and
+  script-loading function removed before the answer runs, stopped after 5 seconds.
+  Nothing runs on the server. A hint, never a mark. Code: `public/admin/pycheck.js`,
+  `public/pycheck/`, `src/lib/pycheck.ts`.
 - **Question insights** (Question bank page): for each question, how many candidates
   have had it, the average share of its marks, blank answers, and how well it separates
   strong from weak candidates (its correlation with the rest of the test), with flags

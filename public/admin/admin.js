@@ -1620,6 +1620,45 @@ document.addEventListener('click', async (e) => {
   finally { b.disabled = false; b.textContent = 'Run again'; }
 });
 
+// Python check: run a candidate's Python answer on the question's test inputs, in this
+// browser (public/admin/pycheck.js). Loaded only when someone clicks.
+function pyCheckable(a) {
+  const code = (a.answer_text || '').trim();
+  if (!code) return false;
+  if (a.category === 'python') return true;
+  return a.category === 'dsa' && /^\s*(def|class)\s+\w+/m.test(code); // DSA answers that are Python code
+}
+let pyCheckLoading = null;
+function loadPyCheck() {
+  if (window.TaloPyCheck) return Promise.resolve();
+  if (!pyCheckLoading) pyCheckLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = '/admin/pycheck.js?v=1';
+    s.onload = () => resolve(); s.onerror = () => { pyCheckLoading = null; reject(new Error('Could not load the Python check.')); };
+    document.head.appendChild(s);
+  });
+  return pyCheckLoading;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-pyrun]'); if (!b || !CURRENT_DETAIL) return;
+  const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.pyrun)]; const out = $(`pyout-${b.dataset.pyrun}`);
+  if (!a || !out) return;
+  b.disabled = true;
+  try { await loadPyCheck(); await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output }); }
+  catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
+  finally { b.disabled = false; b.textContent = 'Run again'; }
+});
+// Test inputs on a Python/DSA question (Question bank, managers).
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-tisave]'); if (!b) return;
+  const id = b.dataset.tisave; const st = $(`ti-status-${id}`);
+  b.disabled = true;
+  try {
+    await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ test_inputs: $(`ti-${id}`).value }) });
+    if (st) st.textContent = 'Saved.';
+  } catch (err) { if (st) st.textContent = err.message; }
+  finally { b.disabled = false; }
+});
+
 async function refreshQuestions() {
   const { questions, deletedCount } = await api('/api/admin/questions' + (showingDeletedQuestions ? '?deleted=1' : ''));
   // nav badge always reflects the LIVE bank size, even while viewing the deleted bin.
@@ -1854,6 +1893,12 @@ function questionDetailHtml(q) {
     <div class="detail-block"><h3>Reference answer (admin only)</h3><pre class="softpre">${escapeHtml(q.reference_answer || '(none)')}</pre></div>
     <div class="detail-block"><h3>Grading rubric (admin only)</h3><pre class="softpre">${escapeHtml(q.rubric || '(none)')}</pre></div>
     ${(q.category === 'dsa' || q.category === 'scenario') ? `<div class="detail-block"><h3>Marking checkpoints (admin only · used for grace-mark grading)</h3><pre class="softpre">${escapeHtml(q.checkpoints || '(none — click "Enrich all with AI" to generate)')}</pre></div>` : ''}
+    ${(q.category === 'python' || q.category === 'dsa') ? `<div class="detail-block"><h3>Test inputs (admin only · for the Python check)</h3>
+      ${IS_MANAGER && !q.deleted_at
+        ? `<textarea id="ti-${q.id}" rows="5" class="mono" spellcheck="false" placeholder="[1, 2, 2, 3]&#10;'a b  c', 2&#10;[3, 1, 2] -> [1, 2, 3]">${escapeHtml(q.test_inputs || '')}</textarea>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-tisave="${q.id}">Save test inputs</button><span class="muted" id="ti-status-${q.id}" style="font-size:12.5px"></span></div>`
+        : `<pre class="softpre">${escapeHtml(q.test_inputs || '(none)')}</pre>`}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">One test per line: the arguments of one call to the answer's function. The check compares the candidate's function with the reference answer's on each line; add <code>-> value</code> to give the expected value yourself. Candidates never see these.</p></div>` : ''}
     ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change marks, word limit or part</h3>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div><label class="field" for="qe-marks-${q.id}">Marks</label><input type="number" id="qe-marks-${q.id}" min="1" max="100" step="1" value="${num(q.marks)}" style="width:110px" /></div>
@@ -2293,6 +2338,7 @@ async function showDetail(id) {
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       <pre class="softpre">${escapeHtml(a.answer_text || '(no answer)')}</pre>
       ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
+      ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}
       ${a.ai_reasoning ? `<p class="muted" style="margin:8px 0 0"><strong>Grading:</strong> ${escapeHtml(a.ai_reasoning)}</p>` : ''}
       ${dedHtml(a.deductions)}

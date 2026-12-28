@@ -360,7 +360,7 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; padding
 
 /* Assessment settings (feature switches) */
 .feat-list { display: grid; gap: 14px; }
-.feat-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.feat-row { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .feat-row .check-inline { white-space: normal; min-height: 0; }
 .feat-help { margin: 4px 0 0 26px; font-size: 12.5px; }
 .feat-sub { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin: 10px 0 0 26px; }
@@ -758,12 +758,23 @@ td strong { font-family: var(--font-sans); }
 .sqlpair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
 .sqlpair b { display: block; font-size: 12.5px; margin-bottom: 4px; }
 .sqlgrid { font-family: var(--mono, monospace); font-size: 12.5px; }
-.sqlgrid th, .sqlgrid td { padding: 4px 8px; border: 1px solid var(--line); }
+.sqlgrid th, .sqlgrid td { padding: 4px 8px; border: 1px solid var(--border); }
 @media (max-width: 760px) { .sqlpair { grid-template-columns: 1fr; } }
 
 /* Photo check on the candidate's page */
 .photo-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .photo { display: flex; flex-direction: column; gap: 2px; width: 120px; text-decoration: none; color: var(--muted); }
-.photo img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.photo img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); }
 .photo small { font-size: 11px; }
-.photo.none { justify-content: center; align-items: center; height: 108px; border: 1px dashed var(--line); border-radius: 6px; text-align: center; padding: 6px; }
+.photo.none { justify-content: center; align-items: center; height: 108px; border: 1px dashed var(--border); border-radius: 6px; text-align: center; padding: 6px; }
+
+/* Python check */
+.pytests { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
+.pytests th, .pytests td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.pytests code { font-size: 12px; word-break: break-word; }
+.pyerr { color: var(--danger); font-family: var(--mono, monospace); font-size: 12px; }
+.pyprinted { color: var(--muted); font-size: 11.5px; margin-top: 2px; white-space: pre-wrap; }
+.pystat { font-size: 11.5px; padding: 1px 6px; border-radius: 999px; background: var(--surface-2); white-space: nowrap; }
+.pystat.ok { background: var(--ok-soft); color: var(--ok); } .pystat.warn { background: var(--warn-soft); color: var(--warn); } .pystat.bad { background: var(--danger-soft); color: var(--danger); }
+.pyout { max-height: 220px; overflow: auto; }
+textarea.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 12.5px; width: 100%; }

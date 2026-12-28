@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.8.5 · Dec 2026
+
+- **Python check:** under a Python answer, run the candidate's function on the
+  question's test inputs (a new admin-only field) and compare it with the model answer,
+  in the reviewer's browser with no network. Enrich all fills test inputs for Python
+  questions without changing anything candidates see.
+- The photo-check thumbnails now have their border (a missing colour name).
+
 ## v1.8.4 · Dec 2026
 
 - **Photo check** (off by default; decide on its use first): one photo at the start and

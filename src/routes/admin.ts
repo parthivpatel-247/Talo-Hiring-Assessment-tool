@@ -24,6 +24,7 @@ import { ensureSigninSchema } from '../lib/signin';
 import { isMultiTeam, isTeamId, teamEnv, TEAM_IDS, TEAM_NAMES } from '../lib/teams';
 import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembership, teamRoleOf, isTeamRole, type TeamRole } from '../lib/staff';
 import { decideCandidate } from '../lib/decisions';
+import { ensureTestInputsCol, cleanTestInputs, PYCHECK_CATEGORIES } from '../lib/pycheck';
 import { MCQ, ensureMcqCols, ensureMcqAllowed, validateMcq, parseOptions, markMcq, choiceLabel } from '../lib/mcq';
 import { pinnedLimitError } from '../lib/pinned';
 import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
@@ -1178,6 +1179,7 @@ export async function handleAdminRoute(
     await ensureQuestionCheckpointsCol(env);
     await ensureRequiredCol(env);
     await ensureFeatureCols(env); // part (1/2) and word_limit
+    await ensureTestInputsCol(env);
     // ?deleted=1 returns the soft-deleted bin (for restore); otherwise only live rows.
     const qUrl = new URL(request.url);
     const wantDeleted = qUrl.searchParams.get('deleted') === '1';
@@ -1258,6 +1260,7 @@ export async function handleAdminRoute(
     let rubric: string | null = null;
     let hint: string | null = null;
     let checkpoints: string | null = null;
+    let testInputs: string | null = null;
     let enrichError: string | null = null;
     if (body.enrich !== false) {
       try {
@@ -1267,6 +1270,7 @@ export async function handleAdminRoute(
         rubric = e.rubric;
         hint = e.hint;
         checkpoints = e.checkpoints;
+        testInputs = PYCHECK_CATEGORIES.has(body.category) ? testInputsFrom(e) : null;
       } catch (err) {
         enrichError = err instanceof Error ? err.message : String(err);
       }
@@ -1282,6 +1286,7 @@ export async function handleAdminRoute(
       .bind(id, body.category, body.prompt, body.referenceAnswer ?? null, sampleData, expectedOutput, rubric, hint, checkpoints, marks, body.difficulty ?? 'medium', body.required === true ? 1 : 0, qPart, wl ?? null,
         mcq ? JSON.stringify(mcq.options) : null, mcq ? mcq.correct : null)
       .run();
+    if (testInputs != null) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputs, id).run(); }
     await audit(env, 'add_question', null, `${body.category.toUpperCase()}${qPart === 2 ? ' · Part 2' : ''} · ${body.prompt.slice(0, 120)}`);
     return json({ ok: true, id, enrichError });
   }
@@ -1299,6 +1304,10 @@ export async function handleAdminRoute(
       await env.DB.prepare('UPDATE question_bank SET sample_data = ?, expected_output = ?, rubric = ?, hint = ?, checkpoints = ? WHERE id = ?')
         .bind(e.sample_data, e.expected_output, e.rubric, e.hint, e.checkpoints, q.id)
         .run();
+      if (PYCHECK_CATEGORIES.has(q.category)) {
+        await ensureTestInputsCol(env);
+        await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsFrom(e), q.id).run();
+      }
       return json({ ok: true });
     } catch (err) {
       return json({ error: err instanceof Error ? err.message : String(err) }, { status: 502 });
@@ -1313,10 +1322,15 @@ export async function handleAdminRoute(
     await ensureQuestionHintCol(env);
     await ensureQuestionDeletedCol(env);
     await ensureQuestionCheckpointsCol(env);
+    await ensureTestInputsCol(env);
     const batchSize = Number(env.ANALYSIS_BATCH_SIZE) || 4;
     // A DSA/Scenario question with no checkpoints yet also counts as "needs enrichment",
     // so running Enrich-all backfills checkpoints onto the existing bank.
-    const needs = "(category <> 'mcq' AND (rubric IS NULL OR expected_output IS NULL OR sample_data IS NULL OR (category IN ('dsa','scenario') AND (checkpoints IS NULL OR checkpoints = ''))))";
+    const core = "(rubric IS NULL OR expected_output IS NULL OR sample_data IS NULL OR (category IN ('dsa','scenario') AND (checkpoints IS NULL OR checkpoints = '')))";
+    // A Python question with no test inputs yet (for the Python check) also counts; for
+    // those only the test inputs are written, so what candidates see doesn't change.
+    // "None possible" is stored as '' so it isn't asked again.
+    const needs = `(category <> 'mcq' AND (${core} OR (category = 'python' AND test_inputs IS NULL)))`;
     const rows = await env.DB.prepare(
       `SELECT * FROM question_bank WHERE deleted_at IS NULL AND ${needs} LIMIT ?`
     ).bind(batchSize).all<QuestionBankRow>();
@@ -1325,9 +1339,14 @@ export async function handleAdminRoute(
     for (const q of batch) {
       try {
         const e = await enrichQuestion(env, q.category as 'sql' | 'python' | 'dsa' | 'scenario', q.prompt, q.reference_answer);
-        await env.DB.prepare('UPDATE question_bank SET sample_data = ?, expected_output = ?, rubric = ?, hint = ?, checkpoints = ? WHERE id = ?')
-          .bind(e.sample_data, e.expected_output, e.rubric, e.hint, e.checkpoints, q.id)
-          .run();
+        const r = q as QuestionBankRow & { test_inputs?: string | null; checkpoints?: string | null };
+        const coreDone = r.rubric != null && r.expected_output != null && r.sample_data != null && !((r.category === 'dsa' || r.category === 'scenario') && !r.checkpoints);
+        if (!coreDone) {
+          await env.DB.prepare('UPDATE question_bank SET sample_data = ?, expected_output = ?, rubric = ?, hint = ?, checkpoints = ? WHERE id = ?')
+            .bind(e.sample_data, e.expected_output, e.rubric, e.hint, e.checkpoints, q.id)
+            .run();
+        }
+        if (PYCHECK_CATEGORIES.has(r.category) && r.test_inputs == null) await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsFrom(e), q.id).run();
         results.push({ id: q.id, ok: true });
       } catch (err) {
         results.push({ id: q.id, ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -1342,7 +1361,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1360,6 +1379,13 @@ export async function handleAdminRoute(
     const newWl = b.wordLimit === undefined ? (qRow.word_limit ?? null) : wordLimitValue(b.wordLimit);
     if (newWl === undefined) return json({ error: `Word limit must be a whole number from ${FEATURE_LIMITS.minWords} to ${FEATURE_LIMITS.maxWords}, or empty for the default.` }, { status: 400 });
     await ensureMcqCols(env);
+    let testInputsEdit: string | undefined;
+    if (b.test_inputs !== undefined) {
+      if (!PYCHECK_CATEGORIES.has(q.category)) return json({ error: 'Test inputs are for Python and DSA questions.' }, { status: 400 });
+      const t = cleanTestInputs(b.test_inputs);
+      if (!t.ok) return json({ error: t.error }, { status: 400 });
+      testInputsEdit = t.value ?? '';
+    }
     let mcqEdit: { options: string[]; correct: number } | null = null;
     if (q.category === MCQ) {
       if (newPart === 2) return json({ error: 'Multiple-choice questions are for Part 1 (closed book) only.' }, { status: 400 });
@@ -1395,8 +1421,9 @@ export async function handleAdminRoute(
         q.id
       )
       .run();
+    if (testInputsEdit !== undefined) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsEdit, q.id).run(); }
     if (mcqEdit) await env.DB.prepare('UPDATE question_bank SET options_json = ?, correct_option = ? WHERE id = ?').bind(JSON.stringify(mcqEdit.options), mcqEdit.correct, q.id).run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct'] as const).filter((k) => b[k] != null);
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }
@@ -1608,9 +1635,10 @@ export async function handleAdminRoute(
 
     await ensureFeatureCols(env);
     await ensureMcqCols(env);
+    await ensureTestInputsCol(env);
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
     const part1Raw = await env.DB.prepare(
-      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
        FROM part1_assignments pa
        JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
@@ -2432,3 +2460,9 @@ async function closeTimedOutAttempts(env: Env): Promise<number> {
 
 /** Test hook: run the grader as a call holding `claim`. */
 export const gradeAnyForTests = gradeAny;
+
+/** Test inputs from an enrichment answer, cleaned; '' when there are none (so Enrich all doesn't ask again). */
+function testInputsFrom(e: { test_inputs?: string | null }): string {
+  const t = cleanTestInputs(e.test_inputs ?? null);
+  return t.ok && t.value ? t.value : '';
+}

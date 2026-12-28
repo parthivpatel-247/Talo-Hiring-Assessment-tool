@@ -72,7 +72,10 @@ Button and card names below are as they appear on the page.
    small batches).
 2. **Review.** Open a candidate to see every answer, the AI's marks and reasons, and
    their tab switches. Under an SQL answer, **Run against the sample tables** shows what
-   the query actually returns next to the expected output. AI marks can be wrong: a manager can change one answer's mark,
+   the query actually returns next to the expected output; under a Python answer, **Run
+   the tests (Python)** calls the candidate's function with the question's test inputs
+   and compares it with the model answer (set the inputs on the question, one call's
+   arguments per line, or let Enrich all fill them). AI marks can be wrong: a manager can change one answer's mark,
    or the final total, with a reason (**manual marks**). The AI's mark stays visible,
    and grading again never overwrites a manual mark.
 3. **Decide.** **Shortlist** or **Reject**. **Emails to candidates** can then tell each
