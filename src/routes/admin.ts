@@ -19,6 +19,7 @@ import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
 import { handleSimilarRoute } from './admin-similar';
+import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
 import { handleFunnelRoute } from './admin-funnel';
 import { handleWorkspaceSettingsRoute, workspaceBrand } from '../lib/workspace-settings';
@@ -758,6 +759,10 @@ export async function handleAdminRoute(
   // Similar answers: the answers, for the staff member's browser to compare. See admin-similar.ts.
   const similarRes = await handleSimilarRoute(request, env, path);
   if (similarRes) return similarRes;
+
+  // Auto-check on hidden tests: answers to check, and the results (run in the browser). See admin-codecheck.ts.
+  const codeCheckRes = await handleCodeCheckRoute(request, env, path, () => adminWho(mainEnv, request));
+  if (codeCheckRes) return codeCheckRes;
 
   // Hiring stages after the test: Interview, Offer, Hired… (both teams, every staff role). See lib/pipeline.ts.
   const pipelineRes = await handlePipelineRoute(request, env, path, () => adminWho(mainEnv, request), audit);
@@ -1642,7 +1647,9 @@ export async function handleAdminRoute(
     await ensurePhotoTable(env);
     await ensurePipeline(env);
     await ensureHandoffTable(env);
+    await ensureCodeChecks(env);
     await env.DB.batch([
+      env.DB.prepare('DELETE FROM code_checks WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM interview_handoffs WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_stage_log WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_photos WHERE candidate_id = ?').bind(id),
@@ -1683,12 +1690,15 @@ export async function handleAdminRoute(
     await ensureMcqCols(env);
     await ensureTestInputsCol(env);
     await ensureCodeLangCol(env);
+    await ensureCodeChecks(env);
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
     const part1Raw = await env.DB.prepare(
-      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.code_lang, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.code_lang, a.updated_at AS answer_version, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at,
+              cc.passed AS tests_passed, cc.total AS tests_total
        FROM part1_assignments pa
        JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
+       LEFT JOIN code_checks cc ON cc.candidate_id = a.candidate_id AND cc.question_id = a.question_id AND cc.answer_version = a.updated_at
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(id)
@@ -2285,6 +2295,7 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
     .bind(candidateId)
     .all<{ question_id: string; category: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq'; prompt: string; reference_answer: string | null; sample_data: string | null; expected_output: string | null; rubric: string | null; checkpoints: string | null; marks: number; options_json: string | null; correct_option: number | null; answer_text: string | null; code_lang: string | null }>();
 
+  const testEvidence = await codeCheckEvidence(env, candidateId);
   // Grade all of this candidate's Part 1 questions CONCURRENTLY (each is its own
   // OpenAI call) instead of one after another — 5 questions in ~1 call's time.
   await Promise.all((p1.results ?? []).map(async (q) => {
@@ -2298,6 +2309,7 @@ async function gradeCandidate(env: Env, candidateId: string, claim: string): Pro
       rubric: q.rubric,
       checkpoints: q.checkpoints, // DSA/scenario grace-mark grading
       language: q.category === 'dsa' ? (CODE_LANGS[answerLang('dsa', q.code_lang) ?? ''] ?? null) : null,
+      testEvidence: testEvidence.get(q.question_id) ?? null,
       maxMarks: q.marks,
       answerText: q.answer_text ?? '',
       estimateAi: features.aiLikelihoodAll,

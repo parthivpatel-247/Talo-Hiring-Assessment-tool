@@ -428,7 +428,7 @@ body.signin-reset #reset-block { display: block !important; }
 /* Owners and interviewers */
 .person .owner-tag { background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 999px; }
 body.interviewer #export-summary, body.interviewer #export-full, body.interviewer [data-shortlist], body.interviewer [data-reject],
-body.interviewer #analyze-btn, body.interviewer .panel-act { display: none !important; }
+body.interviewer #analyze-btn, body.interviewer #codecheck-btn, body.interviewer .panel-act { display: none !important; }
 /* ===== Live interviews ===== */
 #view-live > .card + .card, #view-live > .stats + .card { margin-top: 18px; }
 #view-live .table-wrap { position: relative; }

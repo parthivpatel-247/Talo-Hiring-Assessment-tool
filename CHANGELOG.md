@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.9.8 · Dec 2026
+
+- **Auto-check on hidden tests:** Python answers run on their question's test inputs in
+  a staff member's browser before grading; the pass count goes to the AI grader as
+  evidence and shows on the candidate's page.
+
 ## v1.9.7 · Dec 2026
 
 - **Similar answers** (Overview): pairs and groups of candidates whose answers to the

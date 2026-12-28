@@ -1,3 +1,4 @@
+import { ensureCodeChecks } from './admin-codecheck';
 import { ensurePhotoTable } from '../lib/photos';
 import { ensureHandoffTable } from '../lib/interview-tool';
 import { ensurePipeline, matchesStatusFilter, statusWithStage } from '../lib/pipeline';
@@ -642,7 +643,8 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
   await ensurePhotoTable(env);
   await ensurePipeline(env);
   await ensureHandoffTable(env);
-  const tables = ['interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  await ensureCodeChecks(env);
+  const tables = ['code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

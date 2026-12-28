@@ -75,7 +75,10 @@ Button and card names below are as they appear on the page.
 
 ## After the test
 
-1. **Grade.** **Results analysis → Analyze all submissions**. The AI marks each answer
+1. **Grade.** If Python questions have test inputs, first press **Check code on hidden
+   tests** (Results analysis; Analyze offers it too): this browser runs each Python
+   answer on them, a few minutes for a full drive, and the AI gets the results.
+   Then **Results analysis → Analyze all submissions**. The AI marks each answer
    with reasons and deductions; leave the page open until it finishes (it works in
    small batches).
 2. **Review.** Open a candidate to see every answer, the AI's marks and reasons, and

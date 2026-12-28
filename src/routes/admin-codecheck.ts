@@ -1,0 +1,108 @@
+import type { Env } from '../types';
+import { json } from '../lib/auth';
+import { ensureOnce } from '../lib/db';
+import { ensureTestInputsCol } from '../lib/pycheck';
+import { ensureCodeLangCol } from '../lib/code-langs';
+
+/**
+ * Auto-check on hidden tests (Support): Python answers (Python questions, and DSA
+ * answers written in Python) run on the question's staff-only test inputs, in a staff
+ * member's browser (public/pycheck/, the same runner as the Python check), and the
+ * result is stored here. Grading then gives it to the AI as evidence, so marks follow
+ * what the code actually does. The server never runs code (Free plan: no sandbox, and
+ * about 10 ms of CPU per request).
+ *
+ * A result belongs to one version of the answer (part1_answers.updated_at): if the
+ * candidate's answer changes (Resume, Retake), the old result no longer counts.
+ *
+ *   GET  /api/admin/code-checks/pending   answers still to check (up to 25), with the code
+ *   POST /api/admin/code-checks           { results: [{ candidateId, questionId, version, passed, total, summary }] }
+ *   GET  /api/admin/code-checks/status    { pending, done }
+ */
+const BATCH = 25;
+const PYTHON_ANSWER = `(qb.category = 'python' OR (qb.category = 'dsa' AND (a.code_lang = 'python' OR (a.code_lang IS NULL AND a.answer_text LIKE '%def %'))))`;
+const FINISHED = `c.status IN ('submitted', 'evaluated', 'shortlisted', 'rejected')`;
+
+export async function ensureCodeChecks(env: Env): Promise<void> {
+  await ensureOnce(env.DB, 'code_checks', async () => {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS code_checks (
+         candidate_id TEXT NOT NULL,
+         question_id TEXT NOT NULL,
+         answer_version TEXT NOT NULL,
+         passed INTEGER NOT NULL,
+         total INTEGER NOT NULL,
+         summary TEXT,
+         checked_by TEXT,
+         checked_at TEXT NOT NULL DEFAULT (datetime('now')),
+         PRIMARY KEY (candidate_id, question_id))`
+    ).run();
+  });
+}
+
+const pendingSql = (select: string, tail = '') => `
+  SELECT ${select}
+    FROM part1_answers a
+    JOIN question_bank qb ON qb.id = a.question_id
+    JOIN candidates c ON c.id = a.candidate_id
+    LEFT JOIN code_checks cc ON cc.candidate_id = a.candidate_id AND cc.question_id = a.question_id AND cc.answer_version = a.updated_at
+   WHERE ${FINISHED} AND ${PYTHON_ANSWER}
+     AND TRIM(COALESCE(a.answer_text, '')) <> '' AND TRIM(COALESCE(qb.test_inputs, '')) <> ''
+     AND cc.candidate_id IS NULL ${tail}`;
+
+/** Hidden-test results for one candidate's current answers, for the grader: question id → text. */
+export async function codeCheckEvidence(env: Env, candidateId: string): Promise<Map<string, string>> {
+  await ensureCodeChecks(env);
+  const rows = (await env.DB.prepare(
+    `SELECT cc.question_id, cc.passed, cc.total, cc.summary FROM code_checks cc
+       JOIN part1_answers a ON a.candidate_id = cc.candidate_id AND a.question_id = cc.question_id AND a.updated_at = cc.answer_version
+      WHERE cc.candidate_id = ?`
+  ).bind(candidateId).all<{ question_id: string; passed: number; total: number; summary: string | null }>()).results ?? [];
+  return new Map(rows.map((r) => [r.question_id,
+    `${r.passed} of ${r.total} hidden test inputs gave the same result as the model answer${r.summary ? ` (per test: ${r.summary})` : ''}.`]));
+}
+
+export async function handleCodeCheckRoute(request: Request, env: Env, path: string, who: () => Promise<string>): Promise<Response | null> {
+  if (!path.startsWith('/api/admin/code-checks')) return null;
+  await ensureCodeChecks(env);
+  await ensureTestInputsCol(env);
+  await ensureCodeLangCol(env);
+  if (path === '/api/admin/code-checks/status' && request.method === 'GET') {
+    const [p, d] = await env.DB.batch([
+      env.DB.prepare(pendingSql('COUNT(*) AS n')),
+      env.DB.prepare('SELECT COUNT(*) AS n FROM code_checks'),
+    ]);
+    return json({ pending: Number((p.results?.[0] as { n: number })?.n) || 0, done: Number((d.results?.[0] as { n: number })?.n) || 0 });
+  }
+  if (path === '/api/admin/code-checks/pending' && request.method === 'GET') {
+    const rows = (await env.DB.prepare(pendingSql(
+      'a.candidate_id AS candidateId, a.question_id AS questionId, a.updated_at AS version, a.answer_text AS code, qb.reference_answer AS reference, qb.test_inputs AS testInputs',
+      'ORDER BY a.candidate_id, a.question_id LIMIT ?'
+    )).bind(BATCH).all()).results ?? [];
+    return json({ items: rows });
+  }
+  if (path === '/api/admin/code-checks' && request.method === 'POST') {
+    const b = await request.json<{ results?: unknown }>().catch(() => ({} as { results?: unknown }));
+    if (!Array.isArray(b.results) || !b.results.length || b.results.length > 50) return json({ error: 'Send 1 to 50 results.' }, { status: 400 });
+    const by = await who();
+    const stmts = [];
+    for (const r of b.results as Record<string, unknown>[]) {
+      const passed = Number(r.passed), total = Number(r.total);
+      if (typeof r.candidateId !== 'string' || typeof r.questionId !== 'string' || typeof r.version !== 'string'
+        || !Number.isInteger(passed) || !Number.isInteger(total) || total < 1 || total > 20 || passed < 0 || passed > total) {
+        return json({ error: 'Each result needs candidateId, questionId, version, and whole numbers passed ≤ total (1 to 20).' }, { status: 400 });
+      }
+      const summary = typeof r.summary === 'string' ? r.summary.slice(0, 600) : null;
+      // Stored only for the answer as it is now (same version); a stale result is ignored.
+      stmts.push(env.DB.prepare(
+        `INSERT INTO code_checks (candidate_id, question_id, answer_version, passed, total, summary, checked_by)
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM part1_answers WHERE candidate_id = ? AND question_id = ? AND updated_at = ?)
+         ON CONFLICT (candidate_id, question_id) DO UPDATE SET answer_version = excluded.answer_version, passed = excluded.passed,
+           total = excluded.total, summary = excluded.summary, checked_by = excluded.checked_by, checked_at = datetime('now')`
+      ).bind(r.candidateId, r.questionId, r.version, passed, total, summary, by, r.candidateId, r.questionId, r.version));
+    }
+    const res = await env.DB.batch(stmts);
+    return json({ ok: true, saved: res.reduce((n, x) => n + (x.meta?.changes ? 1 : 0), 0) });
+  }
+  return null;
+}

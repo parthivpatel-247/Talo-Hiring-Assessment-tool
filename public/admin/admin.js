@@ -1688,10 +1688,81 @@ document.addEventListener('click', async (e) => {
   const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.pyrun)]; const out = $(`pyout-${b.dataset.pyrun}`);
   if (!a || !out) return;
   b.disabled = true;
-  try { await loadPyCheck(); await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output }); }
+  try {
+    await loadPyCheck();
+    const r = await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output });
+    // Keep the result for grading, like the bulk check does (only with test inputs).
+    const res = codeCheckResult(r, a.test_inputs);
+    if (res && a.answer_version && CURRENT_DETAIL.candidate && TEAM_ROLE !== 'interviewer') {
+      api('/api/admin/code-checks', { method: 'POST', body: JSON.stringify({ results: [{ candidateId: CURRENT_DETAIL.candidate.id, questionId: a.question_id, version: a.answer_version, ...res }] }) }).catch(() => {});
+    }
+  }
   catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
   finally { b.disabled = false; b.textContent = 'Run again'; }
 });
+// Auto-check on hidden tests (src/routes/admin-codecheck.ts): run each finished Python
+// answer on its question's test inputs in this browser and store passed/total, which
+// grading gives the AI as evidence.
+function codeCheckResult(r, testInputs) {
+  const total = window.TaloPyCheck.parseTests(testInputs || '').length;
+  if (!total) return null;
+  if (r.error) return { passed: 0, total, summary: r.timeout ? 'stopped after 5 seconds (endless loop?)' : `could not run: ${r.error}`.slice(0, 200) };
+  const x = r.result || {};
+  if (!x.fn) return { passed: 0, total, summary: x.loadError ? `the answer does not run: ${x.loadError}`.slice(0, 200) : 'no function found to call' };
+  const tests = x.tests || [];
+  const passed = tests.filter((t) => t.status === 'pass' || t.status === 'printed').length;
+  return { passed, total: Math.max(1, tests.length), summary: tests.map((t) => (t.status === 'error' ? `error (${String(t.error || '').slice(0, 60)})` : t.status)).join(', ').slice(0, 600) };
+}
+let codeCheckStop = false;
+async function runCodeChecks(onProgress) {
+  await loadPyCheck();
+  const seen = new Set(); let done = 0, failedPosts = 0;
+  codeCheckStop = false;
+  for (;;) {
+    if (codeCheckStop) break;
+    const { items } = await api('/api/admin/code-checks/pending');
+    const fresh = (items || []).filter((it) => !seen.has(`${it.candidateId}/${it.questionId}/${it.version}`));
+    if (!fresh.length) break;
+    fresh.forEach((it) => seen.add(`${it.candidateId}/${it.questionId}/${it.version}`));
+    // Three at a time, each in a fresh worker (no answer can affect another's run).
+    const results = [];
+    let next = 0;
+    await Promise.all(Array.from({ length: 3 }, async () => {
+      while (next < fresh.length && !codeCheckStop) {
+        const it = fresh[next++];
+        const r = await window.TaloPyCheck.run({ code: it.code, reference: it.reference || '', tests: window.TaloPyCheck.parseTests(it.testInputs) });
+        const res = codeCheckResult(r, it.testInputs);
+        if (res) results.push({ candidateId: it.candidateId, questionId: it.questionId, version: it.version, ...res });
+        done++; onProgress(done);
+      }
+    }));
+    for (let i = 0; i < results.length; i += 50) {
+      try { await api('/api/admin/code-checks', { method: 'POST', body: JSON.stringify({ results: results.slice(i, i + 50) }) }); }
+      catch { failedPosts++; }
+    }
+  }
+  return { done, failedPosts };
+}
+async function refreshCodeCheckStatus() {
+  const el = $('codecheck-status'); if (!el || IS_DOCS) return null;
+  try {
+    const s = await api('/api/admin/code-checks/status');
+    el.textContent = s.pending ? `${s.pending} Python answer${s.pending === 1 ? '' : 's'} not yet checked on hidden tests.` : (s.done ? 'Every Python answer with hidden tests is checked.' : '');
+    $('codecheck-btn').hidden = !s.pending;
+    return s;
+  } catch { return null; }
+}
+if ($('codecheck-btn')) $('codecheck-btn').addEventListener('click', async () => {
+  const btn = $('codecheck-btn'), el = $('codecheck-status');
+  if (btn.dataset.running) { codeCheckStop = true; btn.textContent = 'Stopping…'; return; }
+  btn.dataset.running = '1'; btn.textContent = 'Stop';
+  try {
+    const r = await runCodeChecks((n) => { el.textContent = `Checking code on hidden tests in this browser… ${n} done.`; });
+    el.textContent = `Checked ${r.done} answer${r.done === 1 ? '' : 's'}.${r.failedPosts ? ' Some results could not be saved; run it again.' : ''}`;
+  } catch (err) { el.textContent = err.message; }
+  finally { delete btn.dataset.running; btn.textContent = 'Check code on hidden tests'; setTimeout(refreshCodeCheckStatus, 1500); }
+});
+
 // Examples candidates can run on a Python/DSA question (Question bank, managers).
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-resave]'); if (!b) return;
@@ -2073,6 +2144,7 @@ function tabSwitchCell(c) {
 
 /* ---- Candidates + stats + analysis ---- */
 async function refreshCandidates() {
+  refreshCodeCheckStatus();
   const { candidates } = await api('/api/admin/candidates');
   allCandidates = candidates || [];
   renderCandidateTable();
@@ -2330,6 +2402,14 @@ async function refreshAnalysis() {
 // student cohort drops from many minutes to under a minute — without double-grading.
 const GRADE_WAVE = 5;
 $('analyze-btn').addEventListener('click', async () => {
+  if (!IS_DOCS && TEAM_ROLE !== 'interviewer') {
+    const st = await refreshCodeCheckStatus();
+    if (st && st.pending && confirm(`${st.pending} Python answer${st.pending === 1 ? " hasn't" : "s haven't"} been checked on the hidden tests yet. Check them first, in this browser, so grading can use the results?\n\nOK: check, then grade. Cancel: grade now.`)) {
+      const el = $('codecheck-status');
+      try { await runCodeChecks((n) => { el.textContent = `Checking code on hidden tests… ${n} done.`; }); } catch (err) { el.textContent = err.message; }
+      refreshCodeCheckStatus();
+    }
+  }
   analyzing = true;
   const btn = $('analyze-btn'); btn.disabled = true;
   try {
@@ -2708,7 +2788,7 @@ async function showDetail(id) {
   const canEdit = (part) => IS_MANAGER && !!at0[`${part}_submitted_at`];
   const answerBlockFor = (part) => (a, i) => `
     <div class="question">
-      <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.category === 'dsa' && a.code_lang && window.TaloCodeEditor ? `<span class="badge">${escapeHtml(window.TaloCodeEditor.label(a.code_lang))}</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
+      <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.category === 'dsa' && a.code_lang && window.TaloCodeEditor ? `<span class="badge">${escapeHtml(window.TaloCodeEditor.label(a.code_lang))}</span>` : ''}${a.tests_total ? `<span class="badge ${Number(a.tests_passed) === Number(a.tests_total) ? 'ok' : 'warn'}" title="Hidden tests run on this answer (in a browser) and given to the AI grader">Hidden tests ${num(a.tests_passed)}/${num(a.tests_total)}</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
         ${scorePill(a)}</div>
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       ${answerPre(a, part)}

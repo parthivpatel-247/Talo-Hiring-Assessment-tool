@@ -148,6 +148,15 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   cookies, connection to Talo (round trips and a short download), full screen, the
   camera if the photo check is on, and optionally the Python runner (13 MB). Nothing is
   saved. Linked from both sign-in pages. Code: `public/check/`.
+- **Auto-check on hidden tests** (Support): **Check code on hidden tests** (Overview,
+  Results analysis; also offered when you press Analyze) runs every finished Python
+  answer (Python questions, and DSA answers in Python) on its question's staff-only test
+  inputs, in the staff member's browser (Pyodide, a fresh sandboxed worker per answer,
+  three at a time), and stores passed/total per answer version (`code_checks`). Grading
+  gives the AI the result ("3 of 4 hidden test inputs gave the model answer's result",
+  per test) as evidence; the candidate's page shows **Hidden tests 3/4**. Running the
+  Python check on a candidate's page saves its result the same way. A changed answer
+  (Resume, Retake) needs checking again. Code: `src/routes/admin-codecheck.ts`.
 - **Similar answers** (both teams, every staff role; Overview → Similar answers): lists
   pairs or groups of candidates whose answers to the same bank question are close, with
   the answers side by side. Code is compared after dropping comments and renaming

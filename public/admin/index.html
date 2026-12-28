@@ -192,8 +192,9 @@
                 <h2>Results analysis</h2>
                 <p class="muted" id="analysis-note" style="margin:4px 0 0;font-size:13px">AI grades every submitted candidate with partial credit and records why marks were deducted.</p>
               </div>
-              <div class="r"><button id="analyze-btn" class="primary" disabled>Analyze all submissions</button></div>
+              <div class="r"><button id="codecheck-btn" class="secondary support-only" type="button" hidden>Check code on hidden tests</button><button id="analyze-btn" class="primary" disabled>Analyze all submissions</button></div>
             </div>
+            <p class="muted support-only" id="codecheck-status" style="margin:0;padding:0 20px 10px;font-size:12.5px"></p>
             <div id="analysis-status" class="notice hidden" style="margin:0;border-radius:0"></div>
           </section>
 
@@ -726,7 +727,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=86"></script>
+  <script src="/admin/admin.js?v=87"></script>
   <script src="/admin/live.js?v=6"></script>
 </body>
 </html>
