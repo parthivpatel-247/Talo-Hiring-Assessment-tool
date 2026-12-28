@@ -21,6 +21,7 @@ import { handleInsightsRoute } from './admin-insights';
 import { handleSimilarRoute } from './admin-similar';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
+import { handleSlotsAdmin, ensureSlots } from '../lib/booking';
 import { handleFunnelRoute } from './admin-funnel';
 import { handleWorkspaceSettingsRoute, workspaceBrand } from '../lib/workspace-settings';
 import { ensureHandoffTable, handleInterviewToolAdmin } from '../lib/interview-tool';
@@ -785,6 +786,10 @@ export async function handleAdminRoute(
       tags: [...tagCount.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([tag, n]) => ({ tag, n })),
     });
   }
+
+  // Interview slots and booking links (both teams). See lib/booking.ts.
+  const slotsRes = await handleSlotsAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
+  if (slotsRes) return slotsRes;
 
   // Auto-check on hidden tests: answers to check, and the results (run in the browser). See admin-codecheck.ts.
   const codeCheckRes = await handleCodeCheckRoute(request, env, path, () => adminWho(mainEnv, request));
@@ -1692,7 +1697,9 @@ export async function handleAdminRoute(
     await ensurePipeline(env);
     await ensureHandoffTable(env);
     await ensureCodeChecks(env);
+    await ensureSlots(env);
     await env.DB.batch([
+      env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id), // the slot stays, free again
       env.DB.prepare('DELETE FROM code_checks WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM interview_handoffs WHERE candidate_id = ?').bind(id),
       env.DB.prepare('DELETE FROM candidate_stage_log WHERE candidate_id = ?').bind(id),

@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.10.0 · Dec 2026
+
+- **Interview slot booking:** managers add slots; shortlisted candidates get a private
+  link to pick, change or cancel a time; booking moves them to Interview and emails both
+  sides.
+
 ## v1.9.9 · Dec 2026
 
 - **Topic tags and paper rules:** tag questions by topic and difficulty, and set rules

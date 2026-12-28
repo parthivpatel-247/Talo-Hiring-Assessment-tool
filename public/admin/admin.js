@@ -2209,6 +2209,7 @@ function tabSwitchCell(c) {
 /* ---- Candidates + stats + analysis ---- */
 async function refreshCandidates() {
   refreshCodeCheckStatus();
+  loadSlots();
   const { candidates } = await api('/api/admin/candidates');
   allCandidates = candidates || [];
   renderCandidateTable();
@@ -2734,6 +2735,56 @@ if ($('bulk-bar')) {
   });
 }
 
+// Interview slots (Overview) and booking links (candidate page). src/lib/booking.ts.
+let SLOTS = null;
+const slotWhen = (iso, min) => `${new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} · ${num(min)} min`;
+async function loadSlots() {
+  const box = $('slot-list'); if (!box) return;
+  try { SLOTS = await api('/api/admin/slots'); } catch { return; }
+  const upcoming = SLOTS.slots.filter((s) => Date.parse(s.starts_at) > Date.now() - 3600_000);
+  box.innerHTML = upcoming.length ? `<div class="table-wrap"><table class="mini"><thead><tr><th>When</th><th>Interviewer</th><th>Place</th><th>Booked by</th><th></th></tr></thead><tbody>${upcoming.map((s) => `<tr>
+      <td>${escapeHtml(slotWhen(s.starts_at, s.minutes))}</td><td>${escapeHtml(s.interviewer || '—')}</td>
+      <td>${s.place ? (/^https:\/\//i.test(s.place) ? `<a href="${escapeHtml(s.place)}" target="_blank" rel="noopener noreferrer">link</a>` : escapeHtml(s.place)) : '—'}</td>
+      <td>${s.candidate_id ? `<button class="linkish" type="button" data-slot-view="${escapeHtml(s.candidate_id)}">${escapeHtml(s.candidate_name || s.candidate_email || s.candidate_id)}</button>` : '<span class="muted">free</span>'}</td>
+      <td>${IS_MANAGER ? `<button class="ghost sm" type="button" data-slot-del="${escapeHtml(s.id)}">Remove</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="muted" style="margin:0;font-size:13px">No upcoming slots.</p>';
+}
+if ($('slot-add')) {
+  $('slot-add').addEventListener('click', async () => {
+    const st = $('slot-status'), v = $('slot-start').value;
+    if (!v) { st.textContent = 'Pick when the first slot starts.'; return; }
+    try {
+      const r = await api('/api/admin/slots', { method: 'POST', body: JSON.stringify({ startsAt: new Date(v).toISOString(), minutes: Number($('slot-min').value), count: Number($('slot-count').value), interviewer: $('slot-who').value, place: $('slot-place').value }) });
+      st.textContent = `Added ${r.added} slot${r.added === 1 ? '' : 's'}.`; loadSlots();
+    } catch (err) { st.textContent = err.message; }
+  });
+  $('slot-list').addEventListener('click', async (e) => {
+    const v = e.target.closest('[data-slot-view]'); if (v) { showDetail(v.dataset.slotView); return; }
+    const d = e.target.closest('[data-slot-del]'); if (!d) return;
+    if (!confirm('Remove this slot? If someone booked it, they are told by email (if set up) and can pick another time.')) return;
+    try { await api(`/api/admin/slots/${encodeURIComponent(d.dataset.slotDel)}`, { method: 'DELETE' }); loadSlots(); } catch (err) { alert(err.message); }
+  });
+}
+async function loadDetailBooking(id, c) {
+  const box = $('detail-booking'); if (!box) return;
+  if (!c || c.status !== 'shortlisted') { box.innerHTML = ''; return; }
+  if (!SLOTS) await loadSlots();
+  const mine = SLOTS && SLOTS.slots.find((s) => s.candidate_id === id);
+  box.innerHTML = `<div class="kv"><span class="k">Interview time</span><span class="tool-line">${mine ? `<strong>${escapeHtml(slotWhen(mine.starts_at, mine.minutes))}</strong>${mine.interviewer ? ` <span class="muted">with ${escapeHtml(mine.interviewer)}</span>` : ''}` : '<span class="muted">Not booked</span>'}
+    ${IS_MANAGER ? `<button class="secondary sm" type="button" id="booking-copy">Copy booking link</button>${SLOTS && SLOTS.email ? '<button class="secondary sm" type="button" id="booking-send">Email booking link</button>' : ''}` : ''}</span></div>
+    <p class="muted" id="booking-status" style="font-size:12px;margin:-2px 0 6px"></p>`;
+  const make = async (send) => {
+    const st = $('booking-status');
+    try {
+      const r = await api(`/api/admin/candidates/${encodeURIComponent(id)}/booking-link`, { method: 'POST', body: JSON.stringify({ send }) });
+      if (!send) { try { await navigator.clipboard.writeText(r.link); st.textContent = `Copied. Works until ${new Date(r.expiresAt).toLocaleDateString()}.`; } catch { st.textContent = r.link; } }
+      else st.textContent = r.emailed ? 'Emailed.' : 'The email could not be sent; copy the link instead.';
+    } catch (err) { st.textContent = err.message; }
+  };
+  if ($('booking-copy')) $('booking-copy').addEventListener('click', () => make(false));
+  if ($('booking-send')) $('booking-send').addEventListener('click', () => make(true));
+}
+
 // Hiring board: shortlisted candidates in columns by stage (follows the College filter).
 let boardView = false;
 const BOARD_COLS = [['shortlisted', 'Shortlisted'], ['interview', 'Interview'], ['offer', 'Offer'], ['hired', 'Hired'], ['closed', 'Closed']];
@@ -2830,7 +2881,7 @@ let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
   CURRENT_DETAIL = data;
-  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); }, 0); // after the page below is drawn
+  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); loadDetailBooking(id, data.candidate); }, 0); // after the page below is drawn
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -2891,6 +2942,7 @@ async function showDetail(id) {
         <div class="kv"><span class="k">College</span><span>${escapeHtml(c.college || '—')}</span></div>
         <div class="kv"><span class="k">Status</span><span><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span></span></div>
         <div id="detail-stage"></div>
+        <div id="detail-booking"></div>
         <div id="detail-tool"></div>
         ${totalHtml}
         <div class="kv"><span class="k">Skills</span><span>${(c.skills || []).map(escapeHtml).join(', ') || '—'}</span></div>

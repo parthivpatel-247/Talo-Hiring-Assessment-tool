@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Talo — Pick your interview time</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('talo-theme') || 'light'; }
+    catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=24" />
+  <link rel="stylesheet" href="/book/book.css?v=1" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <main class="wrap">
+    <section class="card hero">
+      <h1 class="hero-title">Pick your interview time</h1>
+      <p class="hero-sub" id="book-hello">Loading…</p>
+      <div id="book-current"></div>
+      <div id="book-slots" aria-live="polite"></div>
+      <div class="notice hidden" id="book-msg" role="status"></div>
+      <p class="footnote">Times are shown in your computer's time zone (<span id="book-tz"></span>). You can change or cancel up to 2 hours before. This page is only for you: don't share the link.</p>
+    </section>
+  </main>
+  <script src="/book/book.js?v=1"></script>
+</body>
+</html>

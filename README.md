@@ -148,6 +148,15 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   cookies, connection to Talo (round trips and a short download), full screen, the
   camera if the photo check is on, and optionally the Python runner (13 MB). Nothing is
   saved. Linked from both sign-in pages. Code: `public/check/`.
+- **Interview slot booking** (both teams): managers add interview slots on the
+  Overview (start, length, how many back to back, interviewer, place or meeting link);
+  on a shortlisted candidate's page, **Copy / Email booking link** gives them a private
+  link (`/book/#t=…`, signed, 14 days) to pick a free slot, change it or cancel (up to
+  2 hours before). Booking moves them to Interview and emails the candidate and an
+  interviewer given as an email address (if email is set up). Removing a booked slot
+  tells the candidate. Times are stored in UTC, shown in each viewer's time zone, and
+  in emails in `TIME_ZONE` (default Asia/Kolkata). Code: `src/lib/booking.ts`,
+  `public/book/`.
 - **Topic tags and paper rules** (Support, Part 1): questions carry a difficulty and up
   to 8 topic tags (set when adding, in the question's View, or in Bulk import as
   `tags`). **Resumes → Paper rules** sets constraints inside Assessment length, e.g.

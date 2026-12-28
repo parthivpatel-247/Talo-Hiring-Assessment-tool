@@ -108,6 +108,10 @@ Button and card names below are as they appear on the page.
    On the candidate's page, the stage's email (**Interview invite** with the time and
    link you type, **Offer**, **Not selected**) is a Preview and Send away; edit their
    text in Overview → Emails to candidates.
+   To let candidates choose their own interview time, add **Interview slots** on the
+   Overview, then use **Email booking link** (or **Copy booking link**) on each
+   shortlisted candidate's page; they pick, change or cancel a time themselves, and
+   booking moves them to Interview.
    If the interview tool is connected, **Send to the interview tool** on their page
    invites them to a video interview and shows its result there when it's done.
    Everything about a candidate, stages included, is deleted after the retention period
