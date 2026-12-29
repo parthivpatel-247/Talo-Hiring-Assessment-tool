@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 
-const ctx = { window: {} };
+const ctx = { window: {}, btoa, atob };
 vm.runInNewContext(readFileSync(new URL('../public/admin/similar.js', import.meta.url), 'utf8'), ctx);
 const { run, shingles } = ctx.window.TaloSimilar;
 
@@ -47,4 +47,18 @@ const crowd = names.map((v, i) => ({ c: `b${i}`, q: 'q1', t: brute(v, ['t', 'tar
 const rare = own[1], rareCopy = own[1].replace(/a2/g, 'pairs_sorted').replace(/\blo\b/g, 'left').replace(/\bhi\b/g, 'right');
 const r2 = run({ questions: data.questions, answers: [...crowd, { c: 'x1', q: 'q1', t: rare }, { c: 'x2', q: 'q1', t: rareCopy }, { c: 'x3', q: 'q1', t: own[2] }] }, { min: 0.6 }).rows.map(key);
 assert.equal(JSON.stringify(r2), JSON.stringify(['x1+x2']), 'only the copied unusual answer: ' + r2);
+// Past drives: this drive's fingerprints are made; a later drive's renamed copy of an unusual answer matches one, a different answer doesn't.
+const { signature, sigSimilarity } = ctx.window.TaloSimilar;
+const drive1 = run({ questions: data.questions, answers: [...crowd, { c: 'x1', q: 'q1', t: rare }, { c: 'x3', q: 'q1', t: own[2] }] }, { min: 0.6 });
+const p1 = drive1.prints.find((p) => p.c === 'x1');
+assert.ok(p1 && /^[A-Za-z0-9+/]{342}==$/.test(p1.sig), 'fingerprint made: ' + (p1 && p1.sig));
+assert.ok(!drive1.prints.some((p) => /^b/.test(p.c)), 'the standard brute force is too common to fingerprint');
+const past = drive1.prints.map((p) => ({ q: p.q, sig: p.sig, label: 'IIT · 2026-12', at: '2026-12-01' }));
+const drive2 = run({ questions: data.questions, answers: [...crowd, { c: 'y1', q: 'q1', t: rareCopy }, { c: 'y2', q: 'q1', t: own[0] }], past }, { min: 0.6 });
+const pastRows = drive2.rows.filter((r) => r.past);
+assert.equal(JSON.stringify(pastRows.map((r) => r.members[0])), JSON.stringify(['y1']), 'renamed copy of a past answer found: ' + JSON.stringify(pastRows));
+assert.equal(pastRows[0].past.label, 'IIT · 2026-12');
+assert.equal(sigSimilarity(signature(['a', 'b', 'c']), signature(['a', 'b', 'c'])), 1);
+assert.ok(sigSimilarity(signature(['a', 'b', 'c', 'd']), signature(['w', 'x', 'y', 'z'])) < 0.2);
+
 console.log('Similar answers OK.');

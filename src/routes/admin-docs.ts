@@ -1,4 +1,5 @@
 import { ensureSlots } from '../lib/booking';
+import { PRINT_DAYS } from './admin-similar';
 import { ensureFeedback } from '../lib/feedback';
 import { ensureRatings } from '../lib/rating';
 import { ensureCodeChecks } from './admin-codecheck';
@@ -647,6 +648,11 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
   const tables = (['answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
+    // Answer fingerprints (copy check against past drives): the link to the candidate goes; the fingerprint stays for PRINT_DAYS.
+    ...(have.has('answer_prints') ? [
+      env.DB.prepare(`UPDATE answer_prints SET candidate_id = NULL WHERE candidate_id IN (${sub})`).bind(age),
+      env.DB.prepare('DELETE FROM answer_prints WHERE julianday(created_at) < julianday(\'now\') - ?').bind(PRINT_DAYS),
+    ] : []),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),
     env.DB.prepare("DELETE FROM admin_sessions WHERE expires_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"),
     // The activity log keeps snapshots of deleted candidates; it follows the same

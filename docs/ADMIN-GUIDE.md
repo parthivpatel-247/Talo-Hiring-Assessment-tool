@@ -116,8 +116,10 @@ Button and card names below are as they appear on the page.
    and grading again never overwrites a manual mark.
 3. **Check for copying.** **Overview → Similar answers → Check all answers** lists
    candidates whose answers to the same question are close (code even with names
-   changed), with the answers side by side. Read them before deciding anything: a
-   match is a reason to look, not proof.
+   changed), with the answers side by side, and answers close to one from an
+   **earlier drive** (only a fingerprint of the old answer is kept, so run this once
+   per drive). Read them before deciding anything: a match is a reason to look, not
+   proof.
    On a Support answer, **Typing replay** shows how it was written, edit by edit; a
    large block of text appearing at once is marked.
 4. **Decide.** **Shortlist** or **Reject**, one at a time or many: tick candidates (or

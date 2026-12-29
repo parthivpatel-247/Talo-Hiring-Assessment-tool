@@ -27,6 +27,7 @@ whoever owns privacy at Hevo review it before anything is published to students.
 | Feedback written for them (summary, strengths, what to work on, a level per section), who wrote or edited it, and when it was emailed | AI from their graded answers, edited by the team | 15 days |
 | Their rating of the test (1–5) and comment, if they gave one | the candidate, after submitting | 15 days |
 | How each Part 1 answer was typed (edits every few seconds), on the Support test | the test page | 15 days, with the answer |
+| A fingerprint of each distinctive answer (64 numbers from which the answer can't be rebuilt), the question, the college and the month | made when staff run Similar answers | linked to the candidate for 15 days; then only the fingerprint, question, college and month are kept, for 2 years, to spot answers reused in later drives (no name, email or answer) |
 | Hiring stage after shortlisting (Interview, Offer, Hired, Not selected, Withdrew), who moved them, when, and the team's note | the team | 15 days |
 
 **How the 15 days work.** Every night (03:00 UTC) Talo deletes every candidate whose

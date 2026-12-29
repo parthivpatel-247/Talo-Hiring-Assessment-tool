@@ -249,6 +249,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   answers (`/api/admin/similar`, 4 queries); the comparing happens in the staff
   member's browser (`public/admin/similar.js`), because the Workers Free plan allows
   about 10 ms of CPU per request. A pointer for a person, never proof.
+  **Against past drives:** after each comparison the browser saves a fingerprint of every
+  distinctive answer (a MinHash of its own pieces, 64 numbers; the answer can't be
+  rebuilt from it) in `answer_prints`. While the candidate exists it is linked to them;
+  the 15-day clean-up removes the link and keeps the fingerprint, question and a label
+  (college and month) for 2 years (`PRINT_DAYS`); deleting a candidate by hand deletes
+  theirs. Later comparisons list answers at least 70% like an earlier drive's as **Past
+  drive · 85%** (the earlier answer itself isn't kept).
 - **Bulk actions** (both teams; any staff role except Interviewer): tick candidates in
   the list (or **select the top N by total** in the current view), then **Shortlist**,
   **Reject** or **Move to stage** in one go, after a confirm naming them. Same rules as

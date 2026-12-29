@@ -1974,7 +1974,7 @@ document.addEventListener('click', async (e) => {
 let SIMILAR = null; // { data, rows } from the last run
 function loadSimilarJs() {
   if (window.TaloSimilar) return Promise.resolve();
-  return new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = '/admin/similar.js?v=3'; s.onload = resolve; s.onerror = () => reject(new Error('Could not load the comparison.')); document.head.appendChild(s); });
+  return new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = '/admin/similar.js?v=4'; s.onload = resolve; s.onerror = () => reject(new Error('Could not load the comparison.')); document.head.appendChild(s); });
 }
 function renderSimilar() {
   const out = $('similar-out'); if (!out || !SIMILAR) return;
@@ -1982,15 +1982,19 @@ function renderSimilar() {
   const cand = new Map(data.candidates.map((c) => [c.id, c]));
   const qs = new Map(data.questions.map((q) => [q.id, q]));
   const sameCollege = $('similar-same-college').checked;
-  const shown = rows.filter((r) => !sameCollege || new Set(r.members.map((m) => (cand.get(m) || {}).college || '')).size === 1);
+  const shown = rows.filter((r) => r.past || !sameCollege || new Set(r.members.map((m) => (cand.get(m) || {}).college || '')).size === 1);
   const who = (id) => { const c = cand.get(id) || {}; return `<button class="linkish" type="button" data-similar-view="${escapeHtml(id)}">${escapeHtml(c.name || c.email || id)}</button>${c.college ? ` <span class="muted">(${escapeHtml(c.college)})</span>` : ''}`; };
   const answerOf = (qid, cid) => data.answers.find((a) => a.q === qid && a.c === cid) || { t: '' };
   const pre = (q, a) => { const l = q && window.TaloCodeEditor && !IS_DOCS ? answerLangOf({ category: q.category, code_lang: a.lang }) : null;
     return l ? `<pre class="softpre codepre">${window.TaloCodeEditor.highlight(a.t, l)}</pre>` : `<pre class="softpre">${escapeHtml(a.t)}</pre>`; };
   if (!shown.length) { out.innerHTML = `<p class="muted" style="margin:0">No close pairs${sameCollege ? ' within a college' : ''} among ${num(compared)} answers long enough to compare.</p>`; return; }
-  out.innerHTML = `<p class="muted" style="margin:0 0 8px;font-size:13px">${num(shown.length)} pair${shown.length === 1 ? '' : 's'} or group${shown.length === 1 ? '' : 's'} among ${num(compared)} answers compared.</p>
+  const pastN = shown.filter((r) => r.past).length;
+  out.innerHTML = `<p class="muted" style="margin:0 0 8px;font-size:13px">${num(shown.length - pastN)} pair${shown.length - pastN === 1 ? '' : 's'} or group${shown.length - pastN === 1 ? '' : 's'} among ${num(compared)} answers compared${SIMILAR.pastCount ? `; ${num(pastN)} close to an answer from an earlier drive (${num(SIMILAR.pastCount)} kept)` : ''}.</p>
     <div class="table-wrap"><table class="mini simtable"><thead><tr><th>Question</th><th>Candidates</th><th>Match</th><th></th></tr></thead><tbody>${shown.slice(0, 300).map((r, i) => {
       const q = qs.get(r.q);
+      if (r.past) return `<tr><td title="${escapeHtml(q ? q.prompt : '')}">${q ? `${escapeHtml(q.category.toUpperCase())}${Number(q.part) === 2 ? ' · Part 2' : ''}` : ''}<div class="muted" style="font-size:11.5px">${escapeHtml(q ? q.prompt.slice(0, 70) : '')}</div></td>
+        <td>${r.members.map(who).join('<br>')}<br><span class="muted">and an earlier drive: ${escapeHtml(r.past.label || 'unknown')}</span></td><td><span class="pill ${r.score >= 0.85 ? 'danger' : 'warn'}" title="Close to an answer from an earlier drive. Only its fingerprint is kept, not the answer.">Past drive · ${Math.round(r.score * 100)}%</span></td>
+        <td><details><summary>Answer</summary><div class="simcmp"><div><strong>${escapeHtml((cand.get(r.members[0]) || {}).name || r.members[0])}</strong>${pre(q, answerOf(r.q, r.members[0]))}</div><div class="muted" style="font-size:12.5px">The earlier answer isn't kept (only a fingerprint of it), so it can't be shown. Ask the candidate to walk you through theirs.</div></div></details></td></tr>`;
       const label = r.identical ? `<span class="pill ${r.standard ? 'warn' : 'danger'}" title="${r.standard ? 'The same text, but written the common way: could be coincidence' : 'The same text apart from spacing and comments'}">Identical${r.standard ? ' (common solution)' : ''}${r.members.length > 2 ? ` · ${r.members.length} candidates` : ''}</span>` : `<span class="pill ${r.score >= 0.85 ? 'danger' : 'warn'}">${Math.round(r.score * 100)}%</span>`;
       return `<tr><td title="${escapeHtml(q ? q.prompt : '')}">${q ? `${escapeHtml(q.category.toUpperCase())}${Number(q.part) === 2 ? ' · Part 2' : ''}` : ''}<div class="muted" style="font-size:11.5px">${escapeHtml(q ? q.prompt.slice(0, 70) : '')}</div></td>
         <td>${r.members.map(who).join('<br>')}</td><td>${label}</td>
@@ -2006,9 +2010,15 @@ if ($('similar-run')) {
       out.innerHTML = '<p class="muted" style="margin:0">Comparing…</p>';
       await new Promise((r) => setTimeout(r, 20));
       const t0 = performance.now();
-      const res = window.TaloSimilar.run(data, { min: 0.6 });
-      SIMILAR = { data, rows: res.rows, compared: res.compared, ms: Math.round(performance.now() - t0) };
+      const res = window.TaloSimilar.run(data, { min: 0.6, pastMin: 0.7 });
+      SIMILAR = { data, rows: res.rows, compared: res.compared, ms: Math.round(performance.now() - t0), pastCount: (data.past || []).length };
       renderSimilar();
+      // Keep this drive's fingerprints for comparing with later drives (not for interviewers).
+      if (TEAM_ROLE !== 'interviewer' && res.prints && res.prints.length) {
+        for (let i = 0; i < res.prints.length; i += 100) {
+          try { await api('/api/admin/similar/prints', { method: 'POST', body: JSON.stringify({ prints: res.prints.slice(i, i + 100) }) }); } catch { break; }
+        }
+      }
     } catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
     finally { btn.disabled = false; btn.textContent = 'Check again'; }
   });

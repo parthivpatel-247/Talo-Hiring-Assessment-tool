@@ -1734,7 +1734,7 @@ export async function handleAdminRoute(
     // touched (one look-up instead of creating each table first), which keeps a delete
     // well inside the Free plan's 50 statements per request.
     const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-    const byCandidate = ['candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
+    const byCandidate = ['answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
       'answer_replays', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'attempts'];
     await env.DB.batch([
       ...(have.has('interview_slots') ? [env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id)] : []), // the slot stays, free again

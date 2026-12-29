@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.6 · Dec 2026
+
+- **Copy check against past drives:** Similar answers now also lists answers close to one
+  from an earlier drive. Only a fingerprint of each answer (not the answer) is kept after
+  the 15-day clean-up, for 2 years, with the college and month.
+
 ## v1.11.5 · Dec 2026
 
 - **Typing replay (Support, Part 1):** see how an answer was written, edit by edit, with
