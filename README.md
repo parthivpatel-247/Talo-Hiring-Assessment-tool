@@ -160,6 +160,12 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   A candidate who comes early is told when it opens. **Extra time** on a candidate's
   page (+10% to +100%, column `candidates.extra_time_pct`) lengthens the clock and the
   hard end time of each part they start. Code: `src/lib/schedule.ts`.
+- **Candidate feedback** (both teams): after grading, a manager has the AI write short
+  feedback per candidate (summary, what went well, what to work on, a level per section:
+  Strong / Good / Developing / Needs work), edits it, and copies or emails a private
+  link (`/feedback/#t=…`, signed, 30 days). The candidate page never shows marks,
+  answers, rubrics or model answers. Bulk: **Overview → Write feedback for graded**.
+  Code: `src/lib/feedback.ts`, `public/feedback/`.
 - **Interview slot booking** (both teams): managers add interview slots on the
   Overview (start, length, how many back to back, interviewer, place or meeting link);
   on a shortlisted candidate's page, **Copy / Email booking link** gives them a private

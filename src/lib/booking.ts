@@ -42,26 +42,32 @@ export async function ensureSlots(env: Env): Promise<void> {
 }
 
 const b64u = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-async function sign(env: Env, text: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(`${env.SESSION_SECRET}::booking`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+async function sign(env: Env, text: string, purpose = 'booking'): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(`${env.SESSION_SECRET}::${purpose}`), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return b64u(new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)))).slice(0, 32);
 }
 function teamOf(env: Env): TeamId { return isTeamId(env.TEAM_ID) ? env.TEAM_ID : env.TEAM === 'docs' ? 'writers' : 'support'; }
 
 export async function bookingToken(env: Env, candidateId: string): Promise<{ token: string; expiresAt: string }> {
-  const exp = Math.floor(Date.now() / 1000) + LINK_DAYS * 86400;
+  return signedToken(env, candidateId, 'booking', LINK_DAYS);
+}
+const readToken = (env: Env, token: unknown) => readSignedToken(env, token, 'booking');
+
+/** A private candidate link token for one purpose ('booking', 'feedback'): signed, not stored. */
+export async function signedToken(env: Env, candidateId: string, purpose: string, days: number): Promise<{ token: string; expiresAt: string }> {
+  const exp = Math.floor(Date.now() / 1000) + days * 86400;
   const body = `${teamOf(env)}.${candidateId}.${exp}`;
-  return { token: `${body}.${await sign(env, body)}`, expiresAt: new Date(exp * 1000).toISOString() };
+  return { token: `${body}.${await sign(env, body, purpose)}`, expiresAt: new Date(exp * 1000).toISOString() };
 }
 
 /** The candidate a token names (team environment and id), or null. */
-async function readToken(env: Env, token: unknown): Promise<{ tenv: Env; candidateId: string } | null> {
+export async function readSignedToken(env: Env, token: unknown, purpose: string): Promise<{ tenv: Env; candidateId: string } | null> {
   if (typeof token !== 'string' || token.length > 300) return null;
   const parts = token.split('.');
   if (parts.length !== 4) return null;
   const [team, id, exp, mac] = parts;
   if (!isTeamId(team) || !/^[\w-]{1,80}$/.test(id) || !/^\d{9,11}$/.test(exp) || Number(exp) < Date.now() / 1000) return null;
-  const want = await sign(env, `${team}.${id}.${exp}`);
+  const want = await sign(env, `${team}.${id}.${exp}`, purpose);
   if (want.length !== mac.length) return null;
   let d = 0; for (let i = 0; i < want.length; i++) d |= want.charCodeAt(i) ^ mac.charCodeAt(i);
   if (d !== 0) return null;

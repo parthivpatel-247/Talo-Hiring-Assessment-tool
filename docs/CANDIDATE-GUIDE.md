@@ -95,6 +95,8 @@ Pauses can add up to about 10 minutes in all; after that the test closes.
 
 The hiring team reviews every answer; AI helps with marking, and people make the
 decisions. We'll get in touch with the next steps by [date or "within a week"].
+You may also get a private link to written feedback on how you did, with what to work
+on next.
 
 Your resume and answers are kept only for the hiring process and deleted after 15 days.
 [Optional: link to your privacy notice.]

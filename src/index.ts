@@ -1,4 +1,5 @@
 import { handleBookingPublic, ensureSlots } from './lib/booking';
+import { handleFeedbackPublic, ensureFeedback } from './lib/feedback';
 import { ensureCodeChecks } from './routes/admin-codecheck';
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
@@ -63,6 +64,10 @@ export default {
       // A shortlisted candidate picking an interview time (/book/#t=…). See lib/booking.ts.
       if (path === '/api/booking') {
         return await handleBookingPublic(request, env);
+      }
+      // A candidate reading their feedback (/feedback/#t=…). See lib/feedback.ts.
+      if (path === '/api/feedback') {
+        return await handleFeedbackPublic(request, env);
       }
       // Results from the interview tool (ScreenAI), signed with a shared secret.
       if (path === '/api/integrations/interview-tool/result') {
@@ -160,7 +165,8 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
   await ensureHandoffTable(env);
   await ensureCodeChecks(env);
   await ensureSlots(env);
-  const tables = ['interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  await ensureFeedback(env);
+  const tables = ['candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

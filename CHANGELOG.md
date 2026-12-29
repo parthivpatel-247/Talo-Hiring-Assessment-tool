@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.10.3 · Dec 2026
+
+- **Candidate feedback:** AI-written feedback per graded candidate, editable, and shared
+  as a private page they can print. It shows levels, never marks.
+
 ## v1.10.2 · Dec 2026
 
 - **Test schedule:** set when the test opens and closes, and it happens by itself.

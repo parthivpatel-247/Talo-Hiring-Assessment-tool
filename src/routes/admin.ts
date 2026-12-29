@@ -20,6 +20,7 @@ import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
 import { handleSimilarRoute } from './admin-similar';
 import { handleProctorRoute } from './admin-proctor';
+import { handleFeedbackAdmin } from '../lib/feedback';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
 import { handleSlotsAdmin, ensureSlots } from '../lib/booking';
@@ -792,6 +793,10 @@ export async function handleAdminRoute(
   // Test room: who is in the test now, and more time (both teams). See admin-proctor.ts.
   const proctorRes = await handleProctorRoute(request, env, path, role, audit);
   if (proctorRes) return proctorRes;
+
+  // Feedback for candidates after results (both teams). See lib/feedback.ts.
+  const feedbackRes = await handleFeedbackAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
+  if (feedbackRes) return feedbackRes;
 
   // Interview slots and booking links (both teams). See lib/booking.ts.
   const slotsRes = await handleSlotsAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
@@ -1709,6 +1714,8 @@ export async function handleAdminRoute(
     await ensureHandoffTable(env);
     await ensureCodeChecks(env);
     await ensureSlots(env);
+    // Feedback, if any was ever written (the table may not exist yet: nothing to delete then).
+    await env.DB.prepare('DELETE FROM candidate_feedback WHERE candidate_id = ?').bind(id).run().catch(() => {});
     await env.DB.batch([
       env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id), // the slot stays, free again
       env.DB.prepare('DELETE FROM code_checks WHERE candidate_id = ?').bind(id),

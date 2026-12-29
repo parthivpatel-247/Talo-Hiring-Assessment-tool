@@ -1,0 +1,18 @@
+/* Candidate feedback page (/feedback/) */
+.fb, .fb #fb-body, .fb .fb-summary, .fb h2, .fb ul, .fb li { text-align: left; }
+.fb .hero-title, .fb .hero-sub { text-align: center; }
+.fb-summary { font-size: 1.02rem; line-height: 1.6; margin: 18px 0; }
+.fb h2 { font-size: 1.05rem; margin: 22px 0 8px; }
+.fb ul { margin: 0; padding-left: 20px; line-height: 1.6; }
+.fb-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.fb-sec { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.fb-level { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 20px; white-space: nowrap; }
+.fb-level.l-strong { background: #dcfce7; color: #166534; }
+.fb-level.l-good { background: #dbeafe; color: #1e40af; }
+.fb-level.l-developing { background: #fef3c7; color: #92400e; }
+.fb-level.l-needs { background: #fee2e2; color: #991b1b; }
+.fb-actions { margin-top: 18px; text-align: center; }
+@media print {
+  .ambient, .fb-actions, .footnote { display: none !important; }
+  .card { box-shadow: none !important; border: 0 !important; }
+}

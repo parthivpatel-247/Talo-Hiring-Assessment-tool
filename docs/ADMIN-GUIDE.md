@@ -130,15 +130,21 @@ Button and card names below are as they appear on the page.
    invites them to a video interview and shows its result there when it's done.
    Everything about a candidate, stages included, is deleted after the retention period
    (15 days by default): export before then if the hiring runs longer.
-5. **Hiring funnel** (left menu) shows how many reached each step, by college, and how
+5. **Send feedback** (optional). **Overview → Write feedback for graded** has the AI
+   write short feedback for every graded candidate: a summary, what went well, what to
+   work on, and a level for each section (Strong, Good, Developing, Needs work). Nothing
+   is sent yet. Read and edit it on each candidate's page, then **Copy link** or
+   **Email link**. The candidate's private page (30 days) never shows marks, answers or
+   model answers. Remove it to end the link.
+6. **Hiring funnel** (left menu) shows how many reached each step, by college, and how
    long candidates wait at each stage; **Export CSV** gives the table.
-6. **Export.** **Export summary** (one row per student) or **Export full detail** (one
+7. **Export.** **Export summary** (one row per student) or **Export full detail** (one
    row per answer), filtered by college and status if you like.
-7. **Look after the bank.** **Question bank → Question insights** shows which
+8. **Look after the bank.** **Question bank → Question insights** shows which
    questions were very easy, very hard, or didn't separate strong candidates from
    weak ones, and the results by college. Reword or retire the flagged ones before the
    next drive.
-8. **Save what you need within 15 days.** Talo deletes each student, their resume,
+9. **Save what you need within 15 days.** Talo deletes each student, their resume,
    answers, marks and the related Activity log entries 15 days after the resume was
    uploaded. Export before then. See `docs/PRIVACY.md`.
 

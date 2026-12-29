@@ -883,3 +883,9 @@ tr.room-off { background: color-mix(in srgb, var(--danger) 6%, transparent); }
 .sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px 16px; }
 .sched-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .extra-row select { margin-right: 6px; }
+.fb-box { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+.fb-levels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.fb-field { display: block; font-size: 12.5px; color: var(--muted); margin: 6px 0; }
+.fb-field textarea { display: block; width: 100%; margin-top: 4px; font-size: 13.5px; color: var(--ink); }
+.fb-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 720px) { .fb-cols { grid-template-columns: 1fr; } }

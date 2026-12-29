@@ -2811,6 +2811,77 @@ if ($('slot-add')) {
     try { await api(`/api/admin/slots/${encodeURIComponent(d.dataset.slotDel)}`, { method: 'DELETE' }); loadSlots(); } catch (err) { alert(err.message); }
   });
 }
+// Feedback for the candidate after results (lib/feedback.ts): written by AI from their
+// graded answers, editable, shared through a private link. Never marks.
+async function loadDetailFeedback(id, c) {
+  const box = $('detail-feedback'); if (!box) return;
+  if (!c || !['evaluated', 'shortlisted', 'rejected'].includes(c.status)) { box.innerHTML = ''; return; }
+  let d;
+  try { d = await api(`/api/admin/candidates/${encodeURIComponent(id)}/feedback`); } catch { box.innerHTML = ''; return; }
+  const r = d.report;
+  const lines = (a) => escapeHtml((a || []).join('\n'));
+  const meta = r ? `Written ${new Date(d.writtenAt).toLocaleString()}${d.editedAt ? ` · edited by ${escapeHtml(d.editedBy || '')}` : ''}${d.sentAt ? ` · emailed ${new Date(d.sentAt).toLocaleDateString()}` : ''}` : '';
+  const levels = r && r.sections && r.sections.length ? `<div class="fb-levels">${r.sections.map((s) => `<span class="pill muted">${escapeHtml(s.name)}: ${escapeHtml(s.level)}</span>`).join(' ')}</div>` : '';
+  if (!IS_MANAGER) {
+    box.innerHTML = r ? `<div class="fb-box"><div class="kv"><span class="k">Feedback</span><span>${escapeHtml(r.summary)}</span></div>${levels}</div>` : '';
+    return;
+  }
+  box.innerHTML = `<div class="fb-box"><div class="kv"><span class="k">Feedback</span><span class="tool-line">
+      <button class="secondary sm" type="button" id="fb-write">${r ? 'Write again' : 'Write feedback'}</button>
+      ${r ? `<button class="secondary sm" type="button" id="fb-copy">Copy link</button>${d.email ? '<button class="secondary sm" type="button" id="fb-send">Email link</button>' : ''}<button class="secondary sm" type="button" id="fb-del">Remove</button>` : ''}
+      <span class="muted" id="fb-status" style="font-size:12px">${r ? meta : 'AI writes a summary, what went well and what to work on from their graded answers. You can edit it before sharing; it never shows marks or answers.'}</span></span></div>
+    ${r ? `${levels}<label class="fb-field">Summary<textarea id="fb-summary" rows="3">${escapeHtml(r.summary)}</textarea></label>
+    <div class="fb-cols"><label class="fb-field">What went well (one per line)<textarea id="fb-strengths" rows="4">${lines(r.strengths)}</textarea></label>
+    <label class="fb-field">What to work on (one per line)<textarea id="fb-improve" rows="4">${lines(r.improve)}</textarea></label></div>
+    <button class="secondary sm" type="button" id="fb-save">Save changes</button>` : ''}</div>`;
+  const st = () => $('fb-status');
+  const act = async (fn) => { try { await fn(); } catch (e) { st().textContent = e.message; } };
+  $('fb-write').addEventListener('click', () => act(async () => {
+    if (r && !confirm('Write the feedback again? Your edits will be replaced.')) return;
+    st().textContent = 'Writing…'; $('fb-write').disabled = true;
+    try { await api(`/api/admin/candidates/${encodeURIComponent(id)}/feedback`, { method: 'POST', body: '{}' }); } finally { $('fb-write').disabled = false; }
+    loadDetailFeedback(id, c);
+  }));
+  if (!r) return;
+  const link = async (send) => {
+    const x = await api(`/api/admin/candidates/${encodeURIComponent(id)}/feedback/link`, { method: 'POST', body: JSON.stringify({ send }) });
+    if (send) st().textContent = x.emailed ? 'Emailed.' : 'The email could not be sent; copy the link instead.';
+    else { try { await navigator.clipboard.writeText(x.link); st().textContent = `Copied. Works until ${new Date(x.expiresAt).toLocaleDateString()}.`; } catch { st().textContent = x.link; } }
+  };
+  $('fb-copy').addEventListener('click', () => act(() => link(false)));
+  if ($('fb-send')) $('fb-send').addEventListener('click', () => act(async () => { if (confirm('Email the feedback link to the candidate?')) await link(true); }));
+  $('fb-del').addEventListener('click', () => act(async () => {
+    if (!confirm('Remove this feedback? Links already shared stop working.')) return;
+    await api(`/api/admin/candidates/${encodeURIComponent(id)}/feedback`, { method: 'DELETE' }); loadDetailFeedback(id, c);
+  }));
+  $('fb-save').addEventListener('click', () => act(async () => {
+    await api(`/api/admin/candidates/${encodeURIComponent(id)}/feedback`, { method: 'PUT', body: JSON.stringify({ summary: $('fb-summary').value, strengths: $('fb-strengths').value, improve: $('fb-improve').value }) });
+    st().textContent = 'Saved.';
+  }));
+}
+if ($('feedback-all-btn')) $('feedback-all-btn').addEventListener('click', async () => {
+  const btn = $('feedback-all-btn'), st = $('feedback-all-status');
+  if (!confirm('Write feedback for every graded candidate (Evaluated, Shortlisted or Rejected) who has none yet? Nothing is sent to candidates; you share each one from their page.')) return;
+  btn.disabled = true; let done = 0, failed = 0; const tried = new Set();
+  try {
+    for (;;) {
+      const { ids, left } = await api('/api/admin/feedback/pending');
+      const fresh = (ids || []).filter((x) => !tried.has(x));
+      if (!fresh.length) { st.textContent = `Done: ${done} written${failed ? `, ${failed} failed` : ''}.${left - failed > 0 ? ` ${left - failed} more can't have feedback yet (answers still to grade, or nothing graded).` : ''}`; break; }
+      fresh.forEach((x) => tried.add(x));
+      let next = 0;
+      await Promise.all(Array.from({ length: 2 }, async () => {
+        while (next < fresh.length) {
+          const x = fresh[next++];
+          try { await api(`/api/admin/candidates/${encodeURIComponent(x)}/feedback`, { method: 'POST', body: '{}' }); done++; } catch { failed++; }
+          st.textContent = `Writing feedback… ${done} done${failed ? `, ${failed} failed` : ''}.`;
+        }
+      }));
+    }
+  } catch (e) { st.textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+
 // Extra time (e.g. an accessibility need): a percentage added to every part's clock
 // when the candidate starts it. See lib/schedule.ts.
 function renderDetailExtra(id, c) {
@@ -2945,7 +3016,7 @@ let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
   CURRENT_DETAIL = data;
-  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); loadDetailBooking(id, data.candidate); renderDetailExtra(id, data.candidate); }, 0); // after the page below is drawn
+  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); loadDetailBooking(id, data.candidate); renderDetailExtra(id, data.candidate); loadDetailFeedback(id, data.candidate); }, 0); // after the page below is drawn
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -3008,6 +3079,7 @@ async function showDetail(id) {
         <div id="detail-stage"></div>
         <div id="detail-booking"></div>
         <div id="detail-extra"></div>
+        <div id="detail-feedback"></div>
         <div id="detail-tool"></div>
         ${totalHtml}
         <div class="kv"><span class="k">Skills</span><span>${(c.skills || []).map(escapeHtml).join(', ') || '—'}</span></div>

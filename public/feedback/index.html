@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Talo — Your assessment feedback</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('talo-theme') || 'light'; }
+    catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=24" />
+  <link rel="stylesheet" href="/feedback/feedback.css?v=1" />
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <main class="wrap">
+    <section class="card hero fb">
+      <h1 class="hero-title">Your assessment feedback</h1>
+      <p class="hero-sub" id="fb-hello">Loading…</p>
+      <div id="fb-body" aria-live="polite"></div>
+      <div class="notice hidden" id="fb-msg" role="status"></div>
+      <div class="fb-actions"><button type="button" class="secondary hidden" id="fb-print">Print or save as PDF</button></div>
+      <p class="footnote">This page is only for you: don't share the link. It doesn't show marks or answers; it's written to help you prepare for what's next.</p>
+    </section>
+  </main>
+  <script src="/feedback/feedback.js?v=1"></script>
+</body>
+</html>
