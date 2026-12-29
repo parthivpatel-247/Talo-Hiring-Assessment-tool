@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=49" />
+  <link rel="stylesheet" href="/admin/admin.css?v=50" />
 </head>
 <body>
   <!-- Login -->
@@ -673,6 +673,27 @@
               <div id="ss-status" class="notice hidden"></div>
             </div>
           </section>
+
+          <section class="card mgr-only" id="integrations-card">
+            <div class="card-head"><div><h2>API and webhooks</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:13px">For connecting an ATS or other tools to this team: a read-only API key, and webhooks that tell another system when a candidate is graded, shortlisted or rejected, moves stage, or books an interview. See <code>docs/API.md</code>.</p></div></div>
+            <div class="card-body">
+              <h3 class="int-h">API keys</h3>
+              <div id="int-keys"></div>
+              <div class="inv-link-row"><input type="text" id="int-key-name" maxlength="60" placeholder="Name, e.g. Lever" /><button class="secondary" type="button" id="int-key-add">Create key</button></div>
+              <h3 class="int-h">Webhooks</h3>
+              <div id="int-hooks"></div>
+              <div class="int-add">
+                <input type="url" id="int-hook-url" placeholder="https://your-ats.example.com/talo-webhook" />
+                <div class="int-events" id="int-hook-events"></div>
+                <button class="secondary" type="button" id="int-hook-add">Add webhook</button>
+              </div>
+              <div id="int-secret" class="notice ok hidden" role="status"></div>
+              <h3 class="int-h">Recent deliveries</h3>
+              <div id="int-deliveries"><p class="muted" style="margin:0">None yet.</p></div>
+              <div id="int-status" class="notice hidden" role="status"></div>
+            </div>
+          </section>
         </section>
 
         <!-- Activity -->
@@ -817,7 +838,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=100"></script>
+  <script src="/admin/admin.js?v=101"></script>
   <script src="/admin/live.js?v=6"></script>
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>

@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { emitEvent } from '../lib/webhooks';
 import { json } from '../lib/auth';
 import { ensureManagerEditCols } from '../lib/db';
 import { ensurePipeline, STAGES, STAGE_LABEL, STAGE_NOTE_MAX } from '../lib/pipeline';
@@ -46,6 +47,7 @@ export async function handleBulkRoute(
     if (changed.length) {
       await env.DB.prepare('INSERT INTO candidate_stage_log (candidate_id, stage, by_name) SELECT value, ?, ? FROM json_each(?)').bind(to, by, done).run();
       await audit(env, `bulk_${b.action}`, null, `${changed.length} candidate(s): ${changed.slice(0, 40).join(', ')}${changed.length > 40 ? '…' : ''}`);
+      await emitEvent(env, 'candidate.decided', changed, { decision: to });
     }
     return json({ ok: true, changed: changed.length, already: already.length, skipped: ids.length - changed.length - already.length });
   }
@@ -64,6 +66,7 @@ export async function handleBulkRoute(
       await env.DB.prepare('INSERT INTO candidate_stage_log (candidate_id, stage, note, by_name) SELECT value, ?, ?, ? FROM json_each(?)')
         .bind(stage ?? 'shortlisted', note, by, JSON.stringify(changed)).run();
       await audit(env, 'bulk_stage', null, `${STAGE_LABEL[stage ?? 'shortlisted']} · ${changed.length} candidate(s)${note ? ` · ${note.slice(0, 120)}` : ''}`);
+      await emitEvent(env, 'candidate.stage_changed', changed, { stage: stage ?? 'shortlisted' });
     }
     const shortlisted = Number((await env.DB.prepare("SELECT COUNT(*) AS n FROM candidates WHERE id IN (SELECT value FROM json_each(?)) AND status = 'shortlisted'").bind(list).first<{ n: number }>())?.n) || 0;
     return json({ ok: true, changed: changed.length, already: shortlisted - changed.length, skipped: ids.length - shortlisted });

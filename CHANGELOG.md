@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.8 · Dec 2026
+
+- **API keys and webhooks (for an ATS):** managers create read-only API keys
+  (`GET /api/v1/candidates`, `/api/v1/candidates/:id`) and signed webhooks for graded,
+  shortlisted/rejected, stage changes and interview bookings, in Access → API and
+  webhooks. Failed deliveries are retried. See `docs/API.md`.
+
 ## v1.11.7 · Dec 2026
 
 - **Gmail as the email sender:** `EMAIL_PROVIDER=gmail` sends invites, codes and candidate

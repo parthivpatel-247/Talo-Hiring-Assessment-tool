@@ -759,6 +759,7 @@ async function loadMembers() {
   if ($('access-team-name')) $('access-team-name').textContent = TEAM_LABEL[CURRENT_TEAM] || 'this team';
   loadInvites();
   loadSigninSettings();
+  if (IS_MANAGER) loadIntegrations().catch(() => {});
   try {
     const { members } = await api('/api/admin/members');
     PEOPLE = members || [];
@@ -774,6 +775,52 @@ function shortWhen(iso) {
 }
 
 /* ---- Sign-in options (manager) ---- */
+// API keys and webhooks (Access, managers; src/lib/webhooks.ts).
+const EVENT_LABEL = { 'candidate.graded': 'Graded', 'candidate.decided': 'Shortlisted or rejected', 'candidate.stage_changed': 'Stage changed', 'interview.booked': 'Interview booked, changed or cancelled' };
+async function loadIntegrations() {
+  const box = $('int-keys'); if (!box) return;
+  const r = await api('/api/admin/integrations');
+  box.innerHTML = r.keys.length ? `<table class="mini"><thead><tr><th>Name</th><th>Key</th><th>Created</th><th>Last used</th><th></th></tr></thead><tbody>${r.keys.map((k) => `<tr><td>${escapeHtml(k.name)}</td><td><code>talo_${escapeHtml(r.team)}_…${escapeHtml(k.last4)}</code></td><td>${escapeHtml(shortWhen(k.created_at))} <span class="muted">${escapeHtml(k.created_by || '')}</span></td><td>${k.last_used_at ? escapeHtml(shortWhen(k.last_used_at)) : '<span class="muted">never</span>'}</td><td><button class="secondary sm" type="button" data-keyrevoke="${escapeHtml(k.id)}">Revoke</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0 0 8px">No keys.</p>';
+  if (!$('int-hook-events').children.length) $('int-hook-events').innerHTML = r.events.map((e) => `<label><input type="checkbox" value="${escapeHtml(e)}" checked /> ${escapeHtml(EVENT_LABEL[e] || e)}</label>`).join('');
+  const st = (s) => (s == null ? '<span class="muted">not sent yet</span>' : s >= 200 && s < 300 ? `<span class="pill ok">${s}</span>` : `<span class="pill danger">${s || 'no answer'}</span>`);
+  $('int-hooks').innerHTML = r.webhooks.length ? `<table class="mini"><thead><tr><th>Address</th><th>Events</th><th>Last delivery</th><th></th></tr></thead><tbody>${r.webhooks.map((h) => `<tr><td style="word-break:break-all">${escapeHtml(h.url)}</td><td>${h.events.map((e) => escapeHtml(EVENT_LABEL[e] || e)).join(', ')}</td><td>${st(h.last_status)}${h.last_at ? ` <span class="muted">${escapeHtml(shortWhen(h.last_at))}</span>` : ''}</td><td style="white-space:nowrap"><button class="secondary sm" type="button" data-hooktest="${escapeHtml(h.id)}">Send a test</button> <button class="secondary sm" type="button" data-hookdel="${escapeHtml(h.id)}">Remove</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0 0 8px">No webhooks.</p>';
+  $('int-deliveries').innerHTML = r.deliveries.length ? `<table class="mini"><thead><tr><th>When</th><th>Event</th><th>To</th><th>Result</th></tr></thead><tbody>${r.deliveries.map((d) => `<tr><td>${escapeHtml(shortWhen(d.created_at))}</td><td>${escapeHtml(d.event)}</td><td style="word-break:break-all" class="muted">${escapeHtml(d.url)}</td><td>${d.delivered_at ? '<span class="pill ok">delivered</span>' : d.attempts ? `${st(d.last_status)} <span class="muted">tried ${num(d.attempts)}×, will retry</span>` : '<span class="muted">waiting</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted" style="margin:0">None yet.</p>';
+}
+function showOnce(title, value, note) {
+  const el = $('int-secret');
+  el.innerHTML = `<b>${escapeHtml(title)}</b> <code class="int-once">${escapeHtml(value)}</code> <button class="secondary sm" type="button" id="int-copy">Copy</button><br><span style="font-size:12.5px">${escapeHtml(note)}</span>`;
+  el.classList.remove('hidden');
+  $('int-status').classList.add('hidden');
+  $('int-copy').addEventListener('click', () => navigator.clipboard.writeText(value).then(() => { $('int-copy').textContent = 'Copied'; }).catch(() => {}));
+}
+if ($('int-key-add')) $('int-key-add').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/admin/integrations/keys', { method: 'POST', body: JSON.stringify({ name: $('int-key-name').value }) });
+    $('int-key-name').value = '';
+    showOnce('New API key:', r.key, "Copy it now: it won't be shown again. Send it as Authorization: Bearer <key>.");
+    loadIntegrations();
+  } catch (e) { setNotice('int-status', e.message, 'warn'); }
+});
+if ($('int-hook-add')) $('int-hook-add').addEventListener('click', async () => {
+  const events = [...document.querySelectorAll('#int-hook-events input:checked')].map((x) => x.value);
+  try {
+    const r = await api('/api/admin/integrations/webhooks', { method: 'POST', body: JSON.stringify({ url: $('int-hook-url').value, events }) });
+    $('int-hook-url').value = '';
+    showOnce('Signing secret:', r.secret, "Copy it now: it won't be shown again. Use it to check X-Talo-Signature on each delivery (docs/API.md).");
+    loadIntegrations();
+  } catch (e) { setNotice('int-status', e.message, 'warn'); }
+});
+document.addEventListener('click', async (ev) => {
+  const rk = ev.target.closest('[data-keyrevoke]'), hd = ev.target.closest('[data-hookdel]'), ht = ev.target.closest('[data-hooktest]');
+  if (!rk && !hd && !ht) return;
+  try {
+    if (rk) { if (!confirm('Revoke this key? Anything using it stops working at once.')) return; await api(`/api/admin/integrations/keys/${encodeURIComponent(rk.dataset.keyrevoke)}`, { method: 'DELETE' }); }
+    if (hd) { if (!confirm('Remove this webhook? Events waiting for it are dropped.')) return; await api(`/api/admin/integrations/webhooks/${encodeURIComponent(hd.dataset.hookdel)}`, { method: 'DELETE' }); }
+    if (ht) { ht.disabled = true; const r = await api(`/api/admin/integrations/webhooks/${encodeURIComponent(ht.dataset.hooktest)}/test`, { method: 'POST', body: '{}' }); setNotice('int-status', r.ok ? `Test delivered (${r.status}).` : `The test wasn't accepted (${r.status || 'no answer'}). Check the address and that it answers within 8 seconds.`, r.ok ? 'ok' : 'warn'); }
+    loadIntegrations();
+  } catch (e) { setNotice('int-status', e.message, 'warn'); }
+  finally { if (ht) ht.disabled = false; }
+});
 async function loadSigninSettings() {
   const box = $('ss-email-code');
   if (!box) return;

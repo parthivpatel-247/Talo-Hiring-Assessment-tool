@@ -101,6 +101,10 @@ and clears old counters nightly.
   PDF, skills and Talo marks. It sends back the interview's status, score, verdict and a
   link to its report, kept with the candidate in Talo. The tool keeps its own copy under
   its own rules (`docs/INTERVIEW-TOOL-API.md`).
+- **API and webhooks** (`docs/API.md`): a manager-created API key can read candidates'
+  names, emails, colleges, status, stage, marks by section and interview time, never
+  answers or keys. Webhooks send only the candidate id and the event; queued events are
+  deleted with the candidate and by the retention clean-up.
 
 ## Who can see it
 

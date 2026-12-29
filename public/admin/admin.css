@@ -919,3 +919,9 @@ body.signin-2step #twostep-block { display: block !important; }
 .replay-text { max-height: 340px; overflow: auto; }
 .replay-text mark { background: color-mix(in srgb, var(--danger) 25%, transparent); color: inherit; }
 .rbig { color: var(--danger); font-weight: 600; }
+.int-h { font-size: 14px; margin: 16px 0 8px; }
+.int-h:first-child { margin-top: 0; }
+.int-add { display: grid; gap: 8px; margin-top: 8px; }
+.int-events { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
+.int-events label { display: inline-flex; gap: 6px; align-items: center; }
+.int-once { word-break: break-all; font-size: 12.5px; }

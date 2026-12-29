@@ -23,6 +23,7 @@ import { handleProctorRoute } from './admin-proctor';
 import { handleFeedbackAdmin } from '../lib/feedback';
 import { handleRatingsAdmin } from '../lib/rating';
 import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
+import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
@@ -809,6 +810,10 @@ export async function handleAdminRoute(
   // Two-step sign-in: your own setup, the managers' rule, and turning it off for someone. See lib/twostep.ts.
   const twoStepRes = await handleTwoStepAdmin(request, mainEnv, path, actx, () => adminWho(mainEnv, request), (a, d) => audit(env, a, null, d));
   if (twoStepRes) return twoStepRes;
+
+  // API keys and webhooks (both teams, managers). See lib/webhooks.ts.
+  const integrationsRes = await handleIntegrationsAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
+  if (integrationsRes) return integrationsRes;
 
   // Typing replay of one answer (Support, staff). See lib/replay.ts.
   const replayRes = await handleReplayAdmin(request, env, path);
@@ -1734,7 +1739,7 @@ export async function handleAdminRoute(
     // touched (one look-up instead of creating each table first), which keeps a delete
     // well inside the Free plan's 50 statements per request.
     const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-    const byCandidate = ['answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
+    const byCandidate = ['webhook_outbox', 'answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
       'answer_replays', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'attempts'];
     await env.DB.batch([
       ...(have.has('interview_slots') ? [env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id)] : []), // the slot stays, free again
@@ -1993,7 +1998,8 @@ export async function handleAdminRoute(
         await gradeAny(env, c.id, token);
         // Only if this call still holds the claim: a Resume or Retake meanwhile drops
         // it, and the candidate's new attempt must not be marked graded.
-        await env.DB.prepare("UPDATE candidates SET status = CASE WHEN status IN ('shortlisted','rejected') THEN status ELSE 'evaluated' END, grading_claim = NULL WHERE id = ? AND grading_claim = ?").bind(c.id, token).run();
+        const g = await env.DB.prepare("UPDATE candidates SET status = CASE WHEN status IN ('shortlisted','rejected') THEN status ELSE 'evaluated' END, grading_claim = NULL WHERE id = ? AND grading_claim = ?").bind(c.id, token).run();
+        if (g.meta?.changes) await emitEvent(env, 'candidate.graded', [c.id]);
         return { id: c.id, name: c.name, ok: true as const };
       } catch (err) {
         // Release the claim so a later call retries this candidate.
@@ -2040,7 +2046,8 @@ export async function handleAdminRoute(
     }
     try {
       await gradeAny(env, id, token);
-      await env.DB.prepare("UPDATE candidates SET status = CASE WHEN status IN ('shortlisted','rejected') THEN status ELSE 'evaluated' END, grading_claim = NULL WHERE id = ? AND grading_claim = ?").bind(id, token).run();
+      const g = await env.DB.prepare("UPDATE candidates SET status = CASE WHEN status IN ('shortlisted','rejected') THEN status ELSE 'evaluated' END, grading_claim = NULL WHERE id = ? AND grading_claim = ?").bind(id, token).run();
+      if (g.meta?.changes) await emitEvent(env, 'candidate.graded', [id]);
     } catch (err) {
       await env.DB.prepare('UPDATE candidates SET grading_claim = NULL WHERE id = ? AND grading_claim = ?').bind(id, token).run().catch(() => {});
       throw err;
@@ -2307,6 +2314,7 @@ export async function handleAdminRoute(
     const decided = await decideCandidate(env, id, action === 'shortlist' ? 'shortlisted' : 'rejected');
     if (decided) return decided;
     await logDecision(env, id, action === 'shortlist' ? 'shortlisted' : 'rejected', await adminWho(mainEnv, request));
+    await emitEvent(env, 'candidate.decided', [id], { decision: action === 'shortlist' ? 'shortlisted' : 'rejected' });
     // AI interview guide (Assessment settings): written when a candidate is shortlisted.
     if (action === 'shortlist' && (await getFeatures(env)).interviewGuide) {
       const candidate = (await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first()) as Candidate | null;

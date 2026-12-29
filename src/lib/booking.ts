@@ -4,6 +4,7 @@ import { ensureOnce, newId } from './db';
 import { emailConfigured, sendEmail, htmlEscape } from './email';
 import { ensurePipeline } from './pipeline';
 import { isMultiTeam, isTeamId, teamEnv, type TeamId } from './teams';
+import { emitEvent } from './webhooks';
 
 /**
  * Interview slot booking (both teams). Managers add interview slots (a time, length,
@@ -138,6 +139,7 @@ export async function handleSlotsAdmin(
       if (c) await mail(env, c.email, 'Your interview time was cancelled', `Hello ${c.name || ''},\n\nThe interview slot you booked (${whenText(env, s.starts_at, s.minutes)}) was cancelled by the hiring team. Please pick another time from the link you were sent, or reply to this email.\n`, `talo-slot-cancel/${s.id}`);
     }
     await audit(env, 'slot_remove', s.candidate_id, `${s.starts_at}${s.candidate_id ? ' (was booked; the candidate was told if email is set up)' : ''}`);
+    if (s.candidate_id) await emitEvent(env, 'interview.booked', [s.candidate_id], { action: 'cancelled', by: 'hiring team', starts_at: s.starts_at, minutes: s.minutes });
     return json({ ok: true, wasBooked: !!s.candidate_id });
   }
   if (linkM && request.method === 'POST') {
@@ -187,6 +189,7 @@ export async function handleBookingPublic(request: Request, env: Env): Promise<R
     if (!current) return json({ ok: true, booked: null });
     await tenv.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE id = ? AND candidate_id = ?').bind(current.id, c.id).run();
     await tenv.DB.prepare("INSERT INTO admin_audit (id, action, candidate_id, detail) VALUES (?, 'slot_cancel', ?, ?)").bind(newId('aud'), c.id, `by the candidate: ${current.starts_at}`).run().catch(() => {});
+    await emitEvent(tenv, 'interview.booked', [c.id], { action: 'cancelled', by: 'candidate', starts_at: current.starts_at, minutes: current.minutes });
     if (current.interviewer) await mail(tenv, current.interviewer, `Interview cancelled: ${c.name || c.email}`, `${c.name || c.email} cancelled their interview at ${whenText(tenv, current.starts_at, current.minutes)}.\n`, `talo-slot-cancelled/${current.id}/${c.id}`);
     return json({ ok: true, booked: null });
   }
@@ -217,6 +220,7 @@ export async function handleBookingPublic(request: Request, env: Env): Promise<R
     tenv.DB.prepare("INSERT INTO candidate_stage_log (candidate_id, stage, note, by_name) SELECT ?, 'interview', ?, 'The candidate' WHERE changes() > 0").bind(c.id, `Booked ${s.starts_at}`),
   ]);
   await tenv.DB.prepare("INSERT INTO admin_audit (id, action, candidate_id, detail) VALUES (?, 'slot_book', ?, ?)").bind(newId('aud'), c.id, `${current ? 'changed to' : 'booked'} ${s.starts_at}`).run().catch(() => {});
+  await emitEvent(tenv, 'interview.booked', [c.id], { action: current ? 'changed' : 'booked', starts_at: s.starts_at, minutes: s.minutes, interviewer: s.interviewer });
   const when = whenText(tenv, s.starts_at, s.minutes);
   await mail(tenv, c.email, `Your interview: ${when}`, `Hello ${c.name || ''},\n\nYour interview is booked for ${when}.${s.place ? `\nWhere: ${s.place}` : ''}${s.interviewer && !/@/.test(s.interviewer) ? `\nWith: ${s.interviewer}` : ''}\n\nTo change or cancel it, use the same booking link (up to 2 hours before).\n`, `talo-slot-booked/${s.id}/${c.id}/${s.booked_at}`);
   if (s.interviewer) await mail(tenv, s.interviewer, `Interview booked: ${c.name || c.email}, ${when}`, `${c.name || c.email} (${c.email}) booked your interview slot: ${when}.${s.place ? `\nWhere: ${s.place}` : ''}\n`, `talo-slot-booked-int/${s.id}/${c.id}/${s.booked_at}`);

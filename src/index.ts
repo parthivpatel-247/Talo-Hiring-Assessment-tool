@@ -2,6 +2,7 @@ import { handleBookingPublic, ensureSlots } from './lib/booking';
 import { PRINT_DAYS } from './routes/admin-similar';
 import { handleFeedbackPublic, ensureFeedback } from './lib/feedback';
 import { handleRatingPublic, ensureRatings } from './lib/rating';
+import { handleApiV1, webhooksPending, flushPending, dailyWebhooks } from './lib/webhooks';
 import { ensureCodeChecks } from './routes/admin-codecheck';
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
@@ -61,11 +62,19 @@ export default {
         else if (path.startsWith('/api/platform/')) return await handlePlatformRoute(request, env, path);
       }
       if (path.startsWith('/api/admin/')) {
-        return await handleAdminRoute(request, env, ctx, path);
+        const res = await handleAdminRoute(request, env, ctx, path);
+        if (webhooksPending()) ctx.waitUntil(flushPending()); // events this request made (lib/webhooks.ts)
+        return res;
       }
       // A shortlisted candidate picking an interview time (/book/#t=…). See lib/booking.ts.
       if (path === '/api/booking') {
-        return await handleBookingPublic(request, env);
+        const res = await handleBookingPublic(request, env);
+        if (webhooksPending()) ctx.waitUntil(flushPending());
+        return res;
+      }
+      // The read-only API for other tools (an ATS), with an API key. See lib/webhooks.ts and docs/API.md.
+      if (path.startsWith('/api/v1/')) {
+        return await handleApiV1(request, env, path);
       }
       // A candidate reading their feedback (/feedback/#t=…). See lib/feedback.ts.
       if (path === '/api/feedback') {
@@ -121,6 +130,10 @@ export default {
     ctx.waitUntil(purgeRateLimits(env).catch((err) => console.error('rate_limits purge failed:', err)));
     // Finished staff invites (both sites).
     ctx.waitUntil(purgeSigninLeftovers(env));
+    // Webhook deliveries that failed earlier: a daily retry, on top of the retry after each request.
+    for (const t of isMultiTeam(env) ? [teamEnv(env, 'support'), teamEnv(env, 'writers')] : [env]) {
+      ctx.waitUntil(dailyWebhooks(t).catch((err) => console.error('Webhook retry failed:', err)));
+    }
     // Company workspaces (if on): the same retention, in each company's own database.
     ctx.waitUntil(activeWorkspaceEnvs(env).then(async (list) => {
       for (const w of list) {
@@ -167,7 +180,7 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
   // Only tables that exist (one look-up, instead of creating each table first): keeps
   // the purge well inside the Free plan's 50 statements per run.
   const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-  const tables = (['answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
+  const tables = (['webhook_outbox', 'answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     // Answer fingerprints (copy check against past drives): the link to the candidate goes; the fingerprint stays for PRINT_DAYS.

@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { emitEvent } from './webhooks';
 import { json } from './auth';
 import { addColumnTo, ensureOnce } from './db';
 
@@ -85,6 +86,7 @@ export async function handlePipelineRoute(
     return json({ ok: true, stage: c.stage, unchanged: true });
   }
   await audit(env, 'stage', id, `${STAGE_LABEL[stage ?? 'shortlisted']}${note ? ` · ${note.slice(0, 200)}` : ''}`);
+  await emitEvent(env, 'candidate.stage_changed', [id], { stage: stage ?? 'shortlisted' });
   return json({ ok: true, stage });
 }
 
