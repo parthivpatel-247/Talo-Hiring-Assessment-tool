@@ -1736,12 +1736,56 @@ function loadSqlCheck() {
   });
   return sqlCheckLoading;
 }
+// Hidden tests for JavaScript and SQL answers (public/admin/hiddentests.js).
+let hiddenTestsLoading = null;
+function loadHiddenTests(kind) {
+  const need = kind === 'sql' ? loadSqlCheck() : loadPyCheck();
+  if (window.TaloHiddenTests) return need;
+  if (!hiddenTestsLoading) hiddenTestsLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script'); s.src = '/admin/hiddentests.js?v=1';
+    s.onload = () => resolve(); s.onerror = () => { hiddenTestsLoading = null; reject(new Error('Could not load the hidden-test check.')); };
+    document.head.appendChild(s);
+  });
+  return Promise.all([need, hiddenTestsLoading]);
+}
+/** Keeps one answer's hidden-test result for grading (not for interviewers). */
+function saveCodeCheck(a, res) {
+  if (res && a.answer_version && CURRENT_DETAIL && CURRENT_DETAIL.candidate && TEAM_ROLE !== 'interviewer') {
+    api('/api/admin/code-checks', { method: 'POST', body: JSON.stringify({ results: [{ candidateId: CURRENT_DETAIL.candidate.id, questionId: a.question_id, version: a.answer_version, ...res }] }) }).catch(() => {});
+  }
+}
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-sqlrun]'); if (!b || !CURRENT_DETAIL) return;
   const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.sqlrun)]; const out = $(`sqlout-${b.dataset.sqlrun}`);
   if (!a || !out) return;
   b.disabled = true;
-  try { await loadSqlCheck(); await window.TaloSqlCheck.check(out, { sql: a.answer_text, sampleData: a.sample_data, expectedOutput: a.expected_output }); }
+  try {
+    await loadSqlCheck(); await window.TaloSqlCheck.check(out, { sql: a.answer_text, sampleData: a.sample_data, expectedOutput: a.expected_output });
+    // With a model answer or hidden datasets, also check every dataset and keep the result for grading.
+    if ((a.reference_answer || '').trim() || (a.test_inputs || '').trim()) {
+      await loadHiddenTests('sql');
+      const r = await window.TaloHiddenTests.runSql({ sql: a.answer_text, reference: a.reference_answer, sampleData: a.sample_data, testInputs: a.test_inputs, expectedOutput: a.expected_output });
+      out.insertAdjacentHTML('beforeend', `<h4 style="margin:12px 0 4px;font-size:13px">Against the model answer${(a.test_inputs || '').trim() ? ', on the hidden datasets too' : ''}</h4>${window.TaloPyCheck ? window.TaloPyCheck.render(r) : ''}`);
+      saveCodeCheck(a, codeCheckResult(r, null, 'sql'));
+    }
+  }
+  catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
+  finally { b.disabled = false; b.textContent = 'Run again'; }
+});
+// JavaScript DSA answers: the hidden tests (expected values from the Python model answer).
+function jsCheckable(a) { return a.category === 'dsa' && a.code_lang === 'javascript' && (a.answer_text || '').trim() && (a.test_inputs || '').trim(); }
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-jsrun]'); if (!b || !CURRENT_DETAIL) return;
+  const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.jsrun)]; const out = $(`jsout-${b.dataset.jsrun}`);
+  if (!a || !out) return;
+  b.disabled = true;
+  out.innerHTML = '<p class="muted" style="font-size:12.5px;margin:6px 0">Working out the expected values with the Python model answer, then running the JavaScript…</p>';
+  try {
+    await loadHiddenTests('javascript');
+    const r = await window.TaloHiddenTests.runJs({ code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs });
+    out.innerHTML = window.TaloPyCheck.render(r) + '<p class="muted" style="font-size:11.5px;margin:6px 0 0">Ran in this browser, with no network. A hint for marking, not a mark.</p>';
+    saveCodeCheck(a, codeCheckResult(r, a.test_inputs, 'javascript'));
+  }
   catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
   finally { b.disabled = false; b.textContent = 'Run again'; }
 });
@@ -1758,7 +1802,7 @@ let pyCheckLoading = null;
 function loadPyCheck() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!pyCheckLoading) pyCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=3';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=4';
     s.onload = () => resolve(); s.onerror = () => { pyCheckLoading = null; reject(new Error('Could not load the Python check.')); };
     document.head.appendChild(s);
   });
@@ -1773,10 +1817,7 @@ document.addEventListener('click', async (e) => {
     await loadPyCheck();
     const r = await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output });
     // Keep the result for grading, like the bulk check does (only with test inputs).
-    const res = codeCheckResult(r, a.test_inputs);
-    if (res && a.answer_version && CURRENT_DETAIL.candidate && TEAM_ROLE !== 'interviewer') {
-      api('/api/admin/code-checks', { method: 'POST', body: JSON.stringify({ results: [{ candidateId: CURRENT_DETAIL.candidate.id, questionId: a.question_id, version: a.answer_version, ...res }] }) }).catch(() => {});
-    }
+    saveCodeCheck(a, codeCheckResult(r, a.test_inputs));
   }
   catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
   finally { b.disabled = false; b.textContent = 'Run again'; }
@@ -1840,13 +1881,16 @@ if ($('rules-add')) {
 // Auto-check on hidden tests (src/routes/admin-codecheck.ts): run each finished Python
 // answer on its question's test inputs in this browser and store passed/total, which
 // grading gives the AI as evidence.
-function codeCheckResult(r, testInputs) {
-  const total = window.TaloPyCheck.parseTests(testInputs || '').length;
+function codeCheckResult(r, testInputs, kind = 'python') {
+  // Python and JavaScript: one test per test-input line. SQL: the sample tables plus each hidden dataset.
+  const total = kind === 'sql' ? ((r.result && r.result.tests) || []).length : window.TaloPyCheck.parseTests(testInputs || '').length;
   if (!total) return null;
   if (r.error) return { passed: 0, total, summary: r.timeout ? 'stopped after 5 seconds (endless loop?)' : `could not run: ${r.error}`.slice(0, 200) };
   const x = r.result || {};
   if (!x.fn) return { passed: 0, total, summary: x.loadError ? `the answer does not run: ${x.loadError}`.slice(0, 200) : 'no function found to call' };
-  const tests = x.tests || [];
+  // A broken test (bad input line, a dataset with no table) says nothing about the answer: leave it out.
+  const tests = (x.tests || []).filter((t) => t.status !== 'badtest');
+  if (!tests.length) return null;
   const passed = tests.filter((t) => t.status === 'pass' || t.status === 'printed').length;
   return { passed, total: Math.max(1, tests.length), summary: tests.map((t) => (t.status === 'error' ? `error (${String(t.error || '').slice(0, 60)})` : t.status)).join(', ').slice(0, 600) };
 }
@@ -1867,8 +1911,11 @@ async function runCodeChecks(onProgress) {
     await Promise.all(Array.from({ length: 3 }, async () => {
       while (next < fresh.length && !codeCheckStop) {
         const it = fresh[next++];
-        const r = await window.TaloPyCheck.run({ code: it.code, reference: it.reference || '', tests: window.TaloPyCheck.parseTests(it.testInputs) });
-        const res = codeCheckResult(r, it.testInputs);
+        let r;
+        if (it.kind === 'sql') { await loadHiddenTests('sql'); r = await window.TaloHiddenTests.runSql({ sql: it.code, reference: it.reference, sampleData: it.sampleData, testInputs: it.testInputs, expectedOutput: it.expectedOutput }); }
+        else if (it.kind === 'javascript') { await loadHiddenTests('javascript'); r = await window.TaloHiddenTests.runJs({ code: it.code, reference: it.reference, testInputs: it.testInputs }); }
+        else r = await window.TaloPyCheck.run({ code: it.code, reference: it.reference || '', tests: window.TaloPyCheck.parseTests(it.testInputs) });
+        const res = codeCheckResult(r, it.testInputs, it.kind || 'python');
         if (res) results.push({ candidateId: it.candidateId, questionId: it.questionId, version: it.version, ...res });
         done++; onProgress(done);
       }
@@ -1884,7 +1931,7 @@ async function refreshCodeCheckStatus() {
   const el = $('codecheck-status'); if (!el || IS_DOCS) return null;
   try {
     const s = await api('/api/admin/code-checks/status');
-    el.textContent = s.pending ? `${s.pending} Python answer${s.pending === 1 ? '' : 's'} not yet checked on hidden tests.` : (s.done ? 'Every Python answer with hidden tests is checked.' : '');
+    el.textContent = s.pending ? `${s.pending} code answer${s.pending === 1 ? '' : 's'} (Python, JavaScript, SQL) not yet checked on hidden tests.` : (s.done ? 'Every code answer with hidden tests is checked.' : '');
     $('codecheck-btn').hidden = !s.pending;
     return s;
   } catch { return null; }
@@ -2221,6 +2268,12 @@ function questionDetailHtml(q) {
           <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-resave="${q.id}">Save examples</button><span class="muted" id="re-status-${q.id}" style="font-size:12.5px"></span></div>`
         : `<pre class="softpre">${escapeHtml(q.run_examples || '(none)')}</pre>`}
       <p class="muted" style="margin:6px 0 0;font-size:12.5px">With examples here, candidates get <strong>Run on the examples</strong> under this question (Part 1): their own code runs in their browser on these, and they see whether it gives the answer after <code>-></code>. Every line needs one. Use simple cases; keep the hard ones in the test inputs above. Empty = no Run button.</p></div>` : ''}
+    ${q.category === 'sql' ? `<div class="detail-block"><h3>Hidden datasets (admin only · for Auto-check on hidden tests)</h3>
+      ${IS_MANAGER && !q.deleted_at
+        ? `<textarea id="ti-${q.id}" rows="7" class="mono" spellcheck="false" placeholder="orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|&#10;| 1  | 7           | 0      |&#10;===&#10;orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|">${escapeHtml(q.test_inputs || '')}</textarea>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-tisave="${q.id}">Save datasets</button><span class="muted" id="ti-status-${q.id}" style="font-size:12.5px"></span></div>`
+        : `<pre class="softpre">${escapeHtml(q.test_inputs || '(none)')}</pre>`}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">Other versions of the sample tables, written the same way (each table under its name), one dataset after another with a line <code>===</code> between them. Use them for the cases a query can get wrong: empty tables, ties, NULLs, duplicates. The candidate's query must give the same result as the model answer on the sample tables and on each dataset. Candidates never see these.</p></div>` : ''}
     ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change marks, word limit or part</h3>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div><label class="field" for="qe-marks-${q.id}">Marks</label><input type="number" id="qe-marks-${q.id}" min="1" max="100" step="1" value="${num(q.marks)}" style="width:110px" /></div>
@@ -3077,6 +3130,7 @@ async function showDetail(id) {
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       ${answerPre(a, part)}
       ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
+      ${!IS_DOCS && part === 'part1' && jsCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-jsrun="${i}">Run the tests (JavaScript)</button><div class="sqlcheck-out" id="jsout-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}
       ${a.ai_reasoning ? `<p class="muted" style="margin:8px 0 0"><strong>Grading:</strong> ${escapeHtml(a.ai_reasoning)}</p>` : ''}

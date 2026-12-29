@@ -5,10 +5,14 @@ import { ensureTestInputsCol } from '../lib/pycheck';
 import { ensureCodeLangCol } from '../lib/code-langs';
 
 /**
- * Auto-check on hidden tests (Support): Python answers (Python questions, and DSA
- * answers written in Python) run on the question's staff-only test inputs, in a staff
- * member's browser (public/pycheck/, the same runner as the Python check), and the
- * result is stored here. Grading then gives it to the AI as evidence, so marks follow
+ * Auto-check on hidden tests (Support), run in a staff member's browser:
+ *  - Python answers (Python questions, and DSA answers written in Python) on the
+ *    question's staff-only test inputs (public/pycheck/, the same runner as the Python check);
+ *  - DSA answers written in JavaScript on the same test inputs, with the expected values
+ *    from the Python model answer (public/admin/hiddentests.js, public/jsrun/);
+ *  - SQL answers on the sample tables and on each hidden dataset in the question's test
+ *    inputs (Markdown tables, datasets separated by "==="), against the model answer.
+ * The result is stored here. Grading then gives it to the AI as evidence, so marks follow
  * what the code actually does. The server never runs code (Free plan: no sandbox, and
  * about 10 ms of CPU per request).
  *
@@ -21,6 +25,12 @@ import { ensureCodeLangCol } from '../lib/code-langs';
  */
 const BATCH = 25;
 const PYTHON_ANSWER = `(qb.category = 'python' OR (qb.category = 'dsa' AND (a.code_lang = 'python' OR (a.code_lang IS NULL AND a.answer_text LIKE '%def %'))))`;
+const JS_ANSWER = `(qb.category = 'dsa' AND a.code_lang = 'javascript')`;
+const HAS_TESTS = `TRIM(COALESCE(qb.test_inputs, '')) <> ''`;
+/** Which answers can be checked, and how: Python or JavaScript with test inputs; SQL with sample tables and a model answer or expected output. */
+const CHECKABLE = `((${PYTHON_ANSWER} AND ${HAS_TESTS}) OR (${JS_ANSWER} AND ${HAS_TESTS})
+  OR (qb.category = 'sql' AND TRIM(COALESCE(qb.sample_data, '')) <> '' AND (TRIM(COALESCE(qb.reference_answer, '')) <> '' OR TRIM(COALESCE(qb.expected_output, '')) <> '')))`;
+const KIND = `CASE WHEN qb.category = 'sql' THEN 'sql' WHEN ${JS_ANSWER} THEN 'javascript' ELSE 'python' END`;
 const FINISHED = `c.status IN ('submitted', 'evaluated', 'shortlisted', 'rejected')`;
 
 export async function ensureCodeChecks(env: Env): Promise<void> {
@@ -46,8 +56,8 @@ const pendingSql = (select: string, tail = '') => `
     JOIN question_bank qb ON qb.id = a.question_id
     JOIN candidates c ON c.id = a.candidate_id
     LEFT JOIN code_checks cc ON cc.candidate_id = a.candidate_id AND cc.question_id = a.question_id AND cc.answer_version = a.updated_at
-   WHERE ${FINISHED} AND ${PYTHON_ANSWER}
-     AND TRIM(COALESCE(a.answer_text, '')) <> '' AND TRIM(COALESCE(qb.test_inputs, '')) <> ''
+   WHERE ${FINISHED} AND ${CHECKABLE}
+     AND TRIM(COALESCE(a.answer_text, '')) <> ''
      AND cc.candidate_id IS NULL ${tail}`;
 
 /** Hidden-test results for one candidate's current answers, for the grader: question id → text. */
@@ -59,7 +69,7 @@ export async function codeCheckEvidence(env: Env, candidateId: string): Promise<
       WHERE cc.candidate_id = ?`
   ).bind(candidateId).all<{ question_id: string; passed: number; total: number; summary: string | null }>()).results ?? [];
   return new Map(rows.map((r) => [r.question_id,
-    `${r.passed} of ${r.total} hidden test inputs gave the same result as the model answer${r.summary ? ` (per test: ${r.summary})` : ''}.`]));
+    `${r.passed} of ${r.total} hidden tests gave the same result as the model answer${r.summary ? ` (per test: ${r.summary})` : ''}.`]));
 }
 
 export async function handleCodeCheckRoute(request: Request, env: Env, path: string, who: () => Promise<string>): Promise<Response | null> {
@@ -76,7 +86,8 @@ export async function handleCodeCheckRoute(request: Request, env: Env, path: str
   }
   if (path === '/api/admin/code-checks/pending' && request.method === 'GET') {
     const rows = (await env.DB.prepare(pendingSql(
-      'a.candidate_id AS candidateId, a.question_id AS questionId, a.updated_at AS version, a.answer_text AS code, qb.reference_answer AS reference, qb.test_inputs AS testInputs',
+      `a.candidate_id AS candidateId, a.question_id AS questionId, a.updated_at AS version, a.answer_text AS code, qb.reference_answer AS reference, qb.test_inputs AS testInputs,
+       ${KIND} AS kind, CASE WHEN qb.category = 'sql' THEN qb.sample_data END AS sampleData, CASE WHEN qb.category = 'sql' THEN qb.expected_output END AS expectedOutput`,
       'ORDER BY a.candidate_id, a.question_id LIMIT ?'
     )).bind(BATCH).all()).results ?? [];
     return json({ items: rows });

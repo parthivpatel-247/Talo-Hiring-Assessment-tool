@@ -38,7 +38,7 @@ import { ensureTeams, isOwner, membershipsOf, roleIn, setMembership, removeMembe
 import { decideCandidate } from '../lib/decisions';
 import { ensureCodeLangCol, answerLang, CODE_LANGS } from '../lib/code-langs';
 import { ensureTagsCol, cleanTags, getPaperRules, validateRules, savePaperRules, ruleMatches, RULE_CATEGORIES } from '../lib/paper-rules';
-import { ensureTestInputsCol, cleanTestInputs, PYCHECK_CATEGORIES, ensureRunExamplesCol, cleanRunExamples } from '../lib/pycheck';
+import { ensureTestInputsCol, cleanTestInputs, cleanSqlDatasets, PYCHECK_CATEGORIES, ensureRunExamplesCol, cleanRunExamples } from '../lib/pycheck';
 import { MCQ, ensureMcqCols, ensureMcqAllowed, validateMcq, parseOptions, markMcq, choiceLabel } from '../lib/mcq';
 import { pinnedLimitError } from '../lib/pinned';
 import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
@@ -1498,8 +1498,8 @@ export async function handleAdminRoute(
     }
     let testInputsEdit: string | undefined;
     if (b.test_inputs !== undefined) {
-      if (!PYCHECK_CATEGORIES.has(q.category)) return json({ error: 'Test inputs are for Python and DSA questions.' }, { status: 400 });
-      const t = cleanTestInputs(b.test_inputs);
+      if (!PYCHECK_CATEGORIES.has(q.category) && q.category !== 'sql') return json({ error: 'Test inputs are for Python, DSA and SQL questions.' }, { status: 400 });
+      const t = q.category === 'sql' ? cleanSqlDatasets(b.test_inputs) : cleanTestInputs(b.test_inputs);
       if (!t.ok) return json({ error: t.error }, { status: 400 });
       testInputsEdit = t.value ?? '';
     }

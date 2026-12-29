@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.2 · Dec 2026
+
+- **Hidden tests for JavaScript and SQL:** JavaScript DSA answers run on the test inputs
+  (expected values from the Python model answer); SQL answers run on the sample tables
+  and on hidden datasets, against the model answer. Results go to the grader as for
+  Python.
+
 ## v1.11.1 · Dec 2026
 
 - **Two-step for everyone:** the rule can now be optional, required for managers, or

@@ -54,5 +54,36 @@ assert.equal(r.fn, null); assert.match(r.loadError, /SyntaxError.*line 1/);
 r = run({ code: 'def f(x):\n    print("y" * 100000)\n    return 1\n', reference: 'def g(x):\n    return True\n', tests: parseTests('0') });
 assert.equal(stat(r), 'fail'); assert.ok(r.tests[0].out.length <= 4000);
 
+// JSON values for the JavaScript hidden tests: tuples and sets become lists; unsupported values say why.
+r = run({ code: 'def f(a, b):\n    return (a, set(b))\n', reference: 'def f(a, b):\n    return (a, set(b))\n', tests: parseTests('[1, 2], [3, 1]\n{"k": 1}, []'), json: true });
+assert.equal(r.tests[0].argsJson, '[[1, 2], [3, 1]]'); assert.equal(r.tests[0].expectedJson, '[[1, 2], [1, 3]]');
+assert.equal(r.tests[1].argsJson, '[{"k": 1}, []]');
+r = run({ code: 'def f(x):\n    return object()\n', reference: 'def f(x):\n    return object()\n', tests: parseTests('1'), json: true });
+assert.match(r.tests[0].jsonError, /object/);
+
+// The JavaScript worker's hidden-test mode (public/jsrun/worker.js), with a stand-in worker scope.
+async function jsTests(code, tests, refFn) {
+  let msg = null;
+  const scope = { postMessage: (m) => { msg = m; }, setTimeout, console };
+  scope.self = scope;
+  vm.runInNewContext(readFileSync(root + 'public/jsrun/worker.js', 'utf8'), scope);
+  await scope.onmessage({ data: { nonce: 'n', mode: 'tests', code, tests, refFn } });
+  return JSON.parse(msg.result);
+}
+const jt = (args, exp) => ({ label: args, argsJson: args, expectedJson: exp });
+let j = await jsTests('function helper(a) { return a; }\nfunction twoSum(nums, t) { const m = {}; for (let i = 0; i < nums.length; i++) { if (m[t - nums[i]] !== undefined) return [m[t - nums[i]], i]; m[nums[i]] = i; } return null; }',
+  [jt('[[2, 7, 11], 9]', '[0, 1]'), jt('[[1, 2], 10]', 'null'), jt('[[3, 3], 6]', '[1, 0]')], 'two_sum');
+assert.equal(j.fn, 'twoSum'); assert.equal(j.tests.map((t) => t.status).join(','), 'pass,pass,order');
+j = await jsTests('const avg = (a) => a.reduce((x, y) => x + y, 0) / a.length;', [jt('[[0.1, 0.2]]', '0.15000000000000002'), jt('[[]]', '0')]);
+assert.equal(j.fn, 'avg'); assert.equal(j.tests.map((t) => t.status).join(','), 'pass,fail');
+j = await jsTests('function f(x) { console.log(x * 2); }\nfunction g(x) { return x.y.z; }', [jt('[3]', '6')], 'f');
+assert.equal(j.tests[0].status, 'printed');
+j = await jsTests('function g(x) { return x.y.z; }', [jt('[3]', '6')]);
+assert.equal(j.tests[0].status, 'error'); assert.match(j.tests[0].error, /TypeError/);
+j = await jsTests('function f( {', [jt('[1]', '1')]);
+assert.equal(j.fn, null); assert.match(j.loadError, /SyntaxError/);
+j = await jsTests('function f() { return typeof fetch; }', [jt('[]', '"undefined"')]);
+assert.equal(j.tests[0].status, 'pass'); // no network inside the worker
+
 console.log('Python check: OK');
 process.exit(0);

@@ -144,6 +144,26 @@ def _value(src):
     return eval(src, {"__builtins__": builtins})  # noqa: S307 — the admin's own test text
 
 
+def _jsonable(v, depth=0):
+    # A Python value as plain JSON data, for the JavaScript hidden tests: tuples and sets
+    # become lists (sets sorted), dict keys become strings; anything else is refused.
+    if depth > 20:
+        raise ValueError("nested too deep")
+    if v is None or isinstance(v, (bool, int, str)):
+        return v
+    if isinstance(v, float):
+        if math.isnan(v) or math.isinf(v):
+            raise ValueError("not a finite number")
+        return v
+    if isinstance(v, (list, tuple)):
+        return [_jsonable(x, depth + 1) for x in v]
+    if isinstance(v, (set, frozenset)):
+        return [_jsonable(x, depth + 1) for x in sorted(v, key=repr)]
+    if isinstance(v, dict):
+        return {str(k): _jsonable(x, depth + 1) for k, x in v.items()}
+    raise ValueError("a %s can't be compared with JavaScript" % type(v).__name__)
+
+
 def talo_run(payload_json):
     builtins.input = _no_input
     p = json.loads(payload_json)
@@ -195,6 +215,11 @@ def talo_run(payload_json):
             row.update(status="badtest", error="This test input isn't valid Python: %s" % _err(e, "<test>"))
             res["tests"].append(row)
             continue
+        if p.get("json"):
+            try:
+                row["argsJson"] = json.dumps(_jsonable(list(args)))
+            except Exception as e:  # noqa: BLE001
+                row["jsonError"] = str(e)
         exp_known = False
         if t.get("expect") is not None:
             try:
@@ -213,6 +238,11 @@ def talo_run(payload_json):
         row["out"] = got["out"]
         if exp_known:
             row["expected"] = _short(exp)
+            if p.get("json") and "jsonError" not in row:
+                try:
+                    row["expectedJson"] = json.dumps(_jsonable(exp))
+                except Exception as e:  # noqa: BLE001
+                    row["jsonError"] = str(e)
         if "error" in got:
             row.update(status="error", error=got["error"])
         else:

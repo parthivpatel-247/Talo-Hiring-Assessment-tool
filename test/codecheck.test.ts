@@ -43,7 +43,31 @@ describe('Hidden-test results', () => {
       .reply((o) => { bodies.push(String(o.body)); return { statusCode: 200, data: openAiReply({ score: 2, reasoning: 'ok', deductions: [] }) }; }).persist();
     expect((await req('/api/admin/candidates/k1/grade', post(admin))).status).toBe(200);
     const pyBody = bodies.find((b) => b.includes('dict.fromkeys'));
-    expect(pyBody).toContain('1 of 2 hidden test inputs gave the same result as the model answer');
-    expect(bodies.filter((b) => b.includes('hidden test inputs')).length).toBe(1);
+    expect(pyBody).toContain('1 of 2 hidden tests gave the same result as the model answer');
+    expect(bodies.filter((b) => b.includes('hidden tests gave')).length).toBe(1);
+  });
+
+  it('lists JavaScript DSA and SQL answers too, and SQL questions take hidden datasets', async () => {
+    const put = (id: string, body: unknown) => req(`/api/admin/questions/${id}`, { method: 'PUT', headers: { Cookie: admin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    expect((await put('qb-sql-1', { test_inputs: 'no table here' })).status).toBe(400);
+    expect((await put('qb-sql-1', { test_inputs: Array(6).fill('orders\n| id | amount |\n| 1 | 5 |').join('\n===\n') })).status).toBe(400);
+    expect((await put('qb-sql-1', { test_inputs: 'orders\n| id | amount |\n| 1 | 5 |\n===\norders\n| id | amount |' })).status).toBe(200);
+    expect((await put('qb-scn-1', { test_inputs: '[1]' })).status).toBe(400); // scenario: no test inputs
+    await env.DB.prepare("UPDATE question_bank SET test_inputs = '[[2, 7], 9]' WHERE category = 'dsa'").run();
+    const c = (await candidateCookie('k1@x.com')).cookie;
+    const st = await (await req('/api/candidate/part1/start', post(c))).json<any>();
+    const sql = st.questions.find((q: any) => q.category === 'sql');
+    const dsa = st.questions.find((q: any) => q.category === 'dsa');
+    await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind('orders\n| id | amount |\n| 1 | 5 |', sql.id).run();
+    await req('/api/candidate/part1/answer', post(c, { questionId: sql.id, answerText: 'SELECT 1' }));
+    await req('/api/candidate/part1/answer', post(c, { questionId: dsa.id, answerText: 'function f(a, t) { return [0, 1]; }', lang: 'javascript' }));
+    await req('/api/candidate/part1/submit', post(c));
+    const { items } = await (await req('/api/admin/code-checks/pending', { headers: { Cookie: admin } })).json<any>();
+    const s = items.find((x: any) => x.questionId === sql.id), j = items.find((x: any) => x.questionId === dsa.id);
+    expect(s).toMatchObject({ kind: 'sql', testInputs: 'orders\n| id | amount |\n| 1 | 5 |' });
+    expect(s.sampleData).toBeTruthy();
+    expect(j).toMatchObject({ kind: 'javascript', testInputs: '[[2, 7], 9]' });
+    expect(j.sampleData).toBeNull();
+    expect(await (await req('/api/admin/code-checks', post(admin, { results: [{ candidateId: 'k1', questionId: sql.id, version: s.version, passed: 1, total: 2, summary: 'pass, fail' }] }))).json()).toMatchObject({ saved: 1 });
   });
 });

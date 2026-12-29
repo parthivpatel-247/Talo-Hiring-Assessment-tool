@@ -211,6 +211,14 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   per test) as evidence; the candidate's page shows **Hidden tests 3/4**. Running the
   Python check on a candidate's page saves its result the same way. A changed answer
   (Resume, Retake) needs checking again. Code: `src/routes/admin-codecheck.ts`.
+  **JavaScript and SQL too:** DSA answers written in JavaScript run on the same test
+  inputs; the expected values come from running the Python model answer, and the
+  candidate's function (matched to the model answer's name, `two_sum` ↔ `twoSum`) runs
+  in the locked-down JavaScript worker. SQL answers run on the sample tables and on each
+  **hidden dataset** (Question bank → View → Hidden datasets: Markdown tables like the
+  sample data, datasets separated by a line `===`, up to 5), and must give the same rows
+  as the model answer (in order only when it sorts). Tests that can't be read are left
+  out rather than counted as failures. Code: `public/admin/hiddentests.js`.
 - **Similar answers** (both teams, every staff role; Overview → Similar answers): lists
   pairs or groups of candidates whose answers to the same bank question are close, with
   the answers side by side. Code is compared after dropping comments and renaming

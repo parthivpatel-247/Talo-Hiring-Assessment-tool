@@ -36,6 +36,26 @@ export function cleanTestInputs(v: unknown): { ok: true; value: string | null } 
 }
 
 /**
+ * Hidden datasets on a SQL question (Auto-check on hidden tests): extra sample tables, as
+ * Markdown tables like the sample data, one dataset after another separated by a line
+ * "===". The candidate's query and the model answer must give the same result on the
+ * sample tables and on every dataset. Staff only, like test inputs.
+ */
+export const SQL_DATASET_LIMITS = { maxChars: 20000, maxDatasets: 5 };
+export function cleanSqlDatasets(v: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (v == null) return { ok: true, value: null };
+  if (typeof v !== 'string') return { ok: false, error: 'Hidden datasets must be text.' };
+  const text = v.replace(/\r\n?/g, '\n').trim();
+  if (!text) return { ok: true, value: null };
+  if (text.length > SQL_DATASET_LIMITS.maxChars) return { ok: false, error: `Hidden datasets must be under ${SQL_DATASET_LIMITS.maxChars.toLocaleString('en-US')} characters.` };
+  const sets = text.split(/^\s*===+\s*$/m).map((s) => s.trim()).filter(Boolean);
+  if (sets.length > SQL_DATASET_LIMITS.maxDatasets) return { ok: false, error: `At most ${SQL_DATASET_LIMITS.maxDatasets} datasets (separate them with a line "===").` };
+  const bad = sets.findIndex((s) => !/^\s*\|.*\|\s*$/m.test(s));
+  if (bad >= 0) return { ok: false, error: `Dataset ${bad + 1} has no table: write tables like the sample data (| col | col |).` };
+  return { ok: true, value: text };
+}
+
+/**
  * Examples candidates can run (Support, Python and DSA questions): shown to candidates,
  * who can run their own answer on them during the test (public/app.js, in their browser).
  * Every line needs its expected value ("args -> expected"): candidates never get the

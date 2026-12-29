@@ -20,7 +20,7 @@
 
   function run(job, onStage) {
     return new Promise((resolve) => {
-      const w = new Worker('/pycheck/worker.js?v=2', { type: 'module' });
+      const w = new Worker('/pycheck/worker.js?v=3', { type: 'module' });
       const nonce = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
       const t0 = performance.now();
       let timer = setTimeout(() => done({ error: 'Python did not load in time. Try again.' }), LOAD_LIMIT_MS);
@@ -67,8 +67,8 @@
       return parts.join('');
     }
     const passed = tests.filter((t) => t.status === 'pass' || t.status === 'printed').length;
-    const cmp = x.refFn ? `the model answer (<code>${esc(x.refFn)}</code>)` : 'the expected values';
-    parts.push(`<div class="notice ${passed === tests.length ? 'ok' : 'warn'}">${passed} of ${tests.length} tests match ${cmp}. Tested <code>${esc(x.fn)}</code>.</div>`);
+    const cmp = x.kind === 'sql' ? (x.refFn ? 'the model answer’s query' : 'the expected output') : x.refFn ? `the model answer (<code>${esc(x.refFn)}</code>)` : 'the expected values';
+    parts.push(`<div class="notice ${passed === tests.length ? 'ok' : 'warn'}">${passed} of ${tests.length} tests match ${cmp}.${x.kind === 'sql' ? '' : ` Tested <code>${esc(x.fn)}</code>.`}</div>`);
     if (x.refError) parts.push(`<p class="muted" style="font-size:12.5px;margin:4px 0">The model answer itself stops with ${esc(x.refError)}; check the question.</p>`);
     parts.push('<table class="pytests"><thead><tr><th>Input</th><th>Expected</th><th>Got</th><th></th></tr></thead><tbody>' + tests.map((t) => {
       const [cls, label] = LABEL[t.status] || ['', t.status];

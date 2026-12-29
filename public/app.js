@@ -136,7 +136,7 @@ let runnerLoading = null;
 function loadRunner() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!runnerLoading) runnerLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=3';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=4';
     s.onload = () => resolve(); s.onerror = () => { runnerLoading = null; reject(new Error('Could not load the runner. Check your connection and try again.')); };
     document.head.appendChild(s);
   });
@@ -634,7 +634,7 @@ function makePart(part) {
   function runJs(code) {
     return new Promise((resolve) => {
       let w;
-      try { w = new Worker('/jsrun/worker.js?v=1'); } catch { resolve({ error: 'This browser could not start the JavaScript runner.' }); return; }
+      try { w = new Worker('/jsrun/worker.js?v=2'); } catch { resolve({ error: 'This browser could not start the JavaScript runner.' }); return; }
       const nonce = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
       const timer = setTimeout(() => { w.terminate(); resolve({ error: 'Stopped after 5 seconds: the code ran too long (an endless loop?).' }); }, 5000);
       w.onmessage = (e) => { const m = e.data || {}; if (m.nonce !== nonce) return; clearTimeout(timer); w.terminate(); resolve({ out: String(m.out || ''), error: m.error ? String(m.error) : null }); };
