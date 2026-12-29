@@ -129,6 +129,8 @@ Button and card names below are as they appear on the page.
    On the candidate's page, the stage's email (**Interview invite** with the time and
    link you type, **Offer**, **Not selected**) is a Preview and Send away; edit their
    text in Overview → Emails to candidates.
+   Before an interview, **Panel report** (next to the candidate's name) gives the
+   interviewer one printable page: marks, checks, integrity and the interview guide.
    To let candidates choose their own interview time, add **Interview slots** on the
    Overview, then use **Email booking link** (or **Copy booking link**) on each
    shortlisted candidate's page; they pick, change or cancel a time themselves, and

@@ -2970,6 +2970,61 @@ if ($('feedback-all-btn')) $('feedback-all-btn').addEventListener('click', async
   finally { btn.disabled = false; }
 });
 
+// Panel report: one printable page per candidate for the interview panel (staff only),
+// built here from the candidate's page data and printed or saved as PDF by the browser.
+function panelReportHtml(d) {
+  const c = d.candidate || {}, at = d.attempt || {};
+  const row = (allCandidates || []).find((x) => x.id === c.id) || {};
+  const e = escapeHtml;
+  const mark = (a) => (a.manual_score != null ? a.manual_score : a.ai_score);
+  const maxOf = (a) => (a.max_marks != null ? a.max_marks : a.question_marks);
+  const qRows = (list, part) => list.map((a, i) => `<tr><td>${part}${i + 1}</td><td>${e(a.category || (part === 'P2-' ? 'open book' : ''))}${a.code_lang && a.category === 'dsa' ? ` (${e(a.code_lang)})` : ''}</td>
+    <td class="q">${e(String(a.prompt || '').replace(/[#*_`>|]/g, '').replace(/\s+/g, ' ').slice(0, 110))}</td>
+    <td class="n">${mark(a) != null ? `${num(mark(a))} / ${num(maxOf(a))}` : (String(a.answer_text || '').trim() ? 'not graded' : 'blank')}${a.manual_score != null ? ' *' : ''}</td>
+    <td class="n">${a.tests_total ? `${num(a.tests_passed)}/${num(a.tests_total)}` : ''}</td><td class="n">${a.code_quality != null ? `${num(a.code_quality)}/5` : ''}</td></tr>`).join('');
+  let pastes = 0;
+  try { pastes = (JSON.parse(at.part2_tab_switch_log || '[]') || []).filter((x) => x && x.type === 'paste').length; } catch { /* none */ }
+  const slot = SLOTS && SLOTS.slots ? SLOTS.slots.find((s) => s.candidate_id === c.id) : null;
+  const total = c.manual_total != null ? c.manual_total : row.aiTotal;
+  const iq = d.interviewQuestions || [];
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Panel report: ${e(c.name || c.email || '')}</title><style>
+    body{font:12.5px/1.45 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#111;margin:28px;max-width:780px}
+    h1{font-size:20px;margin:0 0 2px}h2{font-size:14px;margin:18px 0 6px;border-bottom:1px solid #ddd;padding-bottom:3px}
+    .meta{color:#555;margin:0 0 10px}.kv{display:grid;grid-template-columns:150px 1fr;gap:3px 10px}.kv b{font-weight:600;color:#444}
+    table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:4px 6px;border-bottom:1px solid #eee;vertical-align:top}th{font-size:11px;color:#666;text-transform:uppercase;letter-spacing:.03em}
+    td.n{white-space:nowrap;text-align:right}td.q{color:#333}.muted{color:#666}ol{padding-left:18px;margin:4px 0}li{margin:0 0 8px}.ma{color:#444;font-size:12px;margin-top:2px}
+    .foot{margin-top:18px;color:#777;font-size:11px}@media print{body{margin:12mm}a{color:inherit}}
+  </style></head><body>
+    <h1>${e(c.name || '(no name)')}</h1>
+    <p class="meta">${e(c.college || 'No college')} · ${e(c.email || '')} · Talo panel report, ${e(new Date().toLocaleDateString())}</p>
+    <div class="kv">
+      <b>Status</b><span>${e(statusLabel(c.status))}${c.stage ? ` · stage: ${e(c.stage)}` : ''}</span>
+      <b>Total</b><span>${row.totalMax ? `${num(total)} / ${num(row.totalMax)}${c.manual_total != null ? ' (set by a manager)' : ''}` : 'not graded yet'}</span>
+      <b>Skills (resume)</b><span>${e((c.skills || []).slice(0, 15).join(', ') || '—')}</span>
+      ${slot ? `<b>Interview</b><span>${e(slotWhen(slot.starts_at, slot.minutes))}${slot.interviewer ? ` with ${e(slot.interviewer)}` : ''}</span>` : ''}
+    </div>
+    <h2>Marks by question</h2>
+    <table><thead><tr><th>#</th><th>Type</th><th>Question</th><th>Marks</th><th>Hidden tests</th><th>Quality</th></tr></thead>
+      <tbody>${qRows(d.part1Answers || [], 'Q')}${qRows(d.part2Answers || [], 'P2-')}</tbody></table>
+    <p class="muted">* changed by a manager. Hidden tests and quality come from running and reading the code in a staff browser.</p>
+    <h2>Integrity</h2>
+    <div class="kv">
+      <b>Left the test</b><span>${num(at.part1_tab_switch_count || 0)} time(s) in Part 1${at.part2_started_at ? `, ${num(at.part2_tab_switch_count || 0)} in Part 2` : ''}</span>
+      ${at.part2_started_at ? `<b>Pastes (open book)</b><span>${num(pastes)}</span>` : ''}
+      <b>Access</b><span>${c.access_revoked ? 'revoked' : 'normal'}</span>
+    </div>
+    ${iq.length ? `<h2>Interview guide</h2><ol>${iq.map((q) => `<li><b>${e(q.question)}</b>${q.based_on ? ` <span class="muted">(${e(q.based_on)})</span>` : ''}${q.model_answer ? `<div class="ma">Strong answer: ${e(q.model_answer)}</div>` : ''}${q.follow_up ? `<div class="ma">Follow-up: ${e(q.follow_up)}</div>` : ''}</li>`).join('')}</ol>` : ''}
+    <p class="foot">For the hiring panel only: it holds marks and model answers. Don't share it with the candidate.</p>
+  </body></html>`;
+}
+document.addEventListener('click', (ev) => {
+  if (!ev.target.closest('#panel-report-btn') || !CURRENT_DETAIL) return;
+  const w = window.open('', '_blank');
+  if (!w) { alert('Allow pop-ups for this site to open the report.'); return; }
+  w.document.open(); w.document.write(panelReportHtml(CURRENT_DETAIL)); w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch { /* the user can print from the menu */ } }, 300);
+});
+
 // Extra time (e.g. an accessibility need): a percentage added to every part's clock
 // when the candidate starts it. See lib/schedule.ts.
 function renderDetailExtra(id, c) {
@@ -3161,7 +3216,7 @@ async function showDetail(id) {
         <div id="detail-photos"></div>
       </div>
       <div class="detail-main">
-        <h2 style="margin-top:0">${escapeHtml(c.name || '(unparsed)')}</h2>
+        <h2 style="margin-top:0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${escapeHtml(c.name || '(unparsed)')} <button class="secondary sm" type="button" id="panel-report-btn" title="One page for the interview panel: marks, checks, integrity and the interview guide">Panel report</button></h2>
         <div class="kv"><span class="k">Email</span><span>${escapeHtml(c.email)}</span></div>
         <div class="kv"><span class="k">College</span><span>${escapeHtml(c.college || '—')}</span></div>
         <div class="kv"><span class="k">Status</span><span><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span></span></div>

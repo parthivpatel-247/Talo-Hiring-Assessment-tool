@@ -180,6 +180,12 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   `npx wrangler d1 execute <database> --remote --command "DELETE FROM admin_totp WHERE user_id = (SELECT id FROM admin_users WHERE email = 'name@company.com')"`.
   Changing `SESSION_SECRET` also makes every stored secret unreadable, so everyone with
   two-step on has to set it up again (a manager turns it off for them first).
+- **Panel report** (both teams, staff): **Panel report** next to a candidate's name
+  opens one printable page for the interview panel, with status, total, resume skills,
+  booked interview time, marks per question (with hidden tests and code quality),
+  integrity (times they left the test, pastes) and the interview guide. Built in the
+  browser from the candidate's page; print it or save it as PDF. It holds marks and
+  model answers, so it's for staff only.
 - **Candidates rate the test** (both teams): after submitting, 1–5 stars and an optional
   comment, once (a second rating replaces the first). The page gets a signed token when
   Part 1 starts, since the sign-in ends at submit. Staff see the average, the spread and

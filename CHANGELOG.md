@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.4 · Dec 2026
+
+- **Panel report:** one printable page per candidate for the interview panel (marks,
+  hidden tests, code quality, integrity, interview guide), saved as PDF from the browser.
+
 ## v1.11.3 · Dec 2026
 
 - **Code quality score (Python):** each hidden-test run also scores the code 0–5 with
