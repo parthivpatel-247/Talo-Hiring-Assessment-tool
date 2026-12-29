@@ -163,16 +163,10 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
   // Every table that holds a candidate's data, so nothing lingers past
   // DATA_RETENTION_DAYS (retention contract). One batch = one transaction.
   const sub = "SELECT id FROM candidates WHERE created_at < datetime('now', ?)";
-  await ensureMailSchema(env);
-  await ensureCandidateCodeTable(env);
-  await ensurePhotoTable(env);
-  await ensurePipeline(env);
-  await ensureHandoffTable(env);
-  await ensureCodeChecks(env);
-  await ensureSlots(env);
-  await ensureFeedback(env);
-  await ensureRatings(env);
-  const tables = ['candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'];
+  // Only tables that exist (one look-up, instead of creating each table first): keeps
+  // the purge well inside the Free plan's 50 statements per run.
+  const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
+  const tables = (['answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     env.DB.prepare("DELETE FROM candidates WHERE created_at < datetime('now', ?)").bind(age),

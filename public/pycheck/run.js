@@ -20,7 +20,7 @@
 
   function run(job, onStage) {
     return new Promise((resolve) => {
-      const w = new Worker('/pycheck/worker.js?v=3', { type: 'module' });
+      const w = new Worker('/pycheck/worker.js?v=4', { type: 'module' });
       const nonce = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
       const t0 = performance.now();
       let timer = setTimeout(() => done({ error: 'Python did not load in time. Try again.' }), LOAD_LIMIT_MS);
@@ -47,6 +47,14 @@
     fail: ['bad', 'Different'], error: ['bad', 'Error'], noexpected: ['', 'Ran (nothing to compare with)'], badtest: ['warn', 'Test input problem'],
   };
 
+  /** Staff only: the rough code quality score and its notes (harness.py _quality). */
+  function qualityHtml(q) {
+    const notes = q.notes || [];
+    return `<details class="pyquality"><summary>Code quality <b>${esc(q.score)}/5</b>${notes.length ? ` · ${notes.length} note${notes.length === 1 ? '' : 's'}` : ' · no notes'}</summary>${notes.length
+      ? `<ul>${notes.map((n) => `<li><span class="pystat ${n.cat === 'bug risk' ? 'bad' : n.cat === 'complexity' ? 'warn' : ''}">${esc(n.cat)}</span> ${esc(n.msg)}${n.line ? ` <span class="muted">(line ${esc(n.line)})</span>` : ''}</li>`).join('')}</ul>`
+      : ''}<p class="muted" style="font-size:11.5px;margin:4px 0 0">Read from the code, not run: bug risks cost 1, complexity 0.75, clarity 0.5, style 0.25. A guide for the reviewer, not a mark.</p></details>`;
+  }
+
   function render(r) {
     if (r.error) return `<div class="notice warn">${esc(r.error)}</div>`;
     const x = r.result || {};
@@ -60,6 +68,7 @@
       if (x.loadOut) parts.push(`<pre class="softpre pyout">${esc(x.loadOut)}</pre>`);
       return parts.join('');
     }
+    if (x.quality) parts.push(qualityHtml(x.quality));
     if (!x.fn) return parts.join('') || '<p class="muted">Nothing to run.</p>';
     const tests = x.tests || [];
     if (!tests.length) {
@@ -81,14 +90,14 @@
   }
 
   /** Run and show the result in `box`. */
-  async function check(box, { code, reference, testInputs, expectedOutput }) {
+  async function check(box, { code, reference, testInputs, expectedOutput, quality }) {
     box.innerHTML = '<p class="muted" style="font-size:12.5px;margin:6px 0">Loading Python in this browser (about 13 MB the first time)…</p>';
-    const r = await run({ code, reference, tests: parseTests(testInputs), expectedOutput }, (stage) => {
+    const r = await run({ code, reference, tests: parseTests(testInputs), expectedOutput, quality: !!quality }, (stage) => {
       if (stage === 'running') box.innerHTML = '<p class="muted" style="font-size:12.5px;margin:6px 0">Running the tests…</p>';
     });
     box.innerHTML = render(r) + '<p class="muted" style="font-size:11.5px;margin:6px 0 0">Ran in this browser, with no network. A hint for marking, not a mark.</p>';
     return r;
   }
 
-  window.TaloPyCheck = { parseTests, run, render, check };
+  window.TaloPyCheck = { parseTests, run, render, check, qualityHtml };
 })();

@@ -164,6 +164,89 @@ def _jsonable(v, depth=0):
     raise ValueError("a %s can't be compared with JavaScript" % type(v).__name__)
 
 
+_BUILTIN_NAMES = {"list", "dict", "set", "str", "int", "float", "sum", "max", "min", "input", "id", "type", "len", "map", "filter",
+                  "sorted", "range", "object", "bool", "tuple", "abs", "all", "any", "iter", "next", "open", "print", "format", "hash", "zip"}
+
+
+def _quality(src, tree):
+    # A rough code quality score (0-5) with notes, like the "code quality" of hiring tools:
+    # bug risks, complexity, clarity and style found by reading the code (never running it).
+    notes = []
+
+    def note(cat, node, msg):
+        notes.append({"cat": cat, "line": getattr(node, "lineno", None), "msg": msg})
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ExceptHandler) and node.type is None:
+            note("bug risk", node, "bare except: hides every error, even typos")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for d in node.args.defaults + node.args.kw_defaults:
+                if isinstance(d, (ast.List, ast.Dict, ast.Set)):
+                    note("bug risk", d, "mutable default argument in %s(): it is shared between calls" % node.name)
+            for a in node.args.args + node.args.kwonlyargs:
+                if a.arg in _BUILTIN_NAMES:
+                    note("bug risk", a, "argument '%s' hides the built-in %s()" % (a.arg, a.arg))
+            branches = 1
+            for n in ast.walk(node):
+                if isinstance(n, (ast.If, ast.For, ast.While, ast.IfExp, ast.ExceptHandler, ast.AsyncFor, ast.With)):
+                    branches += 1
+                elif isinstance(n, ast.BoolOp):
+                    branches += len(n.values) - 1
+                elif isinstance(n, ast.comprehension):
+                    branches += 1 + len(n.ifs)
+            if branches > 10:
+                note("complexity", node, "%s() has %d branches (over 10 is hard to follow)" % (node.name, branches))
+            end = getattr(node, "end_lineno", node.lineno)
+            if end - node.lineno + 1 > 50:
+                note("complexity", node, "%s() is %d lines long" % (node.name, end - node.lineno + 1))
+            stored, loaded = {}, set()
+            for n in ast.walk(node):
+                if isinstance(n, ast.Name):
+                    if isinstance(n.ctx, ast.Store):
+                        stored.setdefault(n.id, n)
+                    else:
+                        loaded.add(n.id)
+            for name, n in stored.items():
+                if name not in loaded and not name.startswith("_"):
+                    note("clarity", n, "'%s' is set but never used" % name)
+        elif isinstance(node, ast.Compare):
+            for op, right in zip(node.ops, node.comparators):
+                if isinstance(op, (ast.Eq, ast.NotEq)) and isinstance(right, ast.Constant) and right.value is None:
+                    note("style", node, "compare with None using 'is' / 'is not'")
+        elif isinstance(node, ast.Global):
+            note("bug risk", node, "global variables make the function depend on outside state")
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                if isinstance(t, ast.Name) and t.id in _BUILTIN_NAMES:
+                    note("bug risk", t, "'%s' hides the built-in %s()" % (t.id, t.id))
+
+    def depth(n, d=0):
+        deep = d
+        for c in ast.iter_child_nodes(n):
+            nd = d + 1 if isinstance(c, (ast.If, ast.For, ast.While, ast.With, ast.Try, ast.AsyncFor)) else d
+            deep = max(deep, depth(c, nd))
+        return deep
+    if depth(tree) > 4:
+        note("complexity", tree, "blocks nested more than 4 deep")
+    imported = {}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                imported[(a.asname or a.name).split(".")[0]] = n
+    used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)} | {n.value.id for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)}
+    for name, n in imported.items():
+        if name not in used and name != "*":
+            note("clarity", n, "'%s' is imported but never used" % name)
+    long_lines = [i + 1 for i, l in enumerate(src.splitlines()) if len(l) > 120]
+    if long_lines:
+        notes.append({"cat": "style", "line": long_lines[0], "msg": "%d line(s) over 120 characters" % len(long_lines)})
+
+    weight = {"bug risk": 1.0, "complexity": 0.75, "clarity": 0.5, "style": 0.25}
+    loss = sum(weight[n["cat"]] for n in notes)
+    score = max(0.0, 5.0 - loss)
+    return {"score": round(score * 2) / 2, "notes": notes[:12]}
+
+
 def talo_run(payload_json):
     builtins.input = _no_input
     p = json.loads(payload_json)
@@ -174,6 +257,11 @@ def talo_run(payload_json):
     res["loadOut"], res["loadError"] = load_out, load_err
     if tree is None:
         return json.dumps(res)
+    if p.get("quality"):
+        try:
+            res["quality"] = _quality(code, tree)
+        except Exception:  # noqa: BLE001 — the score is extra; never let it stop the tests
+            pass
 
     ref_ns = ref_tree = None
     if ref_src.strip():

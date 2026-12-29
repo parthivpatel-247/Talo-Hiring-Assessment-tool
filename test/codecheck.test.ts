@@ -69,5 +69,15 @@ describe('Hidden-test results', () => {
     expect(j).toMatchObject({ kind: 'javascript', testInputs: '[[2, 7], 9]' });
     expect(j.sampleData).toBeNull();
     expect(await (await req('/api/admin/code-checks', post(admin, { results: [{ candidateId: 'k1', questionId: sql.id, version: s.version, passed: 1, total: 2, summary: 'pass, fail' }] }))).json()).toMatchObject({ saved: 1 });
+    // Code quality (Python answers): stored with the result and shown with the answer; out-of-range values are dropped.
+    const py = st.questions.find((q: any) => q.category === 'python');
+    await env.DB.prepare("UPDATE question_bank SET test_inputs = '[1]' WHERE id = ?").bind(py.id).run();
+    await env.DB.prepare("INSERT INTO part1_answers (candidate_id, question_id, answer_text) VALUES ('k1', ?, 'def f(x):\n    return x') ON CONFLICT DO UPDATE SET answer_text = excluded.answer_text").bind(py.id).run();
+    const pv = (await env.DB.prepare('SELECT updated_at FROM part1_answers WHERE candidate_id = ? AND question_id = ?').bind('k1', py.id).first<any>()).updated_at;
+    await req('/api/admin/code-checks', post(admin, { results: [{ candidateId: 'k1', questionId: py.id, version: pv, passed: 1, total: 1, quality: 3.7, qualityNotes: 'clarity: x is set but never used' }] }));
+    await req('/api/admin/code-checks', post(admin, { results: [{ candidateId: 'k1', questionId: dsa.id, version: j.version, passed: 1, total: 1, quality: 9 }] }));
+    const d = await (await req('/api/admin/candidates/k1', { headers: { Cookie: admin } })).json<any>();
+    expect(d.part1Answers.find((a: any) => a.question_id === py.id)).toMatchObject({ code_quality: 3.5, code_quality_notes: 'clarity: x is set but never used' });
+    expect(d.part1Answers.find((a: any) => a.question_id === dsa.id).code_quality).toBeNull();
   });
 });

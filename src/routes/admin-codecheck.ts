@@ -1,6 +1,6 @@
 import type { Env } from '../types';
 import { json } from '../lib/auth';
-import { ensureOnce } from '../lib/db';
+import { addColumnTo, ensureOnce } from '../lib/db';
 import { ensureTestInputsCol } from '../lib/pycheck';
 import { ensureCodeLangCol } from '../lib/code-langs';
 
@@ -34,6 +34,15 @@ const KIND = `CASE WHEN qb.category = 'sql' THEN 'sql' WHEN ${JS_ANSWER} THEN 'j
 const FINISHED = `c.status IN ('submitted', 'evaluated', 'shortlisted', 'rejected')`;
 
 export async function ensureCodeChecks(env: Env): Promise<void> {
+  await ensureOnce(env.DB, 'code_checks.quality', async () => {
+    await ensureCodeChecksTable(env);
+    // Code quality (Python, staff only): a rough 0–5 score and its notes, from reading the code.
+    const cols = new Set(((await env.DB.prepare('PRAGMA table_info(code_checks)').all<{ name: string }>()).results ?? []).map((c) => c.name));
+    if (!cols.has('quality')) await addColumnTo(env.DB, 'ALTER TABLE code_checks ADD COLUMN quality REAL');
+    if (!cols.has('quality_notes')) await addColumnTo(env.DB, 'ALTER TABLE code_checks ADD COLUMN quality_notes TEXT');
+  });
+}
+async function ensureCodeChecksTable(env: Env): Promise<void> {
   await ensureOnce(env.DB, 'code_checks', async () => {
     await env.DB.prepare(
       `CREATE TABLE IF NOT EXISTS code_checks (
@@ -104,13 +113,17 @@ export async function handleCodeCheckRoute(request: Request, env: Env, path: str
         return json({ error: 'Each result needs candidateId, questionId, version, and whole numbers passed ≤ total (1 to 20).' }, { status: 400 });
       }
       const summary = typeof r.summary === 'string' ? r.summary.slice(0, 600) : null;
+      const q = Number(r.quality);
+      const quality = r.quality != null && Number.isFinite(q) && q >= 0 && q <= 5 ? Math.round(q * 2) / 2 : null;
+      const qualityNotes = quality != null && typeof r.qualityNotes === 'string' ? r.qualityNotes.slice(0, 600) : null;
       // Stored only for the answer as it is now (same version); a stale result is ignored.
       stmts.push(env.DB.prepare(
-        `INSERT INTO code_checks (candidate_id, question_id, answer_version, passed, total, summary, checked_by)
-         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM part1_answers WHERE candidate_id = ? AND question_id = ? AND updated_at = ?)
+        `INSERT INTO code_checks (candidate_id, question_id, answer_version, passed, total, summary, checked_by, quality, quality_notes)
+         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM part1_answers WHERE candidate_id = ? AND question_id = ? AND updated_at = ?)
          ON CONFLICT (candidate_id, question_id) DO UPDATE SET answer_version = excluded.answer_version, passed = excluded.passed,
-           total = excluded.total, summary = excluded.summary, checked_by = excluded.checked_by, checked_at = datetime('now')`
-      ).bind(r.candidateId, r.questionId, r.version, passed, total, summary, by, r.candidateId, r.questionId, r.version));
+           total = excluded.total, summary = excluded.summary, checked_by = excluded.checked_by, checked_at = datetime('now'),
+           quality = excluded.quality, quality_notes = excluded.quality_notes`
+      ).bind(r.candidateId, r.questionId, r.version, passed, total, summary, by, quality, qualityNotes, r.candidateId, r.questionId, r.version));
     }
     const res = await env.DB.batch(stmts);
     return json({ ok: true, saved: res.reduce((n, x) => n + (x.meta?.changes ? 1 : 0), 0) });

@@ -219,6 +219,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   sample data, datasets separated by a line `===`, up to 5), and must give the same rows
   as the model answer (in order only when it sorts). Tests that can't be read are left
   out rather than counted as failures. Code: `public/admin/hiddentests.js`.
+  **Code quality (Python):** each Python check also reads the code (never runs it) for
+  bug risks (bare `except`, mutable default arguments, hiding built-ins like `list`,
+  globals), complexity (over 10 branches, over 50 lines, nesting over 4), clarity
+  (unused variables and imports) and style (`== None`, lines over 120 characters), and
+  gives a rough 0–5 score: bug risks cost 1, complexity 0.75, clarity 0.5, style 0.25.
+  Staff see **Quality 4/5** with the notes on the answer; it isn't given to the grader or
+  shown to candidates. Code: `_quality` in `public/pycheck/harness.py`.
 - **Similar answers** (both teams, every staff role; Overview → Similar answers): lists
   pairs or groups of candidates whose answers to the same bank question are close, with
   the answers side by side. Code is compared after dropping comments and renaming

@@ -1802,7 +1802,7 @@ let pyCheckLoading = null;
 function loadPyCheck() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!pyCheckLoading) pyCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=4';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=5';
     s.onload = () => resolve(); s.onerror = () => { pyCheckLoading = null; reject(new Error('Could not load the Python check.')); };
     document.head.appendChild(s);
   });
@@ -1815,7 +1815,7 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try {
     await loadPyCheck();
-    const r = await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output });
+    const r = await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output, quality: true });
     // Keep the result for grading, like the bulk check does (only with test inputs).
     saveCodeCheck(a, codeCheckResult(r, a.test_inputs));
   }
@@ -1892,7 +1892,8 @@ function codeCheckResult(r, testInputs, kind = 'python') {
   const tests = (x.tests || []).filter((t) => t.status !== 'badtest');
   if (!tests.length) return null;
   const passed = tests.filter((t) => t.status === 'pass' || t.status === 'printed').length;
-  return { passed, total: Math.max(1, tests.length), summary: tests.map((t) => (t.status === 'error' ? `error (${String(t.error || '').slice(0, 60)})` : t.status)).join(', ').slice(0, 600) };
+  const q = x.quality ? { quality: x.quality.score, qualityNotes: (x.quality.notes || []).map((n) => `${n.cat}: ${n.msg}${n.line ? ` (line ${n.line})` : ''}`).join('\n').slice(0, 600) } : {};
+  return { ...q, passed, total: Math.max(1, tests.length), summary: tests.map((t) => (t.status === 'error' ? `error (${String(t.error || '').slice(0, 60)})` : t.status)).join(', ').slice(0, 600) };
 }
 let codeCheckStop = false;
 async function runCodeChecks(onProgress) {
@@ -1914,7 +1915,7 @@ async function runCodeChecks(onProgress) {
         let r;
         if (it.kind === 'sql') { await loadHiddenTests('sql'); r = await window.TaloHiddenTests.runSql({ sql: it.code, reference: it.reference, sampleData: it.sampleData, testInputs: it.testInputs, expectedOutput: it.expectedOutput }); }
         else if (it.kind === 'javascript') { await loadHiddenTests('javascript'); r = await window.TaloHiddenTests.runJs({ code: it.code, reference: it.reference, testInputs: it.testInputs }); }
-        else r = await window.TaloPyCheck.run({ code: it.code, reference: it.reference || '', tests: window.TaloPyCheck.parseTests(it.testInputs) });
+        else r = await window.TaloPyCheck.run({ code: it.code, reference: it.reference || '', tests: window.TaloPyCheck.parseTests(it.testInputs), quality: true });
         const res = codeCheckResult(r, it.testInputs, it.kind || 'python');
         if (res) results.push({ candidateId: it.candidateId, questionId: it.questionId, version: it.version, ...res });
         done++; onProgress(done);
@@ -3125,7 +3126,7 @@ async function showDetail(id) {
   const canEdit = (part) => IS_MANAGER && !!at0[`${part}_submitted_at`];
   const answerBlockFor = (part) => (a, i) => `
     <div class="question">
-      <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.category === 'dsa' && a.code_lang && window.TaloCodeEditor ? `<span class="badge">${escapeHtml(window.TaloCodeEditor.label(a.code_lang))}</span>` : ''}${a.tests_total ? `<span class="badge ${Number(a.tests_passed) === Number(a.tests_total) ? 'ok' : 'warn'}" title="Hidden tests run on this answer (in a browser) and given to the AI grader">Hidden tests ${num(a.tests_passed)}/${num(a.tests_total)}</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
+      <div class="qhead"><span class="qnum">Q${i + 1}</span>${IS_DOCS ? `<span class="badge muted">${countWordsAdmin(a.answer_text)} words</span>` : `${a.category ? `<span class="badge muted">${escapeHtml(a.category)}</span>` : ''}${a.category === 'dsa' && a.code_lang && window.TaloCodeEditor ? `<span class="badge">${escapeHtml(window.TaloCodeEditor.label(a.code_lang))}</span>` : ''}${a.tests_total ? `<span class="badge ${Number(a.tests_passed) === Number(a.tests_total) ? 'ok' : 'warn'}" title="Hidden tests run on this answer (in a browser) and given to the AI grader">Hidden tests ${num(a.tests_passed)}/${num(a.tests_total)}</span>` : ''}${a.code_quality != null ? `<span class="badge ${Number(a.code_quality) >= 4 ? 'ok' : Number(a.code_quality) >= 2.5 ? '' : 'warn'}" title="${escapeHtml(a.code_quality_notes || 'No notes')}">Quality ${num(a.code_quality)}/5</span>` : ''}${a.based_on_skill ? `<span class="badge">${escapeHtml(a.based_on_skill)}</span>` : ''}`}
         ${scorePill(a)}</div>
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       ${answerPre(a, part)}

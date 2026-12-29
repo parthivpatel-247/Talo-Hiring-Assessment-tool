@@ -136,7 +136,7 @@ let runnerLoading = null;
 function loadRunner() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!runnerLoading) runnerLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=4';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=5';
     s.onload = () => resolve(); s.onerror = () => { runnerLoading = null; reject(new Error('Could not load the runner. Check your connection and try again.')); };
     document.head.appendChild(s);
   });

@@ -909,3 +909,6 @@ body.signin-2step #twostep-block { display: block !important; }
 .rate-bars .bar { height: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
 .rate-bars .bar span { display: block; height: 100%; background: #f59e0b; }
 .rate-comments { margin: 12px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }
+.pyquality { margin: 6px 0 8px; font-size: 13px; }
+.pyquality summary { cursor: pointer; }
+.pyquality ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }

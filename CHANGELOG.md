@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.3 · Dec 2026
+
+- **Code quality score (Python):** each hidden-test run also scores the code 0–5 with
+  notes (bug risks, complexity, clarity, style), shown to staff on the answer.
+- The daily 15-day clean-up now uses about 25 database steps instead of over 50 (it no
+  longer creates every table before deleting), so it stays under the Free plan's limit.
+
 ## v1.11.2 · Dec 2026
 
 - **Hidden tests for JavaScript and SQL:** JavaScript DSA answers run on the test inputs

@@ -54,6 +54,16 @@ assert.equal(r.fn, null); assert.match(r.loadError, /SyntaxError.*line 1/);
 r = run({ code: 'def f(x):\n    print("y" * 100000)\n    return 1\n', reference: 'def g(x):\n    return True\n', tests: parseTests('0') });
 assert.equal(stat(r), 'fail'); assert.ok(r.tests[0].out.length <= 4000);
 
+// Code quality: clean code scores 5; bug risks, complexity, clarity and style cost marks.
+r = run({ code: 'def dedupe(nums):\n    seen = []\n    for n in nums:\n        if n not in seen:\n            seen.append(n)\n    return seen\n', reference: ref, tests: parseTests('[1, 1]'), quality: true });
+assert.equal(r.quality.score, 5); assert.equal(r.quality.notes.length, 0);
+r = run({ code: 'import os\ndef f(list, acc=[]):\n    unused = 1\n    try:\n        if list == None:\n            return acc\n    except:\n        pass\n    return list\n', reference: '', tests: [], quality: true });
+const cats = r.quality.notes.map((n) => n.cat).sort().join(',');
+assert.equal(cats, 'bug risk,bug risk,bug risk,clarity,clarity,style');
+assert.equal(r.quality.score, 1); // 5 - 3 - 1 - 0.25 = 0.75, to the nearest half
+r = run({ code: 'def f(x):\n    return x\n', reference: ref, tests: parseTests('[1]') });
+assert.equal(r.quality, undefined); // only when asked
+
 // JSON values for the JavaScript hidden tests: tuples and sets become lists; unsupported values say why.
 r = run({ code: 'def f(a, b):\n    return (a, set(b))\n', reference: 'def f(a, b):\n    return (a, set(b))\n', tests: parseTests('[1, 2], [3, 1]\n{"k": 1}, []'), json: true });
 assert.equal(r.tests[0].argsJson, '[[1, 2], [3, 1]]'); assert.equal(r.tests[0].expectedJson, '[[1, 2], [1, 3]]');
