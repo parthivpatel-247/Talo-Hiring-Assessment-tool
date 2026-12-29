@@ -780,6 +780,7 @@ async function loadSigninSettings() {
   try {
     const r = await api('/api/admin/signin-settings');
     box.checked = !!r.settings.emailCode;
+    if ($('ss-2step-managers')) $('ss-2step-managers').checked = !!r.twoStepManagers;
     if ($('ss-domains') && document.activeElement !== $('ss-domains')) $('ss-domains').value = (r.settings.domains || []).join(', ');
     box.disabled = !r.email;
     $('ss-email-note').textContent = r.email
@@ -793,6 +794,15 @@ if ($('ss-email-code')) $('ss-email-code').addEventListener('change', async (ev)
     await api('/api/admin/signin-settings', { method: 'POST', body: JSON.stringify({ emailCode: on }) });
     setNotice('ss-status', on ? 'Email codes are on.' : 'Email codes are off: staff sign in with Google or a password.', 'ok');
     loadInvites();
+  } catch (e) { ev.target.checked = !on; setNotice('ss-status', e.message, 'warn'); }
+});
+
+if ($('ss-2step-managers')) $('ss-2step-managers').addEventListener('change', async (ev) => {
+  const on = ev.target.checked;
+  if (on && !confirm('Require two-step sign-in for managers? Each manager without it is asked to set it up at their next password or email-code sign-in. Set yours up first (left menu → Two-step sign-in).')) { ev.target.checked = false; return; }
+  try {
+    await api('/api/admin/two-step-settings', { method: 'PUT', body: JSON.stringify({ requireManagers: on }) });
+    setNotice('ss-status', on ? 'Two-step sign-in is now required for managers.' : 'Two-step sign-in is optional for everyone.', 'ok');
   } catch (e) { ev.target.checked = !on; setNotice('ss-status', e.message, 'warn'); }
 });
 
@@ -919,7 +929,7 @@ function renderMembers() {
     return `<tr>
       <td><div class="person"><span class="avatar" aria-hidden="true">${escapeHtml(initials(m.username, m.email))}</span><span class="who"><span class="nm">${escapeHtml(m.username)}${me ? '<span class="you">You</span>' : ''}${isOwnerRow ? '<span class="you owner-tag">Owner</span>' : ''}</span><span class="em">${escapeHtml(m.email || '—')}</span></span></div></td>
       <td><div class="team-chips">${chips}</div></td>
-      <td style="font-size:12.5px">${m.google ? 'Google' : 'Password'}</td>
+      <td style="font-size:12.5px">${m.google ? 'Google' : 'Password'}${m.two_step ? ' <span class="pill ok" title="Two-step sign-in is on">2-step</span>' : ''}</td>
       <td>${m.active ? '<span class="pill ok">Active</span>' : '<span class="pill muted">Disabled</span>'}</td>
       <td class="tnum" style="font-size:12px;color:var(--faint)">${escapeHtml(m.last_signin_at ? shortWhen(m.last_signin_at) : 'Not yet')}</td>
       <td>
@@ -930,6 +940,7 @@ function renderMembers() {
               ${['manager', 'interviewer', 'member'].filter((r) => r !== m.role).map((r) => `<button data-mrole="${escapeHtml(m.id)}" data-to="${r}">${svg('star', 15)} Make ${roleName(r).toLowerCase()}</button>`).join('')}
               ${guarded ? '' : `<button data-mreset="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}" data-google="${m.google ? 1 : 0}">${svg('send', 15)} Send a reset link</button>
               <button data-mpass="${escapeHtml(m.id)}" data-google="${m.google ? 1 : 0}">${svg('rotate', 15)} ${m.google ? 'Use a password instead' : 'Set a new password'}</button>`}
+              ${m.two_step && !guarded && !me ? `<button data-m2step="${escapeHtml(m.id)}" data-user="${escapeHtml(m.username)}">${svg('rotate', 15)} Turn off two-step (lost phone)</button>` : ''}
               ${MY_OWNER && !me ? `<button data-mowner="${escapeHtml(m.id)}" data-on="${isOwnerRow ? 0 : 1}">${svg('star', 15)} ${isOwnerRow ? 'Remove owner rights' : 'Make owner (every team)'}</button>` : ''}
               ${me || guarded ? '' : `<button data-mtoggle="${escapeHtml(m.id)}" data-active="${m.active ? 1 : 0}">${svg(m.active ? 'ban' : 'check', 15)} ${m.active ? 'Disable account' : 'Enable account'}</button>`}
               ${me || (guarded && !inOthers) ? '' : `<div class="sep"></div>
@@ -953,6 +964,11 @@ function renderMembers() {
     memberUpdate(b.dataset.mtoggle, { active: on });
   }));
   tb.querySelectorAll('[data-mreset]').forEach((b) => b.addEventListener('click', () => makeResetLink(b.dataset.mreset, b.dataset.user, b.dataset.google === '1')));
+  tb.querySelectorAll('[data-m2step]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(`Turn off two-step sign-in for ${b.dataset.user}? Do this only if you're sure it's them (for example, they lost their phone). If it's required for managers, they set it up again at their next sign-in.`)) return;
+    try { await api(`/api/admin/users/${encodeURIComponent(b.dataset.m2step)}/2step/reset`, { method: 'POST', body: '{}' }); loadMembers(); }
+    catch (e) { alert(e.message); }
+  }));
   tb.querySelectorAll('[data-mpass]').forEach((b) => b.addEventListener('click', () => {
     const lead = b.dataset.google === '1' ? 'This account signs in with Google. Setting a password switches it to password sign-in instead.\n\n' : '';
     const pw = prompt(lead + 'New password for this person (at least 10 characters):');
@@ -1188,9 +1204,10 @@ async function acceptInvite() {
   } else if (!password) { $('login-error').textContent = 'Enter the password of your Talo account.'; return; }
   $('join-btn').disabled = true;
   try {
-    await api('/api/admin/auth/invite/accept', { method: 'POST', body: JSON.stringify(JOIN_EXISTING ? { token: INVITE_TOKEN, password } : { token: INVITE_TOKEN, name, password }) });
+    const r = await api('/api/admin/auth/invite/accept', { method: 'POST', body: JSON.stringify(JOIN_EXISTING ? { token: INVITE_TOKEN, password } : { token: INVITE_TOKEN, name, password }) });
     clearLinkFromUrl(); INVITE_TOKEN = '';
     document.body.classList.remove('signin-invite', 'signin-join', 'signin-code');
+    if (window.TaloTwoStep && window.TaloTwoStep.handle(r)) return;
     await enterDashboard();
   } catch (e) { $('login-error').textContent = e.message; }
   finally { $('join-btn').disabled = false; }
@@ -1229,6 +1246,7 @@ async function saveReset() {
     const r = await api('/api/admin/auth/reset', { method: 'POST', body: JSON.stringify({ token: RESET_TOKEN, password }) });
     clearLinkFromUrl(); RESET_TOKEN = '';
     document.body.classList.remove('signin-reset');
+    if (window.TaloTwoStep && window.TaloTwoStep.handle(r)) return;
     if (r.signedIn) { await enterDashboard(); return; }
     const banner = $('invite-banner');
     banner.textContent = r.message || 'Your password is saved.';
@@ -1271,9 +1289,10 @@ async function verifyCode() {
   if (code.length !== 6) { $('login-error').textContent = 'Enter the 6-digit code from the email.'; return; }
   $('code-verify').disabled = true;
   try {
-    await api('/api/admin/auth/email/verify', { method: 'POST', body: JSON.stringify(INVITE_TOKEN ? { email, code, invite: INVITE_TOKEN } : { email, code }) });
+    const r = await api('/api/admin/auth/email/verify', { method: 'POST', body: JSON.stringify(INVITE_TOKEN ? { email, code, invite: INVITE_TOKEN } : { email, code }) });
     if (INVITE_TOKEN) { clearLinkFromUrl(); INVITE_TOKEN = ''; }
     document.body.classList.remove('signin-code', 'signin-invite', 'signin-invite-nocode', 'signin-join');
+    if (window.TaloTwoStep && window.TaloTwoStep.handle(r)) return;
     await enterDashboard();
   } catch (e) { $('login-error').textContent = e.message; }
   finally { $('code-verify').disabled = false; }
@@ -1329,7 +1348,8 @@ async function doLogin() {
   const password = $('login-password').value;
   if (!email || !password) { $('login-error').textContent = 'Enter both your email and password.'; return; }
   try {
-    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    const r = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    if (window.TaloTwoStep && window.TaloTwoStep.handle(r)) return; // a code from the app first
     await enterDashboard();
   } catch (err) { $('login-error').textContent = err.message; }
 }

@@ -13,6 +13,7 @@ import { homeTeam, isMultiTeam, teamEnv, teamsOf, TEAM_NAMES, type TeamId } from
 import { ensureTeams, gateRole, isOwner, membershipsOf, roleIn, setMembership, teamRoleOf, type TeamRole } from '../lib/staff';
 import { authDb, newId } from '../lib/db';
 import { isDocs } from '../lib/team';
+import { beginSetup, checkCode, confirmSetup, makeTicket, readTicket, requiredForManagers, signinGate, type Ticket } from '../lib/twostep';
 import {
   adminSigninBegin, adminSigninFailed, adminSigninSucceeded, bucket, ensureRateLimitTable, longestBlock, recordFailure, signinNetwork,
   tooMany, unlockAdminAccount, waitText,
@@ -306,14 +307,37 @@ export async function finishSignIn(env: Env, deps: AuthDeps, ident: SigninIdenti
 }
 
 /** Starts the session for a successful sign-in. Returns the Set-Cookie for it. */
-async function startSession(env: Env, request: Request, deps: AuthDeps, out: { role: AdminRole; userId: string; team?: TeamId }, method: string, email: string): Promise<string> {
+async function startSession(env: Env, request: Request, deps: AuthDeps, out: { role: AdminRole; userId: string; team?: TeamId }, method: string, email: string, viaConfig: AdminRole | null = null): Promise<string> {
   await authDb(env).prepare('UPDATE admin_users SET last_signin_at = ?, last_signin_method = ? WHERE id = ?')
     .bind(new Date().toISOString(), method, out.userId).run();
   // This browser's earlier admin session (another person on a shared laptop) ends here.
   await clearAdminSession(env, request);
-  const { cookie } = await createAdminSession(env, out.role, out.userId, null, out.team ?? null);
+  const { cookie } = await createAdminSession(env, out.role, out.userId, viaConfig, out.team ?? null);
   await deps.audit(env, `signin_${method}`, null, `${email} signed in (${out.role === 'manager' ? 'manager' : 'panel member'})`);
   return cookie;
+}
+
+/**
+ * Two-step sign-in (lib/twostep.ts): if the account has it on, or must set it up, the
+ * browser gets a short-lived ticket instead of a session, and finishes at
+ * /api/admin/auth/2step. Otherwise the session starts now.
+ */
+async function sessionOrTwoStep(env: Env, request: Request, deps: AuthDeps, out: { role: AdminRole; userId: string; team?: TeamId }, method: string, email: string, body: Record<string, unknown>): Promise<Response> {
+  const gate = await signinGate(env, out.userId, out.role);
+  if (gate) {
+    const ticket = await makeTicket(env, { uid: out.userId, role: out.role, team: out.team ?? null, method, email, kind: gate, cfg: null });
+    return json({ ...body, ok: true, signedIn: false, twoStep: gate, ticket });
+  }
+  const cookie = await startSession(env, request, deps, out, method, email);
+  return withCookie(json(body), cookie);
+}
+
+/** Finishes a sign-in held by a two-step ticket (the account must still be active). */
+async function finishTicket(env: Env, request: Request, deps: AuthDeps, t: Ticket, extra: Record<string, unknown> = {}): Promise<Response> {
+  const u = await authDb(env).prepare('SELECT active FROM admin_users WHERE id = ?').bind(t.uid).first<{ active: number }>();
+  if (!u || !u.active) return json({ error: SIGNIN_ERRORS.disabled || 'This account is disabled.', code: 'disabled' }, { status: 403 });
+  const cookie = await startSession(env, request, deps, { role: t.role, userId: t.uid, team: (t.team as TeamId) || undefined }, t.method, t.email, t.cfg);
+  return withCookie(json({ ok: true, role: t.role, ...extra }), cookie);
 }
 
 /* ------------------------------------------------------------------ *
@@ -322,6 +346,28 @@ async function startSession(env: Env, request: Request, deps: AuthDeps, out: { r
 
 export async function handleAdminAuthRoute(request: Request, env: Env, path: string, deps: AuthDeps, ctx: ExecutionContext): Promise<Response | null> {
   if (!path.startsWith('/api/admin/auth/')) return null;
+
+  // Two-step sign-in: the code after the password (or setting it up when required).
+  if (path === '/api/admin/auth/2step' || path === '/api/admin/auth/2step/setup' || path === '/api/admin/auth/2step/confirm') {
+    if (request.method !== 'POST') return json({ error: 'Method not allowed' }, { status: 405 });
+    const b = await request.json<{ ticket?: unknown; code?: unknown }>().catch(() => ({} as { ticket?: unknown; code?: unknown }));
+    const t = await readTicket(env, b.ticket);
+    if (!t) return json({ error: 'This sign-in has expired. Please sign in again.', code: 'expired_attempt' }, { status: 401 });
+    if (path === '/api/admin/auth/2step') {
+      if (t.kind !== 'code') return json({ error: 'Set up two-step sign-in first.' }, { status: 409 });
+      const r = await checkCode(env, t.uid, b.code);
+      if (r === 'locked') return json({ error: 'Too many wrong codes. Wait 15 minutes, or ask a manager to turn two-step off for you.', code: 'locked' }, { status: 429 });
+      if (r === 'wrong') return json({ error: 'That code is not right. Use the newest code from your app, or a backup code.', code: 'code_wrong' }, { status: 401 });
+      if (r === 'off' && (await signinGate(env, t.uid, t.role)) === 'setup') return json({ error: 'Set up two-step sign-in first. Please sign in again.' }, { status: 409 });
+      return finishTicket(env, request, deps, t);
+    }
+    if (t.kind !== 'setup') return json({ error: 'Two-step sign-in is already on for this account.' }, { status: 409 });
+    if (path === '/api/admin/auth/2step/setup') return json({ ok: true, ...(await beginSetup(env, t.uid, t.email, isMultiTeam(env) ? 'Talo' : siteName(env))) });
+    const done = await confirmSetup(env, t.uid, b.code);
+    if (!done.ok) return json({ error: done.error }, { status: 400 });
+    await deps.audit(env, 'two_step_on', null, `${t.email} turned on two-step sign-in`);
+    return finishTicket(env, request, deps, t, { backupCodes: done.backupCodes });
+  }
 
   if (path === '/api/admin/auth/options' && request.method === 'GET') {
     return json({ google: googleConfigured(env), emailCode: await emailCodeAvailable(env), siteName: isMultiTeam(env) ? 'Talo' : siteName(env) });
@@ -365,8 +411,7 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
     const invite = typeof b.invite === 'string' && b.invite ? b.invite : null;
     const out = await finishSignIn(env, deps, { email, sub: null, name: '', hd: null, method: 'email' }, invite);
     if (!out.ok) return json({ error: SIGNIN_ERRORS[out.code] || SIGNIN_ERRORS.no_access, code: out.code }, { status: 403 });
-    const cookie = await startSession(env, request, deps, out, 'email', email);
-    return withCookie(json({ ok: true, role: out.role }), cookie);
+    return sessionOrTwoStep(env, request, deps, out, 'email', email, { ok: true, role: out.role });
   }
 
   if (path === '/api/admin/auth/invite/lookup' && request.method === 'POST') {
@@ -436,8 +481,7 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
     }
     await authDb(env).prepare('UPDATE admin_invites SET used_by = ? WHERE id = ?').bind(userId, inv.id).run();
     await deps.audit(teamEnv(env, inv.team), 'invite_accept', null, `${inv.email} joined as ${ROLE_TEXT[teamRoleOf(inv.role)]} (${existing ? 'existing account' : 'password'})`);
-    const cookie = await startSession(env, request, deps, { role: gateRole(inv.role), userId, team: multi ? inv.team : undefined }, 'password', inv.email);
-    const res = withCookie(json({ ok: true, role: gateRole(inv.role), teamRole: teamRoleOf(inv.role), team: inv.team }), cookie);
+    const res = await sessionOrTwoStep(env, request, deps, { role: gateRole(inv.role), userId, team: multi ? inv.team : undefined }, 'password', inv.email, { ok: true, role: gateRole(inv.role), teamRole: teamRoleOf(inv.role), team: inv.team });
     return deviceCookie ? withCookie(res, deviceCookie) : res;
   }
 
@@ -482,8 +526,7 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
     }
     if (multi && !mem.length) return json({ ok: true, signedIn: false, message: 'Your password is saved. You are not in any team yet: ask a manager to add you.' });
     const role: AdminRole = multi ? (mem[0].role === 'manager' ? 'manager' : 'member') : (u.role === 'manager' ? 'manager' : 'member');
-    const cookie = await startSession(env, request, deps, { role, userId: u.id, team: multi ? mem[0].team : undefined }, 'password', r.email);
-    return withCookie(json({ ok: true, signedIn: true, role }), cookie);
+    return sessionOrTwoStep(env, request, deps, { role, userId: u.id, team: multi ? mem[0].team : undefined }, 'password', r.email, { ok: true, signedIn: true, role });
   }
 
   if (path === '/api/admin/auth/google/start' && request.method === 'POST') {
@@ -643,7 +686,7 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
   const nowIso = new Date().toISOString();
 
   if (isSettings && request.method === 'GET') {
-    return json({ settings: await getSigninSettings(env, team), team, ...signinInfo(env) });
+    return json({ settings: await getSigninSettings(env, team), team, twoStepManagers: await requiredForManagers(env), ...signinInfo(env) });
   }
   if (isSettings && request.method === 'POST') {
     const b = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));

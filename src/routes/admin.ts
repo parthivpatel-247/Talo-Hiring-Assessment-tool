@@ -21,6 +21,7 @@ import { handleInsightsRoute } from './admin-insights';
 import { handleSimilarRoute } from './admin-similar';
 import { handleProctorRoute } from './admin-proctor';
 import { handleFeedbackAdmin } from '../lib/feedback';
+import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
 import { handleSlotsAdmin, ensureSlots } from '../lib/booking';
@@ -508,6 +509,12 @@ export async function handleAdminRoute(
     // A good sign-in gives its count back and marks this browser as trusted for the
     // account (see adminSigninSucceeded).
     const deviceCookie = await adminSigninSucceeded(env, request, begun.state, account ?? `u:${loginUserId}`);
+    // Two-step sign-in (lib/twostep.ts): a code (or setting it up) before the session.
+    const gate = await signinGate(env, loginUserId, loginRole);
+    if (gate && loginUserId) {
+      const ticket = await makeTicket(env, { uid: loginUserId, role: loginRole, team: null, method: 'password', email: loginEmail, kind: gate, cfg: viaConfig });
+      return withCookie(json({ ok: true, signedIn: false, twoStep: gate, ticket }), deviceCookie);
+    }
     // This browser's previous admin session (e.g. manager, now signing in as a panel
     // member on a shared laptop) ends here instead of living on until it expires.
     await clearAdminSession(env, request);
@@ -564,7 +571,7 @@ export async function handleAdminRoute(
   // the candidates assigned to them.)
   // Live interview routes check interviewers themselves (admin-live*.ts): they make the
   // AI probes for their own candidates.
-  if (actx.teamRole === 'interviewer' && (request.method !== 'GET' || path === '/api/admin/export.csv') && !path.startsWith('/api/admin/live/')) {
+  if (actx.teamRole === 'interviewer' && (request.method !== 'GET' || path === '/api/admin/export.csv') && !path.startsWith('/api/admin/live/') && !path.startsWith('/api/admin/me/2step')) {
     return json({ error: 'Interviewers can view this team, but not change it or export from it. Ask a manager.' }, { status: 403 });
   }
 
@@ -601,10 +608,12 @@ export async function handleAdminRoute(
                    AND (?2 = 1 OR t2.team IN (SELECT t3.team FROM team_members t3 WHERE t3.user_id = ?3))) AS teams
          FROM team_members tm JOIN admin_users u ON u.id = tm.user_id WHERE tm.team = ?4 ORDER BY u.created_at`
       ).bind(mainEmail, actx.owner ? 1 : 0, actx.userId ?? '', team).all();
-      return json({ members: rows.results ?? [], team });
+      const ts = await twoStepUsers(env);
+      return json({ members: (rows.results ?? []).map((m) => ({ ...m, two_step: ts.has(String(m.id)) })), team });
     }
     const rows = await authDb(env).prepare('SELECT id, username, email, role, active, created_at, (google_sub IS NOT NULL) AS google, last_signin_at, last_signin_method FROM admin_users ORDER BY created_at').all();
-    return json({ members: rows.results ?? [] });
+    const ts = await twoStepUsers(env);
+    return json({ members: (rows.results ?? []).map((m) => ({ ...m, two_step: ts.has(String(m.id)) })) });
   }
   if (path === '/api/admin/members' && request.method === 'POST') {
     if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
@@ -663,6 +672,7 @@ export async function handleAdminRoute(
       if (isPanelConfigRow(env, target)) await retirePanelCredential(env, true);
       await authDb(env).prepare('DELETE FROM admin_users WHERE id = ?').bind(id).run();
       await revokeUserSessions(env, id); // signed-in sessions of a deleted account end now
+      await turnOff(env, id); // and its two-step secret goes
       await audit(tenv, 'member_delete', null, id);
       return json({ ok: true });
     }
@@ -793,6 +803,10 @@ export async function handleAdminRoute(
   // Test room: who is in the test now, and more time (both teams). See admin-proctor.ts.
   const proctorRes = await handleProctorRoute(request, env, path, role, audit);
   if (proctorRes) return proctorRes;
+
+  // Two-step sign-in: your own setup, the managers' rule, and turning it off for someone. See lib/twostep.ts.
+  const twoStepRes = await handleTwoStepAdmin(request, mainEnv, path, actx, () => adminWho(mainEnv, request), (a, d) => audit(env, a, null, d));
+  if (twoStepRes) return twoStepRes;
 
   // Feedback for candidates after results (both teams). See lib/feedback.ts.
   const feedbackRes = await handleFeedbackAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);

@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.0 · Dec 2026
+
+- **Two-step sign-in for staff:** authenticator-app codes with backup codes. It can be
+  required for managers, and a manager can turn it off for someone who lost their phone.
+
 ## v1.10.3 · Dec 2026
 
 - **Candidate feedback:** AI-written feedback per graded candidate, editable, and shared

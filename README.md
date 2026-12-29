@@ -166,6 +166,20 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   link (`/feedback/#t=…`, signed, 30 days). The candidate page never shows marks,
   answers, rubrics or model answers. Bulk: **Overview → Write feedback for graded**.
   Code: `src/lib/feedback.ts`, `public/feedback/`.
+- **Two-step sign-in for staff**: an authenticator-app code (TOTP, RFC 6238) after a
+  password, email-code or reset-link sign-in, with 10 one-time backup codes. Each person
+  turns it on from the left menu; a manager can require it for managers (Access →
+  Sign-in options) and turn it off for someone who lost their phone. Google sign-in
+  doesn't ask (Google has its own). Between the password and the code the browser holds
+  a signed 10-minute ticket, never a session. Secrets are stored encrypted (AES-GCM, key
+  derived from `SESSION_SECRET`), each code works once, and 5 wrong codes pause two-step
+  for that account for 15 minutes. The QR code is drawn in the browser with
+  qrcode-generator 1.4.4 (MIT, `public/vendor/qrcode/`). Code: `src/lib/twostep.ts`,
+  `public/admin/twostep.js`. **If the only manager is locked out** (no phone, no backup
+  codes), the owner can remove their two-step from a terminal:
+  `npx wrangler d1 execute <database> --remote --command "DELETE FROM admin_totp WHERE user_id = (SELECT id FROM admin_users WHERE email = 'name@company.com')"`.
+  Changing `SESSION_SECRET` also makes every stored secret unreadable, so everyone with
+  two-step on has to set it up again (a manager turns it off for them first).
 - **Interview slot booking** (both teams): managers add interview slots on the
   Overview (start, length, how many back to back, interviewer, place or meeting link);
   on a shortlisted candidate's page, **Copy / Email booking link** gives them a private

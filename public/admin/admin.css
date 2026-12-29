@@ -889,3 +889,16 @@ tr.room-off { background: color-mix(in srgb, var(--danger) 6%, transparent); }
 .fb-field textarea { display: block; width: 100%; margin-top: 4px; font-size: 13.5px; color: var(--ink); }
 .fb-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 720px) { .fb-cols { grid-template-columns: 1fr; } }
+
+/* Two-step sign-in (admin/twostep.js) */
+body.signin-2step #password-block, body.signin-2step #google-block, body.signin-2step #join-block, body.signin-2step #reset-block, body.signin-2step #mode-toggle, body.signin-2step #invite-banner { display: none !important; }
+body.signin-2step #twostep-block { display: block !important; }
+.ts-help { font-size: 13px; margin: 0 0 10px; }
+.ts-qr { display: flex; justify-content: center; margin: 8px 0 10px; }
+.ts-qr img { image-rendering: pixelated; background: #fff; border-radius: 8px; }
+.ts-key { font-size: 12.5px; word-break: break-all; }
+.ts-backup { columns: 2; font-size: 13.5px; margin: 0 0 14px; padding-left: 22px; }
+.ts-backup code { font-size: 13.5px; }
+.ts-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.ts-note { font-size: 12.5px; color: var(--muted); min-height: 1em; margin: 6px 0; }
+.ts-dialog { max-width: 480px; }

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=45" />
+  <link rel="stylesheet" href="/admin/admin.css?v=46" />
 </head>
 <body>
   <!-- Login -->
@@ -88,6 +88,8 @@
           <p class="muted" style="font-size:12px;margin:0 0 12px">This signs you out on every other device.</p>
           <button id="reset-btn" class="primary block" type="button">Save and sign in</button>
         </div>
+        <!-- Two-step sign-in: the code after the password, or setting it up (admin/twostep.js). -->
+        <div id="twostep-block" class="hidden"></div>
         <div class="error" id="login-error" role="alert"></div>
       </div>
     </section>
@@ -123,6 +125,7 @@
         </button>
         <span class="who" id="side-who"></span>
       </div>
+      <button id="twostep-open" type="button" class="side-logout">Two-step sign-in</button>
       <button id="logout-btn" type="button" class="side-logout">Log out</button>
     </aside>
 
@@ -651,6 +654,8 @@
             <div class="card-body">
               <label class="switch-row"><input type="checkbox" id="ss-email-code" /> <span><strong>Email codes</strong><br><span class="muted" style="font-size:12.5px" id="ss-email-note">Staff can sign in with a one-time code sent to their email: for people without Google, or without a password.</span></span></label>
               <div style="height:16px"></div>
+              <label class="switch-row"><input type="checkbox" id="ss-2step-managers" /> <span><strong>Require two-step sign-in for managers</strong><br><span class="muted" style="font-size:12.5px">Managers who sign in with a password or an email code must also enter a code from an authenticator app. Google sign-in uses Google's own two-step. Anyone can turn it on for themselves from the left menu.</span></span></label>
+              <div style="height:16px"></div>
               <label class="field" for="ss-domains">Join by email domain</label>
               <p class="muted" style="font-size:12.5px;margin:0 0 8px">Anyone with an email on these domains can join this team as a <strong>panel member</strong> without an invite (with Google, only a Google Workspace account on that domain). Separate with commas, e.g. <code>yourcompany.com</code>. Leave empty to require an invite. To keep someone out later, <strong>Disable</strong> them: deleting lets them join again.</p>
               <div class="inv-link-row" style="margin-top:0">
@@ -804,8 +809,10 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=92"></script>
+  <script src="/admin/admin.js?v=93"></script>
   <script src="/admin/live.js?v=6"></script>
   <script src="/admin/room.js?v=2"></script>
+  <script src="/vendor/qrcode/qrcode.js?v=1"></script>
+  <script src="/admin/twostep.js?v=1"></script>
 </body>
 </html>
