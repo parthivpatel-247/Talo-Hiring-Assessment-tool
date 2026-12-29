@@ -61,9 +61,13 @@ Button and card names below are as they appear on the page.
 1. **Open the test.** Students can sign in and read the rules at any time, but can
    start only while the test is open: **Overview → Test status → Open the test**.
    Close it again once everyone has started, so nobody new can begin.
-2. **Watch the Candidates table.** Status moves from ready to in progress to
-   submitted. **Tab switches** counts every time someone left the page or full
-   screen; on Support the test submits itself after a 10-second return window.
+2. **Watch the Test room** (left menu). It lists everyone in the test right now, with
+   time left, when their page last checked in, how many questions they've answered,
+   how often they left the test, and pastes in the open-book part. It updates every
+   10 seconds. **Connection lost** (red) means their page hasn't checked in: their
+   clock is paused until it reconnects. On Support the test submits itself if someone
+   stays away from the page for more than 10 seconds. The **Candidates** table on the
+   Overview still shows each status.
 3. **When something goes wrong:**
 
    | Situation | What to do |
@@ -75,6 +79,7 @@ Button and card names below are as they appear on the page.
    | Their internet dropped | Nothing: the clock pauses and resumes by itself (up to 10 minutes of pauses in all). Tell them not to refresh. |
    | They refreshed or closed the page | The test was submitted. **Resume** gives the same questions and answers with a fresh clock; **Retake** gives a new set. |
    | Someone else started the test on their account | **Revoke access** (this also marks them Rejected), then **Restore access** and **Retake** for the real student. |
+   | A student lost time (power cut, laptop swap) | A manager presses **+5** or **+10** (minutes) on their row in the **Test room**. If the whole room lost time, use **Give everyone more time**. The candidate's clock updates within 10 seconds. |
    | The time is up but a student is still "in progress" | **Force submit**. Talo also closes an abandoned test 30 minutes after its time, when the dashboard refreshes or you grade. |
 
 ## After the test

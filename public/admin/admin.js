@@ -159,6 +159,7 @@ const roleName = (r) => ROLE_NAMES[r] || 'Panel member';
 /* ---- Nav / views ---- */
 const VIEWS = {
   overview: { title: 'Overview', sub: 'Campus drive · Batch 2026' },
+  room: { title: 'Test room', sub: 'Who is in the test right now' },
   funnel: { title: 'Hiring funnel', sub: 'From resume to hire, by college' },
   questions: { title: 'Question bank', sub: 'SQL & Python problems' },
   resumes: { title: 'Resumes', sub: 'Upload & parse candidate resumes' },
@@ -185,6 +186,7 @@ function showView(name) {
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
   if (switching && name === 'funnel') refreshFunnel().catch((e) => { $('funnel-body').innerHTML = `<div class="notice warn">${escapeHtml(e.message)}</div>`; });
   if (switching && name === 'live' && window.TaloLive) window.TaloLive.load();
+  if (window.TaloRoom) window.TaloRoom.visible(name === 'room');
   const meta = VIEWS[name] || VIEWS.overview;
   $('page-title').textContent = meta.title;
   $('page-sub').textContent = `${meta.sub} · ${MY_OWNER ? 'Owner' : roleName(TEAM_ROLE)}`;

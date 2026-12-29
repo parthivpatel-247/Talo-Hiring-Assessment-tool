@@ -19,6 +19,7 @@ import { handleLiveAdminRoute } from './admin-live';
 import { handleCandidateMailRoute, ensureMailSchema } from './admin-mail';
 import { handleInsightsRoute } from './admin-insights';
 import { handleSimilarRoute } from './admin-similar';
+import { handleProctorRoute } from './admin-proctor';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
 import { handleSlotsAdmin, ensureSlots } from '../lib/booking';
@@ -786,6 +787,10 @@ export async function handleAdminRoute(
       tags: [...tagCount.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([tag, n]) => ({ tag, n })),
     });
   }
+
+  // Test room: who is in the test now, and more time (both teams). See admin-proctor.ts.
+  const proctorRes = await handleProctorRoute(request, env, path, role, audit);
+  if (proctorRes) return proctorRes;
 
   // Interview slots and booking links (both teams). See lib/booking.ts.
   const slotsRes = await handleSlotsAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);

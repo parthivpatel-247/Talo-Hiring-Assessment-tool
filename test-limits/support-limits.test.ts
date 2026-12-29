@@ -160,6 +160,7 @@ describe('support site stays inside Cloudflare Workers Free limits', () => {
     await step('admin: question insights', '/api/admin/insights');
     await step('admin: hiring funnel', '/api/admin/funnel');
     await step('admin: similar answers', '/api/admin/similar');
+    await step('admin: test room', '/api/admin/proctor');
     await step('admin: hidden-test status', '/api/admin/code-checks/status');
     await step('admin: hidden-test pending', '/api/admin/code-checks/pending');
     // Grading: the page calls this repeatedly until nothing is left.

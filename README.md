@@ -148,6 +148,12 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   cookies, connection to Talo (round trips and a short download), full screen, the
   camera if the photo check is on, and optionally the Python runner (13 MB). Nothing is
   saved. Linked from both sign-in pages. Code: `public/check/`.
+- **Test room** (both teams, left menu): everyone in the test right now, with time
+  left, last check-in (connection lost = clock paused), answered count, times they left
+  the test and pastes; refreshes every 10 s. Managers give **+5 / +10 min** to one
+  candidate or more time to everyone (the clock and the hard end time move together);
+  open or close the test from the same page. Code: `src/routes/admin-proctor.ts`,
+  `public/admin/room.js`.
 - **Interview slot booking** (both teams): managers add interview slots on the
   Overview (start, length, how many back to back, interviewer, place or meeting link);
   on a shortlisted candidate's page, **Copy / Email booking link** gives them a private

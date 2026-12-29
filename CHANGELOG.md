@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.10.1 · Dec 2026
+
+- **Test room:** a live page for drive day showing who is in the test, their time left,
+  connection, progress, leaving the test and pastes. Managers can give one candidate or
+  everyone more time.
+
 ## v1.10.0 · Dec 2026
 
 - **Interview slot booking:** managers add slots; shortlisted candidates get a private

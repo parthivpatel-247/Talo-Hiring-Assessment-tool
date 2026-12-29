@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=42" />
+  <link rel="stylesheet" href="/admin/admin.css?v=43" />
 </head>
 <body>
   <!-- Login -->
@@ -109,6 +109,7 @@
       </div>
       <div class="nav-label">Views</div>
       <button class="nav-item on" data-view="overview" data-icon="grid">Overview</button>
+      <button class="nav-item" data-view="room" data-icon="eye">Test room <span class="badge-n hidden" id="nav-room">0</span></button>
       <button class="nav-item" data-view="funnel" data-icon="funnel">Hiring funnel</button>
       <button class="nav-item" data-view="questions" data-icon="list">Question bank <span class="badge-n" id="nav-q">0</span></button>
       <button class="nav-item support-only" data-view="live" data-icon="bolt">Live interviews</button>
@@ -264,6 +265,44 @@
           <section class="card hidden" id="detail-section">
             <div class="card-head"><h2>Candidate detail</h2><div class="r"><button class="ghost" id="detail-close">Close</button></div></div>
             <div class="card-body" id="detail-content"></div>
+          </section>
+        </section>
+
+        <!-- Test room: who is in the test right now (drive day) -->
+        <section class="view hidden" id="view-room">
+          <section class="card">
+            <div class="card-head">
+              <h2>Test is <span class="pill" id="room-open-pill">…</span></h2>
+              <div class="r">
+                <span class="muted sm-text" id="room-updated" aria-live="polite"></span>
+                <button class="secondary sm" id="room-refresh" type="button">Refresh</button>
+                <button class="secondary sm" id="room-open-btn" type="button">…</button>
+              </div>
+            </div>
+          </section>
+          <div class="stats" id="room-stats" aria-live="polite"></div>
+          <section class="card">
+            <div class="card-head">
+              <h2>Everyone in the test</h2>
+              <div class="r room-tools">
+                <div class="seg" role="group" aria-label="Show">
+                  <button class="seg-btn on" type="button" data-room-filter="all" aria-pressed="true">All</button>
+                  <button class="seg-btn" type="button" data-room-filter="offline" aria-pressed="false">Connection lost</button>
+                  <button class="seg-btn" type="button" data-room-filter="flags" aria-pressed="false">Left the test or pasted</button>
+                  <button class="seg-btn" type="button" data-room-filter="low" aria-pressed="false">Under 10 min left</button>
+                </div>
+                <input id="room-search" type="search" placeholder="Search name, email or college" aria-label="Search the test room" />
+                <span class="mgr-only room-all"><select id="room-all-min" class="sm-select" aria-label="Minutes"><option>5</option><option selected>10</option><option>15</option><option>30</option></select><button class="secondary sm" id="room-all-btn" type="button">Give everyone more time</button></span>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table id="room-table">
+                <thead><tr><th>Candidate</th><th>Part</th><th>Time left</th><th>Last seen</th><th>Answered</th><th>Left the test</th><th>Pastes</th><th class="room-act">More time (min)</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <div class="card-body room-empty hidden" id="room-empty"><p class="muted" style="margin:0">Nobody is in the test right now.</p></div>
+            <div class="card-body"><p class="muted sm-text" style="margin:0" id="room-note">Updates every 10 seconds while this page is open. “Connection lost” means the candidate’s page hasn’t checked in for a while: their clock is paused until it reconnects. Pastes are counted where pasting is allowed (open-book part).</p></div>
           </section>
         </section>
 
@@ -756,7 +795,8 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=89"></script>
+  <script src="/admin/admin.js?v=90"></script>
   <script src="/admin/live.js?v=6"></script>
+  <script src="/admin/room.js?v=1"></script>
 </body>
 </html>

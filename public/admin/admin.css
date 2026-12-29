@@ -858,3 +858,25 @@ body.interviewer .bulkbar, body.interviewer .selcol { display: none !important; 
 /* Interview slots */
 .slot-form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 6px; }
 .slot-form input { font-size: 13px; }
+
+/* Test room (drive day): who is in the test right now. */
+.sm-text { font-size: 12px; }
+.room-tools { flex-wrap: wrap; gap: 8px; }
+.room-tools input[type=search] { width: 220px; }
+.room-all { display: inline-flex; gap: 6px; align-items: center; }
+.stat.room-bad .n { color: var(--danger); }
+#room-table td { vertical-align: middle; }
+.room-name { font-weight: 600; }
+.room-time { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.room-time.low { color: var(--danger); font-weight: 600; }
+.room-warn { color: var(--danger); font-weight: 600; }
+tr.room-off { background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.room-prog { display: inline-block; width: 64px; height: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.room-prog span { display: block; height: 100%; background: var(--accent); }
+.room-act { white-space: nowrap; text-align: right; }
+.room-act button { padding-left: 10px; padding-right: 10px; }
+.room-act button + button { margin-left: 4px; }
+#room-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 900px) { #room-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+#room-table td, #room-table th { white-space: nowrap; }
+.room-on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: middle; }
