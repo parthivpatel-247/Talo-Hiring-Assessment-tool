@@ -25,7 +25,9 @@
 
   function renderHead() {
     const pill = $('room-open-pill'), btn = $('room-open-btn');
-    const open = data ? data.open : !!START_OPEN;
+    if (data && 'window' in data) TEST_WINDOW = data.window || null;
+    const open = data ? data.open : testOpenNow();
+    $('room-sched').textContent = TEST_WINDOW ? scheduleText(TEST_WINDOW) : '';
     pill.textContent = open ? 'Open' : 'Closed';
     pill.className = 'pill ' + (open ? 'ok' : 'warn');
     btn.textContent = open ? 'Close the test' : 'Open the test';
@@ -65,7 +67,7 @@
         ? `<button class="secondary sm" type="button" data-addtime="${escapeHtml(r.id)}" data-min="5" title="Give 5 more minutes">+5</button><button class="secondary sm" type="button" data-addtime="${escapeHtml(r.id)}" data-min="10" title="Give 10 more minutes">+10</button>`
         : '';
       return `<tr class="${l.online ? '' : 'room-off'}">
-        <td><div class="room-name">${escapeHtml(r.name || r.email || r.id)}${r.revoked ? ' <span class="pill danger">access ended</span>' : ''}</div><div class="muted sm-text">${escapeHtml(r.college || r.email || '')}</div></td>
+        <td><div class="room-name">${escapeHtml(r.name || r.email || r.id)}${r.extraPct ? ` <span class="pill info" title="Extra time on every part">+${r.extraPct}% time</span>` : ''}${r.revoked ? ' <span class="pill danger">access ended</span>' : ''}</div><div class="muted sm-text">${escapeHtml(r.college || r.email || '')}</div></td>
         <td>${parts.size > 1 || IS_DOCS || r.part === 2 ? `Part ${r.part}` : 'Test'}</td>
         <td>${time}</td>
         <td><span class="${l.online ? 'room-on' : 'room-warn'}">${ago(l.lastSeen)}</span></td>
@@ -150,14 +152,14 @@
   $('room-search').addEventListener('input', render);
   $('room-refresh').addEventListener('click', load);
   $('room-open-btn').addEventListener('click', async () => {
-    const next = !(data ? data.open : START_OPEN);
+    const next = !(data ? data.open : testOpenNow());
     const what = IS_DOCS ? 'Part 1' : 'the test';
-    if (!confirm(next ? `Open the test? Candidates who have signed in can then start ${what}.` : `Close the test? Candidates already in the test carry on; nobody new can start ${what}.`)) return;
+    if (!confirm((next ? `Open the test? Candidates who have signed in can then start ${what}.` : `Close the test? Candidates already in the test carry on; nobody new can start ${what}.`) + (TEST_WINDOW ? ' This removes the schedule.' : ''))) return;
     $('room-open-btn').disabled = true;
     try {
       const r = await api('/api/admin/start-open', { method: 'POST', body: JSON.stringify({ open: next }) });
-      START_OPEN = !!r.startOpen;
-      if (data) data.open = START_OPEN;
+      START_OPEN = !!r.startOpen; TEST_WINDOW = null;
+      if (data) { data.open = START_OPEN; data.window = null; }
       if (typeof renderDocsOpen === 'function') renderDocsOpen();
     } catch (e) { alert('Could not change the test status: ' + e.message); }
     finally { renderHead(); }

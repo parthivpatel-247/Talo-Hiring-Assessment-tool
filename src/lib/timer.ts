@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { withExtra } from './schedule';
 import { getAttempt, nowIso } from './db';
 import { isDocs, getDocsConfig } from './team';
 import { getFeatures } from './features';
@@ -48,7 +49,11 @@ export async function getAssessmentMinutes(env: Env): Promise<number> {
   return Math.min(MAX_ASSESSMENT_MINUTES, Math.max(MIN_ASSESSMENT_MINUTES, Math.round(minutes)));
 }
 
-export async function durationSeconds(env: Env, part: Part): Promise<number> {
+/** A part's clock in seconds; `extraPct` is the candidate's extra time (see lib/schedule.ts). */
+export async function durationSeconds(env: Env, part: Part, extraPct = 0): Promise<number> {
+  return withExtra(await baseSeconds(env, part), extraPct);
+}
+async function baseSeconds(env: Env, part: Part): Promise<number> {
   // Writers site: each part has its own clock, set in admin (defaults 30 / 45 min).
   if (isDocs(env) && (part === 'part1' || part === 'part2')) {
     return (await getDocsConfig(env))[part].minutes * 60;
@@ -59,7 +64,7 @@ export async function durationSeconds(env: Env, part: Part): Promise<number> {
   return Number(env.PART3_DURATION_MINUTES ?? 15) * 60;
 }
 
-export async function startPart(env: Env, candidateId: string, part: Part) {
+export async function startPart(env: Env, candidateId: string, part: Part, extraPct = 0) {
   const startedAtCol = `${part}_started_at`;
   const remainingCol = `${part}_remaining_seconds`;
   const heartbeatCol = `${part}_last_heartbeat_at`;
@@ -68,7 +73,7 @@ export async function startPart(env: Env, candidateId: string, part: Part) {
   if (alreadyStarted) return; // idempotent — reconnect calls this too, don't reset the clock
 
   const now = nowIso();
-  const seconds = await durationSeconds(env, part);
+  const seconds = await durationSeconds(env, part, extraPct);
   // Not for a candidate whose access was revoked a moment ago (between the sign-in
   // check and this write): the revoke must never leave a test running.
   await env.DB.prepare(

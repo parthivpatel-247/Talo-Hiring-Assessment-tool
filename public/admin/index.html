@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=43" />
+  <link rel="stylesheet" href="/admin/admin.css?v=44" />
 </head>
 <body>
   <!-- Login -->
@@ -154,6 +154,14 @@
               </div>
               <div class="r"><button id="docs-open-btn" class="primary" disabled>Open the test</button></div>
             </div>
+            <div class="sched-row" id="sched-row">
+              <span class="flabel">Schedule (optional)</span>
+              <label>Opens <input type="datetime-local" id="sched-open" /></label>
+              <label>Closes <input type="datetime-local" id="sched-close" /></label>
+              <button class="secondary sm" type="button" id="sched-save">Save schedule</button>
+              <button class="secondary sm hidden" type="button" id="sched-clear">Remove schedule</button>
+              <span class="muted sm-text" id="sched-status" role="status"></span>
+            </div>
             <div class="notice warn hidden" id="bank-short" role="status" style="margin:0 20px 18px"></div>
           </section>
           <section class="card mgr-only" id="mail-card">
@@ -272,7 +280,7 @@
         <section class="view hidden" id="view-room">
           <section class="card">
             <div class="card-head">
-              <h2>Test is <span class="pill" id="room-open-pill">…</span></h2>
+              <div><h2>Test is <span class="pill" id="room-open-pill">…</span></h2><p class="muted sm-text" id="room-sched" style="margin:4px 0 0"></p></div>
               <div class="r">
                 <span class="muted sm-text" id="room-updated" aria-live="polite"></span>
                 <button class="secondary sm" id="room-refresh" type="button">Refresh</button>
@@ -795,8 +803,8 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=90"></script>
+  <script src="/admin/admin.js?v=91"></script>
   <script src="/admin/live.js?v=6"></script>
-  <script src="/admin/room.js?v=1"></script>
+  <script src="/admin/room.js?v=2"></script>
 </body>
 </html>

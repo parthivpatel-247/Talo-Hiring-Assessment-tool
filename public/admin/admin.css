@@ -880,3 +880,6 @@ tr.room-off { background: color-mix(in srgb, var(--danger) 6%, transparent); }
 @media (max-width: 900px) { #room-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 #room-table td, #room-table th { white-space: nowrap; }
 .room-on::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: middle; }
+.sched-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px 16px; }
+.sched-row label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.extra-row select { margin-right: 6px; }

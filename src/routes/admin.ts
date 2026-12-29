@@ -41,7 +41,8 @@ import { pinnedLimitError } from '../lib/pinned';
 import { SUPPORT_CATEGORIES, SUPPORT_LIMITS, getSupportCounts, saveSupportCounts, supportPoolCounts, supportPart2Pool, totalQuestions, type SupportCounts } from '../lib/supportconfig';
 import { getFeatures, saveFeatures, ensureFeatureCols, FEATURE_LIMITS, type Features } from '../lib/features';
 import { handleDocsAdminRoute, docsAdminConfig, gradeDocsCandidate, closeTimedOutDocs } from './admin-docs';
-import { ensureDocsAttemptCols, testIsOpen, openSetting } from './candidate-docs';
+import { ensureDocsAttemptCols, testIsOpen, testWindow, openSetting } from './candidate-docs';
+import { windowKey } from '../lib/schedule';
 import { adminSigninBegin, adminSigninFailed, adminSigninSucceeded, unlockAdminAccount, liftAllPauses, activePauses } from '../lib/ratelimit';
 import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
 
@@ -829,8 +830,12 @@ export async function handleAdminRoute(
     const b = await request.json<{ open?: unknown }>().catch(() => ({} as { open?: unknown }));
     if (typeof b.open !== 'boolean') return json({ error: 'Send open: true or false.' }, { status: 400 });
     await ensureCollegeSchema(env); // guarantees the settings table exists
-    await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-      .bind(openSetting(env).key, b.open ? '1' : '0').run();
+    // Opening or closing by hand replaces any schedule (lib/schedule.ts).
+    await env.DB.batch([
+      env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+        .bind(openSetting(env).key, b.open ? '1' : '0'),
+      env.DB.prepare('DELETE FROM settings WHERE key = ?').bind(windowKey(openSetting(env).key)),
+    ]);
     await audit(env, b.open ? 'test_opened' : 'test_closed', null, b.open ? 'Candidates can start the test' : 'Starting the test is closed');
     return json({ ok: true, startOpen: b.open });
   }
@@ -874,7 +879,7 @@ export async function handleAdminRoute(
   // Who am I + college list — used by the frontend to tailor the UI (both roles).
   if (path === '/api/admin/config' && request.method === 'GET') {
     if (isDocs(env)) {
-      return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), features: await getFeatures(env), featureLimits: FEATURE_LIMITS, signin: signinInfo(env), ...(await teamInfo(actx)), ...(await docsAdminConfig(env)) });
+      return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), testWindow: await testWindow(env), features: await getFeatures(env), featureLimits: FEATURE_LIMITS, signin: signinInfo(env), ...(await teamInfo(actx)), ...(await docsAdminConfig(env)) });
     }
     const brand = await workspaceBrand(env);
     return json({
@@ -882,6 +887,7 @@ export async function handleAdminRoute(
       ...(brand ? { workspace: brand } : {}),
       signinPauses: await activePauses(env),
       startOpen: await testIsOpen(env),
+      testWindow: await testWindow(env),
       colleges: await getColleges(env),
       questionCategories: await questionCategories(env),
       assessmentMinutes: await getAssessmentMinutes(env),

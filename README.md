@@ -154,6 +154,12 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   candidate or more time to everyone (the clock and the hard end time move together);
   open or close the test from the same page. Code: `src/routes/admin-proctor.ts`,
   `public/admin/room.js`.
+- **Test schedule and extra time** (both teams): under **Overview → Test status** a
+  manager can set when the test opens and closes for starting (settings key
+  `<open key>_window`); while set, it decides, and the Open / Close buttons replace it.
+  A candidate who comes early is told when it opens. **Extra time** on a candidate's
+  page (+10% to +100%, column `candidates.extra_time_pct`) lengthens the clock and the
+  hard end time of each part they start. Code: `src/lib/schedule.ts`.
 - **Interview slot booking** (both teams): managers add interview slots on the
   Overview (start, length, how many back to back, interviewer, place or meeting link);
   on a shortlisted candidate's page, **Copy / Email booking link** gives them a private

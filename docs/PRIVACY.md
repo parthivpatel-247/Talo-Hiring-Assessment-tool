@@ -23,6 +23,7 @@ whoever owns privacy at Hevo review it before anything is published to students.
 | Activity log entries about them (who changed what) | the admin | 15 days |
 | Which emails Talo sent them (invite, reminder, result) and when | Emails to candidates | 15 days |
 | The interview time they booked (and when) | the booking page | 15 days, with the candidate (deleting a candidate by hand frees their slot) |
+| Extra time on the clock (a percentage only, never the reason), if the team gave it | the team | 15 days |
 | Hiring stage after shortlisting (Interview, Offer, Hired, Not selected, Withdrew), who moved them, when, and the team's note | the team | 15 days |
 
 **How the 15 days work.** Every night (03:00 UTC) Talo deletes every candidate whose

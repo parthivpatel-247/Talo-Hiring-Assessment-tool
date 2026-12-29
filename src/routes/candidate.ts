@@ -13,7 +13,8 @@ import { getFeatures, ensureFeatureCols, attemptTwoPart, answerCharCap } from '.
 import { getSupportCounts, totalQuestions } from '../lib/supportconfig';
 import { startPart, heartbeat, markSubmitted, logTabSwitch, durationSeconds } from '../lib/timer';
 import { isDocs } from '../lib/team';
-import { handleDocsCandidateRoute, ensureDocsAttemptCols, maxPauseSeconds, testIsOpen, candidateStage, sittingStatus, sittingRefused, bindSitting, publicAttempt } from './candidate-docs';
+import { notOpenMessage, extraPctOf } from '../lib/schedule';
+import { handleDocsCandidateRoute, ensureDocsAttemptCols, maxPauseSeconds, testIsOpen, testWindow, candidateStage, sittingStatus, sittingRefused, bindSitting, publicAttempt } from './candidate-docs';
 
 /**
  * CANDIDATE API — privacy rule: this endpoint set NEVER returns marks, scores,
@@ -243,14 +244,14 @@ export async function handleCandidateRoute(
     // site). A candidate given Resume or Retake may start within 3 hours of that.
     const reopened = !!at?.part1_reopen_until && Date.parse(String(at.part1_reopen_until)) > Date.now();
     if (!started && !reopened && !(await testIsOpen(env))) {
-      return json({ error: 'The assessment has not opened yet. Please wait for the invigilator to open it.', notOpen: true }, { status: 409 });
+      return json({ error: notOpenMessage(env, await testWindow(env)), notOpen: true }, { status: 409 });
     }
     await ensureQuestionHintCol(env);
     await ensureQuestionDeletedCol(env);
     const notReady1 = await assignPart1(); if (notReady1) return notReady1;
     if (!(await bindSitting(env, candidate.id, 'part1', session.sid))) return sittingRefused('other');
-    await startPart(env, candidate.id, 'part1');
-    const seconds = await durationSeconds(env, 'part1');
+    await startPart(env, candidate.id, 'part1', extraPctOf(candidate));
+    const seconds = await durationSeconds(env, 'part1', extraPctOf(candidate));
     // Hard end time: the test's minutes plus an allowance for connection drops. After
     // it, nothing more is saved, even if the page stopped syncing the clock.
     await env.DB.batch([
@@ -372,8 +373,8 @@ export async function handleCandidateRoute(
       const blocked = gate(); if (blocked) return blocked;
       try { await assignSupportPart2(env, candidate.id); } catch (err) { return notReady(err); }
       if (!(await bindSitting(env, candidate.id, 'part2', session.sid))) return sittingRefused('other');
-      await startPart(env, candidate.id, 'part2');
-      const seconds = await durationSeconds(env, 'part2');
+      await startPart(env, candidate.id, 'part2', extraPctOf(candidate));
+      const seconds = await durationSeconds(env, 'part2', extraPctOf(candidate));
       await env.DB.batch([
         env.DB.prepare('UPDATE attempts SET part2_deadline_at = ? WHERE candidate_id = ? AND part2_deadline_at IS NULL')
           .bind(new Date(Date.now() + (seconds + maxPauseSeconds(env)) * 1000).toISOString(), candidate.id),

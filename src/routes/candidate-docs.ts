@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { parseWindow, windowKey, windowState, extraPctOf, notOpenMessage, type TestWindow } from '../lib/schedule';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
 import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
@@ -120,10 +121,21 @@ export async function docsStartOpen(env: Env): Promise<boolean> {
 export function openSetting(env: Env): { key: string; defaultOpen: boolean } {
   return isDocs(env) ? { key: 'docs_start_open', defaultOpen: false } : { key: 'start_open', defaultOpen: true };
 }
+/** The scheduled window for starting the test, if a manager set one. */
+export async function testWindow(env: Env): Promise<TestWindow | null> {
+  try {
+    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(windowKey(openSetting(env).key)).first<{ value: string }>();
+    return parseWindow(row?.value);
+  } catch { return null; }
+}
 export async function testIsOpen(env: Env): Promise<boolean> {
   const { key, defaultOpen } = openSetting(env);
   try {
-    const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
+    // A scheduled window (lib/schedule.ts), when set, decides; otherwise the switch.
+    const rows = (await env.DB.prepare('SELECT key, value FROM settings WHERE key IN (?, ?)').bind(key, windowKey(key)).all<{ key: string; value: string }>()).results ?? [];
+    const w = parseWindow(rows.find((r) => r.key === windowKey(key))?.value);
+    if (w) return windowState(w) === 'open';
+    const row = rows.find((r) => r.key === key);
     return row ? row.value === '1' : defaultOpen;
   } catch { return defaultOpen; }
 }
@@ -394,7 +406,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
 
   /** Sets the part's wall-clock deadline when it first starts (idempotent). */
   const setDeadline = async (part: 'part1' | 'part2') => {
-    const seconds = (await durationSeconds(env, part)) + maxPauseSeconds(env);
+    const seconds = (await durationSeconds(env, part, extraPctOf(candidate))) + maxPauseSeconds(env);
     await env.DB.prepare(`UPDATE attempts SET ${part}_deadline_at = ? WHERE candidate_id = ? AND ${part}_deadline_at IS NULL`)
       .bind(new Date(Date.now() + seconds * 1000).toISOString(), candidate.id).run();
   };
@@ -414,15 +426,15 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
     // Resume or Retake of Part 1 may start it while closed, within 3 hours of that.
     const reopened = !!at?.part1_reopen_until && Date.parse(String(at.part1_reopen_until)) > Date.now();
     if (!at?.part1_started_at && !reopened && !(await docsStartOpen(env))) {
-      return json({ error: 'The assessment has not opened yet. Please wait for the invigilator to open it.', notOpen: true }, { status: 409 });
+      return json({ error: notOpenMessage(env, await testWindow(env)), notOpen: true }, { status: 409 });
     }
     try { await assignDocsPart1(env, candidate.id); } catch (err) { return notReady(err); }
     if (!(await bindSitting(env, candidate.id, 'part1', session.sid))) return sittingRefused('other');
-    await startPart(env, candidate.id, 'part1');
+    await startPart(env, candidate.id, 'part1', extraPctOf(candidate));
     await setDeadline('part1');
     if (at?.part1_reopen_until) await env.DB.prepare('UPDATE attempts SET part1_reopen_until = NULL WHERE candidate_id = ?').bind(candidate.id).run();
     await env.DB.prepare("UPDATE candidates SET status = 'in_progress' WHERE id = ? AND status = 'part2_ready'").bind(candidate.id).run();
-    return json({ ok: true, durationSeconds: await durationSeconds(env, 'part1'), questions: await part1Questions(env, candidate.id, (await config()).part1WordLimit) });
+    return json({ ok: true, durationSeconds: await durationSeconds(env, 'part1', extraPctOf(candidate)), questions: await part1Questions(env, candidate.id, (await config()).part1WordLimit) });
   }
 
   if (path === '/api/candidate/part1/questions' && request.method === 'GET') {
@@ -474,10 +486,10 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
     const blocked = part2Gate(); if (blocked) return blocked;
     try { await assignDocsPart2(env, candidate.id); } catch (err) { return notReady(err); }
     if (!(await bindSitting(env, candidate.id, 'part2', session.sid))) return sittingRefused('other');
-    await startPart(env, candidate.id, 'part2');
+    await startPart(env, candidate.id, 'part2', extraPctOf(candidate));
     await setDeadline('part2');
     await env.DB.prepare("UPDATE candidates SET status = 'in_progress' WHERE id = ? AND status = 'part2_ready'").bind(candidate.id).run();
-    return json({ ok: true, durationSeconds: await durationSeconds(env, 'part2'), questions: await part2Questions(env, candidate.id, (await config()).wordLimit) });
+    return json({ ok: true, durationSeconds: await durationSeconds(env, 'part2', extraPctOf(candidate)), questions: await part2Questions(env, candidate.id, (await config()).wordLimit) });
   }
 
   if (path === '/api/candidate/part2/questions' && request.method === 'GET') {

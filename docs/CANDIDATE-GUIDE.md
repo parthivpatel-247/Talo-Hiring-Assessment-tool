@@ -79,6 +79,12 @@ you press **Start Part 2**.
 - **Don't refresh or close the page.** That ends your test. If it happens by
   accident, tell the invigilator straight away.
 
+### If you need extra time
+
+If you need extra time on the clock (for example, for an accessibility need), tell
+[contact] before the test day. The team sets it up before you start; you don't need to
+explain why in the test.
+
 ### If your internet drops
 
 Your timer pauses and a "Connection lost" screen appears. Don't refresh: the moment

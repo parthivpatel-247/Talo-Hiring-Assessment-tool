@@ -55,12 +55,21 @@ Button and card names below are as they appear on the page.
 3. **Try it yourself.** Upload your own resume, sign in at `/test/` (Support) or
    `/writers/` (Writers) and look at the rules page. Don't press Begin unless you
    want to use up a test; **Delete** the row afterwards.
+4. **Schedule and extra time** (optional). Under **Overview → Test status**, a manager
+   can set **Opens** and **Closes** times, so the test opens and closes by itself.
+   Closing only stops new starts: anyone already in the test keeps their own clock.
+   Pressing **Open** or **Close** by hand removes the schedule. A student who needs
+   extra time (for example, for an accessibility need agreed in advance) gets it on
+   their own page: **Extra time** +10% to +100%, saved before they start. It applies to
+   every part they start after that. Don't write the reason in Talo.
 
 ## On the day
 
 1. **Open the test.** Students can sign in and read the rules at any time, but can
-   start only while the test is open: **Overview → Test status → Open the test**.
-   Close it again once everyone has started, so nobody new can begin.
+   start only while the test is open: **Overview → Test status → Open the test**
+   (or the **Test room**). Close it again once everyone has started, so nobody new can
+   begin. With a schedule, this happens by itself, and a student who comes early sees
+   when it opens.
 2. **Watch the Test room** (left menu). It lists everyone in the test right now, with
    time left, when their page last checked in, how many questions they've answered,
    how often they left the test, and pastes in the open-book part. It updates every

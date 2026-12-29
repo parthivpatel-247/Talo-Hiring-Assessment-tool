@@ -251,6 +251,7 @@ async function loadConfig({ preserveEdits = false } = {}) {
     DOCS = IS_DOCS ? cfg.docs : null;
     SIGNIN_PAUSES = Number(cfg.signinPauses) || 0;
     START_OPEN = !!cfg.startOpen;
+    TEST_WINDOW = cfg.testWindow || null;
     FEATURES = cfg.features || null; FEATURE_LIMITS = cfg.featureLimits || null; PART2_POOL = cfg.part2Pool || null;
     renderTeamSwitch(cfg);
     CURRENT_TEAM = cfg.teamId || (cfg.team === 'docs' ? 'writers' : 'support');
@@ -620,6 +621,21 @@ if ($('pauses-lift-btn')) $('pauses-lift-btn').addEventListener('click', async (
 
 // Open / close the test (both sites). Writers starts closed; support starts open.
 let START_OPEN = false;
+// Scheduled window for starting the test ({opensAt, closesAt}, ISO) or null; see lib/schedule.ts.
+let TEST_WINDOW = null;
+function windowStateNow(w) { const n = Date.now(); return n < Date.parse(w.opensAt) ? 'before' : n < Date.parse(w.closesAt) ? 'open' : 'after'; }
+function testOpenNow() { return TEST_WINDOW ? windowStateNow(TEST_WINDOW) === 'open' : !!START_OPEN; }
+function whenShort(iso) { return new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }); }
+function scheduleText(w) {
+  if (!w) return '';
+  const st = windowStateNow(w);
+  return st === 'before' ? `Opens ${whenShort(w.opensAt)} · closes ${whenShort(w.closesAt)} (scheduled)`
+    : st === 'open' ? `Open until ${whenShort(w.closesAt)} (scheduled)` : `Closed at ${whenShort(w.closesAt)} (scheduled)`;
+}
+// Local "YYYY-MM-DDTHH:MM" for a datetime-local field, and back to ISO.
+function toLocalInput(iso) { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+function fromLocalInput(v) { const d = new Date(v); return Number.isFinite(d.getTime()) ? d.toISOString() : ''; }
+setInterval(() => { if (TEST_WINDOW) renderDocsOpen(); }, 30000); // the schedule opens and closes by itself
 /**
  * What the question bank is short of for the set each candidate gets (Assessment
  * length). With a shortfall a candidate can't start: their page says the test isn't
@@ -651,11 +667,19 @@ function renderDocsOpen() {
       ? `<b>${short.every((x) => x.startsWith('Part 2')) ? "Candidates can't start Part 2 yet." : "Candidates can't start yet."}</b> The question bank is short: ${short.map(escapeHtml).join('; ')}. Add questions in Question bank, or change the numbers in Resumes → Assessment length.`
       : '';
   }
-  const open = !!START_OPEN;
+  const open = testOpenNow();
   const what = IS_DOCS ? 'Part 1' : 'the test';
   const pill = $('docs-open-pill'), btn = $('docs-open-btn'), note = $('docs-open-note');
   if (pill) { pill.textContent = open ? 'Open' : 'Closed'; pill.className = 'pill ' + (open ? 'ok' : 'warn'); }
-  if (note) note.textContent = `Candidates can sign in and read the rules at any time, but can start ${what} only while the test is open. Anyone given Resume or Retake can start for 3 hours even while it is closed.`;
+  if (note) note.textContent = (TEST_WINDOW ? scheduleText(TEST_WINDOW) + '. ' : '') + `Candidates can sign in and read the rules at any time, but can start ${what} only while the test is open. Anyone given Resume or Retake can start for 3 hours even while it is closed.`;
+  const sch = $('sched-row');
+  if (sch) {
+    $('sched-open').disabled = $('sched-close').disabled = $('sched-save').disabled = !IS_MANAGER;
+    $('sched-clear').classList.toggle('hidden', !TEST_WINDOW || !IS_MANAGER);
+    if (TEST_WINDOW && document.activeElement !== $('sched-open') && document.activeElement !== $('sched-close')) {
+      $('sched-open').value = toLocalInput(TEST_WINDOW.opensAt); $('sched-close').value = toLocalInput(TEST_WINDOW.closesAt);
+    }
+  }
   if (btn) {
     btn.textContent = open ? 'Close the test' : 'Open the test';
     btn.className = open ? 'secondary' : 'primary';
@@ -664,15 +688,35 @@ function renderDocsOpen() {
   }
 }
 if ($('docs-open-btn')) $('docs-open-btn').addEventListener('click', async () => {
-  const next = !START_OPEN;
+  const next = !testOpenNow();
   const what = IS_DOCS ? 'Part 1' : 'the test';
-  if (!confirm(next ? `Open the test? Candidates who have signed in can then start ${what}.` : `Close the test? Candidates already in the test carry on; nobody new can start ${what}.`)) return;
+  const sched = TEST_WINDOW ? ' This removes the schedule.' : '';
+  if (!confirm((next ? `Open the test? Candidates who have signed in can then start ${what}.` : `Close the test? Candidates already in the test carry on; nobody new can start ${what}.`) + sched)) return;
   const btn = $('docs-open-btn'); btn.disabled = true;
   try {
     const r = await api('/api/admin/start-open', { method: 'POST', body: JSON.stringify({ open: next }) });
-    START_OPEN = !!r.startOpen;
+    START_OPEN = !!r.startOpen; TEST_WINDOW = null;
   } catch (e) { alert('Could not change the test status: ' + e.message); }
   finally { renderDocsOpen(); }
+});
+if ($('sched-save')) $('sched-save').addEventListener('click', async () => {
+  const st = $('sched-status');
+  const opensAt = fromLocalInput($('sched-open').value), closesAt = fromLocalInput($('sched-close').value);
+  if (!opensAt || !closesAt) { st.textContent = 'Pick both times.'; return; }
+  try {
+    const r = await api('/api/admin/test-window', { method: 'PUT', body: JSON.stringify({ opensAt, closesAt }) });
+    TEST_WINDOW = r.window; st.textContent = 'Saved. ' + scheduleText(TEST_WINDOW) + '.';
+  } catch (e) { st.textContent = e.message; }
+  renderDocsOpen();
+});
+if ($('sched-clear')) $('sched-clear').addEventListener('click', async () => {
+  if (!confirm('Remove the schedule? The test then stays open or closed as set by the Open / Close button.')) return;
+  try {
+    const r = await api('/api/admin/test-window', { method: 'DELETE' });
+    TEST_WINDOW = null; START_OPEN = !!r.open; $('sched-status').textContent = 'Schedule removed.';
+    $('sched-open').value = ''; $('sched-close').value = '';
+  } catch (e) { $('sched-status').textContent = e.message; }
+  renderDocsOpen();
 });
 
 function renderDocsLength(preserveEdits) {
@@ -2767,6 +2811,24 @@ if ($('slot-add')) {
     try { await api(`/api/admin/slots/${encodeURIComponent(d.dataset.slotDel)}`, { method: 'DELETE' }); loadSlots(); } catch (err) { alert(err.message); }
   });
 }
+// Extra time (e.g. an accessibility need): a percentage added to every part's clock
+// when the candidate starts it. See lib/schedule.ts.
+function renderDetailExtra(id, c) {
+  const box = $('detail-extra'); if (!box || !c) return;
+  const pct = Number(c.extra_time_pct) || 0;
+  if (!IS_MANAGER) { box.innerHTML = pct ? `<div class="kv"><span class="k">Extra time</span><span>+${pct}% on every part</span></div>` : ''; return; }
+  const opts = [0, 10, 25, 33, 50, 100];
+  if (!opts.includes(pct)) opts.push(pct);
+  box.innerHTML = `<div class="kv extra-row"><span class="k">Extra time</span><span class="tool-line"><select id="extra-pct" class="sm-select" aria-label="Extra time">${opts.sort((a, b) => a - b).map((p) => `<option value="${p}"${p === pct ? ' selected' : ''}>${p ? `+${p}%` : 'None'}</option>`).join('')}</select><button class="secondary sm" type="button" id="extra-save">Save</button><span class="muted" id="extra-status" style="font-size:12px"></span></span></div>`;
+  $('extra-save').addEventListener('click', async () => {
+    const st = $('extra-status');
+    try {
+      const r = await api(`/api/admin/candidates/${encodeURIComponent(id)}/extra-time`, { method: 'POST', body: JSON.stringify({ pct: Number($('extra-pct').value) }) });
+      c.extra_time_pct = r.pct;
+      st.textContent = r.running ? 'Saved. It applies to parts they start from now on; for the part they are in, use +5 / +10 in the Test room.' : 'Saved. It applies when they start.';
+    } catch (e) { st.textContent = e.message; }
+  });
+}
 async function loadDetailBooking(id, c) {
   const box = $('detail-booking'); if (!box) return;
   if (!c || c.status !== 'shortlisted') { box.innerHTML = ''; return; }
@@ -2883,7 +2945,7 @@ let CURRENT_DETAIL = null;
 async function showDetail(id) {
   const data = await api(`/api/admin/candidates/${id}`);
   CURRENT_DETAIL = data;
-  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); loadDetailBooking(id, data.candidate); }, 0); // after the page below is drawn
+  setTimeout(() => { loadDetailPhotos(id); loadDetailStage(id); loadDetailTool(id, data.candidate); loadDetailBooking(id, data.candidate); renderDetailExtra(id, data.candidate); }, 0); // after the page below is drawn
   showView('overview');
   $('detail-section').classList.remove('hidden');
   $('detail-section').scrollIntoView({ behavior: 'smooth' });
@@ -2945,6 +3007,7 @@ async function showDetail(id) {
         <div class="kv"><span class="k">Status</span><span><span class="pill ${statusPill(c.status)}">${escapeHtml(statusLabel(c.status))}</span></span></div>
         <div id="detail-stage"></div>
         <div id="detail-booking"></div>
+        <div id="detail-extra"></div>
         <div id="detail-tool"></div>
         ${totalHtml}
         <div class="kv"><span class="k">Skills</span><span>${(c.skills || []).map(escapeHtml).join(', ') || '—'}</span></div>

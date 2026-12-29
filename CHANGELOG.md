@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.10.2 · Dec 2026
+
+- **Test schedule:** set when the test opens and closes, and it happens by itself.
+  Early students are told the opening time.
+- **Extra time:** give a candidate +10% to +100% on every part they start.
+
 ## v1.10.1 · Dec 2026
 
 - **Test room:** a live page for drive day showing who is in the test, their time left,
