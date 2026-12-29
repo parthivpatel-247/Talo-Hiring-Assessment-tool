@@ -53,10 +53,50 @@ On `https://talo-staging.hevo-talo.workers.dev/admin/`:
 
 Only then do the same on production (step 1's bookmark first).
 
-## 3. Email (Resend)
+## 3. Email (Gmail or Resend)
 
 Needed for invite links by email, staff sign-in codes, candidate emails and Code at
 sign-in. Without it all of these fall back to copying links by hand, or stay off.
+
+### Gmail (Hevo's own Google Workspace)
+
+Mail goes out from a Hevo mailbox through the Gmail API. Workspace allows about 2,000
+emails a day per mailbox, plenty for a drive.
+
+1. **A mailbox to send from**, for example `talo@hevodata.com`. It must be a real
+   Workspace user (a Google Group or alias can't sign in).
+2. **An OAuth client** in Google Cloud: open the project used for Google sign-in (or a
+   new one), go to **APIs & Services → Library**, and enable the **Gmail API**. Under
+   **APIs & Services → OAuth consent screen**, set it to **Internal**, so only Hevo
+   accounts can use it and the token doesn't expire. Then, under **Credentials →
+   Create credentials → OAuth client ID**, choose **Web application** and add
+   `https://developers.google.com/oauthplayground` as a redirect URI.
+3. **A refresh token for that one mailbox:**
+   - Open https://developers.google.com/oauthplayground and click the gear icon.
+   - Tick **Use your own OAuth credentials**, then paste the client ID and secret.
+   - In step 1, enter the scope `https://www.googleapis.com/auth/gmail.send` and press
+     **Authorize APIs**. Sign in **as the sending mailbox** (`talo@hevodata.com`).
+   - Press **Exchange authorization code for tokens** and copy the **refresh token**.
+4. **The secrets.** `EMAIL_API_KEY` is one line of JSON with the three values:
+
+   ```bash
+   npx wrangler secret put EMAIL_PROVIDER    # gmail
+   npx wrangler secret put EMAIL_FROM        # Talo by Hevo <talo@hevodata.com>
+   npx wrangler secret put EMAIL_API_KEY     # {"client_id":"…","client_secret":"…","refresh_token":"…"}
+   ```
+
+   This token can only send mail, and only as that mailbox. Signing out of the playground
+   doesn't end it; to end it, remove access under the mailbox's Google Account →
+   Security → Third-party access.
+
+**Another way (for a Workspace admin):** create a service account with
+**domain-wide delegation** for the `gmail.send` scope (Admin console → Security → API
+controls), and put its whole JSON key in `EMAIL_API_KEY` with
+`npx wrangler secret put EMAIL_API_KEY < key.json`, then delete the file. It works the
+same, but that key can send as *anyone* in the domain, so the refresh token above is
+safer.
+
+### Resend (or SendGrid)
 
 1. In Resend: **Domains → Add Domain**. Use a subdomain, for example
    `talo.hevodata.com` (Resend recommends a subdomain; you then send only from
@@ -77,7 +117,7 @@ sign-in. Without it all of these fall back to copying links by hand, or stay off
 
    (Add `--env staging` to set them for staging too.)
 
-**Check:** in Access, invite yourself at another address: the email arrives. In
+**Check (either way):** in Access, invite yourself at another address: the email arrives. In
 Overview → Emails to candidates, the "Email isn't set up" note is gone.
 
 ## 4. Tell people about the new link

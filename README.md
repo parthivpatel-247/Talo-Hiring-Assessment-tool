@@ -370,7 +370,7 @@ Both teams use the same secrets.
 | `OPENAI_BASE_URL` | no | Local testing only: send OpenAI calls to a local stand-in. Unset in production and when running tests. |
 | `GOOGLE_CLIENT_ID` | no | Google sign-in for staff: the OAuth client id. With `GOOGLE_CLIENT_SECRET`, shows "Continue with Google". |
 | `GOOGLE_CLIENT_SECRET` | no | Google sign-in for staff: the OAuth client secret. |
-| `EMAIL_PROVIDER` | no | `resend` or `sendgrid`: staff invite links and sign-in codes, and emails to candidates. Unset = copy invite links yourself; no candidate emails. |
+| `EMAIL_PROVIDER` | no | `gmail`, `resend` or `sendgrid`: staff invite links and sign-in codes, and emails to candidates. Unset = copy invite links yourself; no candidate emails. With `gmail`, `EMAIL_API_KEY` is JSON: a mailbox's OAuth refresh token (`client_id`, `client_secret`, `refresh_token`) or a service account key (docs/GO-LIVE.md, "Email"). |
 | `EMAIL_FROM` | no | Sender for those emails, on a domain verified with the provider, e.g. `Talo by Hevo <talo@yourcompany.com>`. |
 | `EMAIL_API_KEY` | no | The email provider's API key. |
 

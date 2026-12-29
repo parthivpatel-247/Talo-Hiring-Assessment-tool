@@ -4,6 +4,12 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.7 · Dec 2026
+
+- **Gmail as the email sender:** `EMAIL_PROVIDER=gmail` sends invites, codes and candidate
+  emails from a Hevo mailbox through the Gmail API (a refresh token for that mailbox, or
+  a service account). Setup steps in `docs/GO-LIVE.md`.
+
 ## v1.11.6 · Dec 2026
 
 - **Copy check against past drives:** Similar answers now also lists answers close to one

@@ -315,7 +315,7 @@ function renderMail(keepText) {
   if (!MAIL) return;
   const off = $('mail-off');
   off.classList.toggle('hidden', MAIL.configured);
-  off.textContent = MAIL.configured ? '' : "Email isn't set up for Talo yet, so nothing can be sent. You can still write and preview the emails. To send them, set EMAIL_PROVIDER, EMAIL_FROM and EMAIL_API_KEY (README, \"Emails to candidates\").";
+  off.textContent = MAIL.configured ? '' : "Email isn't set up for Talo yet, so nothing can be sent. You can still write and preview the emails. To send them, set up Gmail or Resend (docs/GO-LIVE.md, step 3: Email).";
   $('mail-kinds').innerHTML = MAIL.kinds.map((k) =>
     `<button class="fchip ${k.kind === MAIL_KIND ? 'on' : ''}" data-mail-kind="${k.kind}" role="tab" aria-selected="${k.kind === MAIL_KIND}">${escapeHtml(MAIL_LABEL[k.kind])} <span class="fchip-n">${num(k.waiting)}</span></button>`).join('');
   $('mail-link').textContent = MAIL.link;
@@ -785,7 +785,7 @@ async function loadSigninSettings() {
     box.disabled = !r.email;
     $('ss-email-note').textContent = r.email
       ? 'Staff can sign in with a one-time code sent to their email: for people without Google, or without a password.'
-      : 'Needs an email provider (EMAIL_PROVIDER, EMAIL_FROM and EMAIL_API_KEY; see the README). Until then this option is not offered.';
+      : 'Needs email set up: Gmail or Resend (docs/GO-LIVE.md, step 3). Until then this option is not offered.';
   } catch (e) { setNotice('ss-status', e.message, 'warn'); }
 }
 if ($('ss-email-code')) $('ss-email-code').addEventListener('change', async (ev) => {
