@@ -3,7 +3,36 @@
  * or leak them. Answers are limited to 1000 words and autosaved. */
 
 const $ = (id) => document.getElementById(id);
-const show = (id) => { const el = $(id); if (el) el.classList.remove('hidden'); };
+const show = (id) => { const el = $(id); if (el) el.classList.remove('hidden'); if (id === 'done-section') renderRating(); };
+// Rating the test after submitting (src/lib/rating.ts): the token comes with the start of
+// Part 1, because the sign-in ends at submit. Without it (e.g. after a reload) no form.
+let RATE_TOKEN = '';
+function renderRating() {
+  const box = document.getElementById('rate-box');
+  if (!box || !RATE_TOKEN || box.dataset.done) return;
+  box.classList.remove('hidden');
+  box.innerHTML = `<p class="rate-q">How was the test for you?</p>
+    <div class="rate-stars" role="radiogroup" aria-label="Rating">${[1, 2, 3, 4, 5].map((n) => `<button type="button" class="rate-star" role="radio" aria-checked="false" data-stars="${n}" aria-label="${n} of 5">★</button>`).join('')}</div>
+    <textarea id="rate-comment" rows="3" maxlength="1000" placeholder="Anything that didn't work, or could be clearer? (optional)"></textarea>
+    <button type="button" class="secondary" id="rate-send" disabled>Send</button>
+    <p class="rate-note" id="rate-note"></p>`;
+  let stars = 0;
+  box.querySelectorAll('.rate-star').forEach((b) => b.addEventListener('click', () => {
+    stars = Number(b.dataset.stars);
+    box.querySelectorAll('.rate-star').forEach((x) => { const on = Number(x.dataset.stars) <= stars; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(Number(x.dataset.stars) === stars)); });
+    document.getElementById('rate-send').disabled = false;
+  }));
+  document.getElementById('rate-send').addEventListener('click', async () => {
+    const btn = document.getElementById('rate-send'); btn.disabled = true;
+    try {
+      const res = await fetch('/api/rating', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: RATE_TOKEN, stars, comment: document.getElementById('rate-comment').value }) });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || 'Could not send. Please try again.');
+      box.dataset.done = '1';
+      box.innerHTML = '<p class="rate-q">Thank you for the feedback.</p>';
+    } catch (e) { document.getElementById('rate-note').textContent = e.message; btn.disabled = false; }
+  });
+}
 const hide = (id) => { const el = $(id); if (el) el.classList.add('hidden'); };
 const WORD_LIMIT = 1000;
 // Which site this page belongs to. The writers' site (two-part writing test) serves
@@ -994,7 +1023,8 @@ async function beginPart(part, resuming) {
       // Questions were prefetched + pre-rendered on the intro screen, so this
       // only starts the timer. If prefetch didn't finish, fall back to the
       // questions the start call returns.
-      const { durationSeconds, questions } = await api('/api/candidate/part1/start', { method: 'POST' });
+      const { durationSeconds, questions, rateToken } = await api('/api/candidate/part1/start', { method: 'POST' });
+      if (rateToken) RATE_TOKEN = rateToken;
       P1.state.remaining = durationSeconds;
       updateTimer(durationSeconds);
       if (!P1.state.prefetched) await P1.load(questions);

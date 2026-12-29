@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=46" />
+  <link rel="stylesheet" href="/admin/admin.css?v=47" />
 </head>
 <body>
   <!-- Login -->
@@ -406,6 +406,8 @@
                 <tbody><tr><td colspan="8" class="empty">Loading…</td></tr></tbody>
               </table>
             </div>
+            <div class="card-head" style="border-top:1px solid var(--line)"><h2 style="font-size:15px">What candidates said about the test</h2></div>
+            <div class="card-body" id="ratings-body"><p class="muted" style="margin:0">Loading…</p></div>
             <div class="card-head" style="border-top:1px solid var(--line)"><h2 style="font-size:15px">Results by college</h2></div>
             <div class="table-wrap">
               <table id="college-table">
@@ -654,7 +656,13 @@
             <div class="card-body">
               <label class="switch-row"><input type="checkbox" id="ss-email-code" /> <span><strong>Email codes</strong><br><span class="muted" style="font-size:12.5px" id="ss-email-note">Staff can sign in with a one-time code sent to their email: for people without Google, or without a password.</span></span></label>
               <div style="height:16px"></div>
-              <label class="switch-row"><input type="checkbox" id="ss-2step-managers" /> <span><strong>Require two-step sign-in for managers</strong><br><span class="muted" style="font-size:12.5px">Managers who sign in with a password or an email code must also enter a code from an authenticator app. Google sign-in uses Google's own two-step. Anyone can turn it on for themselves from the left menu.</span></span></label>
+              <label class="field" for="ss-2step-rule">Two-step sign-in</label>
+              <p class="muted" style="font-size:12.5px;margin:0 0 8px">A code from an authenticator app after a password or email-code sign-in. Anyone it is required for sets it up at their next sign-in. Google sign-in uses Google's own two-step. Anyone can turn it on for themselves from the left menu.</p>
+              <select id="ss-2step-rule" class="sm-select" aria-label="Two-step sign-in rule">
+                <option value="off">Optional for everyone</option>
+                <option value="managers">Required for managers</option>
+                <option value="all">Required for everyone</option>
+              </select>
               <div style="height:16px"></div>
               <label class="field" for="ss-domains">Join by email domain</label>
               <p class="muted" style="font-size:12.5px;margin:0 0 8px">Anyone with an email on these domains can join this team as a <strong>panel member</strong> without an invite (with Google, only a Google Workspace account on that domain). Separate with commas, e.g. <code>yourcompany.com</code>. Leave empty to require an invite. To keep someone out later, <strong>Disable</strong> them: deleting lets them join again.</p>
@@ -809,10 +817,10 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=93"></script>
+  <script src="/admin/admin.js?v=94"></script>
   <script src="/admin/live.js?v=6"></script>
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>
-  <script src="/admin/twostep.js?v=1"></script>
+  <script src="/admin/twostep.js?v=2"></script>
 </body>
 </html>

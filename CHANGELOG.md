@@ -4,6 +4,15 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.1 · Dec 2026
+
+- **Two-step for everyone:** the rule can now be optional, required for managers, or
+  required for everyone.
+- **Candidates rate the test:** 1–5 stars and a comment after submitting; the average
+  and comments are in Question insights.
+- Deleting a candidate uses far fewer database steps (40 down to 23), leaving room under
+  the Free plan's limit.
+
 ## v1.11.0 · Dec 2026
 
 - **Two-step sign-in for staff:** authenticator-app codes with backup codes. It can be

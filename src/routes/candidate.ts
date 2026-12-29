@@ -14,6 +14,7 @@ import { getSupportCounts, totalQuestions } from '../lib/supportconfig';
 import { startPart, heartbeat, markSubmitted, logTabSwitch, durationSeconds } from '../lib/timer';
 import { isDocs } from '../lib/team';
 import { notOpenMessage, extraPctOf } from '../lib/schedule';
+import { rateToken } from '../lib/rating';
 import { handleDocsCandidateRoute, ensureDocsAttemptCols, maxPauseSeconds, testIsOpen, testWindow, candidateStage, sittingStatus, sittingRefused, bindSitting, publicAttempt } from './candidate-docs';
 
 /**
@@ -263,7 +264,7 @@ export async function handleCandidateRoute(
       env.DB.prepare('UPDATE attempts SET part1_reopen_until = NULL WHERE candidate_id = ?').bind(candidate.id),
       env.DB.prepare("UPDATE candidates SET status = 'in_progress' WHERE id = ? AND status = 'part2_ready'").bind(candidate.id),
     ]);
-    return json({ ok: true, durationSeconds: seconds, questions: await questionsFor() });
+    return json({ ok: true, durationSeconds: seconds, questions: await questionsFor(), rateToken: await rateToken(env, candidate.id) });
   }
 
   if (path === '/api/candidate/part1/questions' && request.method === 'GET') {

@@ -21,6 +21,7 @@ import { handleInsightsRoute } from './admin-insights';
 import { handleSimilarRoute } from './admin-similar';
 import { handleProctorRoute } from './admin-proctor';
 import { handleFeedbackAdmin } from '../lib/feedback';
+import { handleRatingsAdmin } from '../lib/rating';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
@@ -807,6 +808,10 @@ export async function handleAdminRoute(
   // Two-step sign-in: your own setup, the managers' rule, and turning it off for someone. See lib/twostep.ts.
   const twoStepRes = await handleTwoStepAdmin(request, mainEnv, path, actx, () => adminWho(mainEnv, request), (a, d) => audit(env, a, null, d));
   if (twoStepRes) return twoStepRes;
+
+  // Candidates' ratings of the test (both teams, every staff role). See lib/rating.ts.
+  const ratingsRes = await handleRatingsAdmin(request, env, path);
+  if (ratingsRes) return ratingsRes;
 
   // Feedback for candidates after results (both teams). See lib/feedback.ts.
   const feedbackRes = await handleFeedbackAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
@@ -1720,32 +1725,15 @@ export async function handleAdminRoute(
       try { await deleteFiles(env, c.resume_r2_key); }
       catch { return json({ error: 'Could not delete the resume file just now. Nothing was deleted; please try again.' }, { status: 502 }); }
     }
-    await ensurePart3Schema(env);
-    await ensureMailSchema(env);
-    await ensureCandidateCodeTable(env);
-    await ensurePhotoTable(env);
-    await ensurePipeline(env);
-    await ensureHandoffTable(env);
-    await ensureCodeChecks(env);
-    await ensureSlots(env);
-    // Feedback, if any was ever written (the table may not exist yet: nothing to delete then).
-    await env.DB.prepare('DELETE FROM candidate_feedback WHERE candidate_id = ?').bind(id).run().catch(() => {});
+    // Every table that holds something about this candidate. Only tables that exist are
+    // touched (one look-up instead of creating each table first), which keeps a delete
+    // well inside the Free plan's 50 statements per request.
+    const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
+    const byCandidate = ['candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
+      'answer_replays', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'attempts'];
     await env.DB.batch([
-      env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id), // the slot stays, free again
-      env.DB.prepare('DELETE FROM code_checks WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM interview_handoffs WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM candidate_stage_log WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM candidate_photos WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM candidate_mail WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM candidate_codes WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM interview_questions WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM part3_answers WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM part2_answers WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM part1_answers WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM part3_assignments WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM part2_questions WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM part1_assignments WHERE candidate_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM attempts WHERE candidate_id = ?').bind(id),
+      ...(have.has('interview_slots') ? [env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id)] : []), // the slot stays, free again
+      ...byCandidate.filter((tb) => have.has(tb)).map((tb) => env.DB.prepare(`DELETE FROM ${tb} WHERE candidate_id = ?`).bind(id)),
       env.DB.prepare('DELETE FROM candidates WHERE id = ?').bind(id),
     ]);
     // Clear the lifetime "seen" history too, and give back this candidate's share of

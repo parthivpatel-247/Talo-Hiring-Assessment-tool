@@ -94,4 +94,16 @@ describe('Two-step sign-in', () => {
     const audit = await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_audit WHERE action IN ('two_step_rule', 'two_step_on', 'two_step_reset')").first<any>();
     expect(audit.n).toBe(3);
   });
+
+  it('can be required for everyone, panel members included', async () => {
+    const mgr = await adminCookie();
+    const put = (rule: unknown) => req('/api/admin/two-step-settings', { method: 'PUT', headers: { Cookie: mgr, 'Content-Type': 'application/json' }, body: JSON.stringify({ rule }) });
+    expect((await put('sometimes')).status).toBe(400);
+    expect(await (await put('all')).json()).toMatchObject({ rule: 'all' });
+    expect((await (await login('panel@test.local', 'test-panel-pass')).json<any>()).twoStep).toBe('setup');
+    expect(await (await put('managers')).json()).toMatchObject({ rule: 'managers' });
+    expect((await (await login('panel@test.local', 'test-panel-pass')).json<any>()).role).toBe('member');
+    const s = await (await req('/api/admin/signin-settings', { headers: { Cookie: mgr } })).json<any>();
+    expect(s.twoStepRule).toBe('managers');
+  });
 });

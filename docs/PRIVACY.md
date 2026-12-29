@@ -25,6 +25,7 @@ whoever owns privacy at Hevo review it before anything is published to students.
 | The interview time they booked (and when) | the booking page | 15 days, with the candidate (deleting a candidate by hand frees their slot) |
 | Extra time on the clock (a percentage only, never the reason), if the team gave it | the team | 15 days |
 | Feedback written for them (summary, strengths, what to work on, a level per section), who wrote or edited it, and when it was emailed | AI from their graded answers, edited by the team | 15 days |
+| Their rating of the test (1–5) and comment, if they gave one | the candidate, after submitting | 15 days |
 | Hiring stage after shortlisting (Interview, Offer, Hired, Not selected, Withdrew), who moved them, when, and the team's note | the team | 15 days |
 
 **How the 15 days work.** Every night (03:00 UTC) Talo deletes every candidate whose

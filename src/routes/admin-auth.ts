@@ -13,7 +13,7 @@ import { homeTeam, isMultiTeam, teamEnv, teamsOf, TEAM_NAMES, type TeamId } from
 import { ensureTeams, gateRole, isOwner, membershipsOf, roleIn, setMembership, teamRoleOf, type TeamRole } from '../lib/staff';
 import { authDb, newId } from '../lib/db';
 import { isDocs } from '../lib/team';
-import { beginSetup, checkCode, confirmSetup, makeTicket, readTicket, requiredForManagers, signinGate, type Ticket } from '../lib/twostep';
+import { beginSetup, checkCode, confirmSetup, makeTicket, readTicket, requiredForManagers, signinGate, twoStepRule, type Ticket } from '../lib/twostep';
 import {
   adminSigninBegin, adminSigninFailed, adminSigninSucceeded, bucket, ensureRateLimitTable, longestBlock, recordFailure, signinNetwork,
   tooMany, unlockAdminAccount, waitText,
@@ -686,7 +686,7 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
   const nowIso = new Date().toISOString();
 
   if (isSettings && request.method === 'GET') {
-    return json({ settings: await getSigninSettings(env, team), team, twoStepManagers: await requiredForManagers(env), ...signinInfo(env) });
+    return json({ settings: await getSigninSettings(env, team), team, twoStepManagers: await requiredForManagers(env), twoStepRule: await twoStepRule(env), ...signinInfo(env) });
   }
   if (isSettings && request.method === 'POST') {
     const b = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));

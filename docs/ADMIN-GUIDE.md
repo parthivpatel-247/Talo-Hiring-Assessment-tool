@@ -13,8 +13,8 @@ Button and card names below are as they appear on the page.
    link works once, for 7 days. See the README, "Roles".
    **Two-step sign-in** (recommended for managers): each person turns it on from the
    left menu (**Two-step sign-in**), scanning a QR code with an authenticator app and
-   saving 10 backup codes. A manager can require it for all managers (**Access →
-   Sign-in options**). If someone loses their phone and backup codes, a manager uses
+   saving 10 backup codes. A manager can require it for managers or for everyone
+   (**Access → Sign-in options**). If someone loses their phone and backup codes, a manager uses
    **Turn off two-step (lost phone)** on their row in Access.
 2. **Question bank.** In **Question bank**, check there are enough active questions
    for every type. Each candidate gets the counts set in **Resumes → Assessment

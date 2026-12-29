@@ -36,7 +36,7 @@
       $('ts-code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verify(); });
       setTimeout(() => $('ts-code').focus(), 0);
     } else {
-      box.innerHTML = `<p class="ts-help"><strong>Set up two-step sign-in.</strong> Your team asks managers to use a code from an authenticator app as well as their password.</p><div id="ts-setup">Loading…</div>`;
+      box.innerHTML = `<p class="ts-help"><strong>Set up two-step sign-in.</strong> Your team asks you to use a code from an authenticator app as well as your password.</p><div id="ts-setup">Loading…</div>`;
       api('/api/admin/auth/2step/setup', { method: 'POST', body: JSON.stringify({ ticket: TICKET }) }).then((s) => {
         $('ts-setup').innerHTML = `${setupHtml('ts', s)}<div style="height:12px"></div>
           <button id="ts-confirm" class="primary block" type="button">Turn on and sign in</button>
@@ -101,8 +101,8 @@
              <label class="field" for="tsd-code">A code from your app (to change anything here)</label>
              <input type="text" id="tsd-code" autocomplete="one-time-code" maxlength="9" placeholder="123456" />
              <div class="ts-row"><button class="secondary sm" type="button" id="tsd-backup">New backup codes</button>${s.requiredForMe ? '' : '<button class="secondary sm" type="button" id="tsd-off">Turn off</button>'}</div>
-             ${s.requiredForMe ? '<p class="muted ts-help">Required for managers on this site, so it stays on.</p>' : ''}`
-          : `<p><span class="pill muted">Off</span> Add a code from an authenticator app to your password, so a leaked password alone can't open Talo.${s.requiredForMe ? ' <strong>Required for managers here:</strong> you will be asked to set it up at your next sign-in.' : ''} Signing in with Google doesn't ask for it (Google has its own two-step).</p>
+             ${s.requiredForMe ? '<p class="muted ts-help">Required for you on this site, so it stays on.</p>' : ''}`
+          : `<p><span class="pill muted">Off</span> Add a code from an authenticator app to your password, so a leaked password alone can't open Talo.${s.requiredForMe ? ' <strong>Required for you here:</strong> you will be asked to set it up at your next sign-in.' : ''} Signing in with Google doesn't ask for it (Google has its own two-step).</p>
              <div id="tsd-setup"><button class="primary sm" type="button" id="tsd-start">Set it up</button></div>`}
         <p class="ts-note" id="tsd-note" role="status">${note ? escapeHtml(note) : ''}</p>
         <div class="ts-row" style="justify-content:flex-end"><button class="secondary" type="button" data-close>Close</button></div>`;

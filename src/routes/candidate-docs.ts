@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { rateToken } from '../lib/rating';
 import { parseWindow, windowKey, windowState, extraPctOf, notOpenMessage, type TestWindow } from '../lib/schedule';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
 import { candidateCodeStep } from '../lib/candidate-code';
@@ -434,7 +435,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
     await setDeadline('part1');
     if (at?.part1_reopen_until) await env.DB.prepare('UPDATE attempts SET part1_reopen_until = NULL WHERE candidate_id = ?').bind(candidate.id).run();
     await env.DB.prepare("UPDATE candidates SET status = 'in_progress' WHERE id = ? AND status = 'part2_ready'").bind(candidate.id).run();
-    return json({ ok: true, durationSeconds: await durationSeconds(env, 'part1', extraPctOf(candidate)), questions: await part1Questions(env, candidate.id, (await config()).part1WordLimit) });
+    return json({ ok: true, durationSeconds: await durationSeconds(env, 'part1', extraPctOf(candidate)), questions: await part1Questions(env, candidate.id, (await config()).part1WordLimit), rateToken: await rateToken(env, candidate.id) });
   }
 
   if (path === '/api/candidate/part1/questions' && request.method === 'GET') {

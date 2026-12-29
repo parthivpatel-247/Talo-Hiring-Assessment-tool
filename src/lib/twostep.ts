@@ -11,8 +11,8 @@ import { json, type AdminContext } from './auth';
  * - Anyone can turn it on for their own account (Access → Your account). After that, a
  *   password, email-code or password-reset sign-in asks for a code before the session
  *   starts. Google sign-in doesn't: Google has its own two-step.
- * - A manager can require it for managers (Access → Sign-in). A manager without it is
- *   then asked to set it up as part of signing in.
+ * - A manager can require it for managers, or for everyone (Access → Sign-in). Anyone
+ *   it is required for and who hasn't set it up is asked to as part of signing in.
  * - A manager can turn it off for someone who lost their phone (it is set up again at
  *   their next sign-in if required).
  *
@@ -136,14 +136,25 @@ export async function twoStepOn(env: Env, uid: string): Promise<boolean> {
   const r = await rowOf(env, uid);
   return !!r?.enabled_at;
 }
-export async function requiredForManagers(env: Env): Promise<boolean> {
+export type TwoStepRule = 'off' | 'managers' | 'all';
+/** Who must use two-step: nobody (optional), managers, or every staff member. */
+export async function twoStepRule(env: Env): Promise<TwoStepRule> {
   await ensureTwoStep(env);
   const r = await authDb(env).prepare('SELECT value FROM settings WHERE key = ?').bind(TWO_STEP.settingKey).first<{ value: string }>();
-  return r?.value === 'managers';
+  return r?.value === 'all' ? 'all' : r?.value === 'managers' ? 'managers' : 'off';
 }
-export async function setRequiredForManagers(env: Env, on: boolean): Promise<void> {
+export async function setTwoStepRule(env: Env, rule: TwoStepRule): Promise<void> {
   await ensureTwoStep(env);
-  await authDb(env).prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(TWO_STEP.settingKey, on ? 'managers' : '').run();
+  await authDb(env).prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(TWO_STEP.settingKey, rule === 'off' ? '' : rule).run();
+}
+export async function requiredForManagers(env: Env): Promise<boolean> {
+  return (await twoStepRule(env)) !== 'off';
+}
+/** Is two-step required for this person under the current rule? */
+async function requiredFor(env: Env, uid: string, role: string, owner = false): Promise<boolean> {
+  const rule = await twoStepRule(env);
+  if (rule === 'all') return true;
+  return rule === 'managers' && (owner || (await isManagerAnywhere(env, uid, role)));
 }
 async function isManagerAnywhere(env: Env, uid: string, role: string): Promise<boolean> {
   if (role === 'manager') return true;
@@ -155,7 +166,7 @@ async function isManagerAnywhere(env: Env, uid: string, role: string): Promise<b
 export async function signinGate(env: Env, uid: string | null, role: string): Promise<'code' | 'setup' | null> {
   if (!uid) return null;
   if (await twoStepOn(env, uid)) return 'code';
-  if ((await requiredForManagers(env)) && (await isManagerAnywhere(env, uid, role))) return 'setup';
+  if (await requiredFor(env, uid, role)) return 'setup';
   return null;
 }
 
@@ -272,11 +283,13 @@ export async function handleTwoStepAdmin(
   if (path === '/api/admin/two-step-settings') {
     if (request.method !== 'PUT') return json({ error: 'Method not allowed' }, { status: 405 });
     if (!manager) return json({ error: 'Only a manager can change this.' }, { status: 403 });
-    const b = await request.json<{ requireManagers?: unknown }>().catch(() => ({} as { requireManagers?: unknown }));
-    if (typeof b.requireManagers !== 'boolean') return json({ error: 'Send requireManagers: true or false.' }, { status: 400 });
-    await setRequiredForManagers(env, b.requireManagers);
-    await audit('two_step_rule', b.requireManagers ? 'two-step sign-in required for managers' : 'two-step sign-in optional for everyone');
-    return json({ ok: true, requiredForManagers: b.requireManagers });
+    const b = await request.json<{ rule?: unknown; requireManagers?: unknown }>().catch(() => ({} as { rule?: unknown; requireManagers?: unknown }));
+    const rule: TwoStepRule | null = b.rule === 'off' || b.rule === 'managers' || b.rule === 'all' ? b.rule
+      : typeof b.requireManagers === 'boolean' ? (b.requireManagers ? 'managers' : 'off') : null;
+    if (!rule) return json({ error: "Send rule: 'off', 'managers' or 'all'." }, { status: 400 });
+    await setTwoStepRule(env, rule);
+    await audit('two_step_rule', rule === 'all' ? 'two-step sign-in required for everyone' : rule === 'managers' ? 'two-step sign-in required for managers' : 'two-step sign-in optional for everyone');
+    return json({ ok: true, rule, requiredForManagers: rule !== 'off' });
   }
 
   if (resetM) {
@@ -294,10 +307,11 @@ export async function handleTwoStepAdmin(
   if (!uid) return json({ error: 'Sign in with your own account to use two-step sign-in.' }, { status: 400 });
   const me = await authDb(env).prepare('SELECT username, email FROM admin_users WHERE id = ?').bind(uid).first<{ username: string; email: string | null }>();
   const label = me?.email || me?.username || 'staff';
-  const required = (await requiredForManagers(env)) && (actx.owner || (await isManagerAnywhere(env, uid, actx.role)));
+  const required = await requiredFor(env, uid, actx.role, actx.owner);
 
   if (path === '/api/admin/me/2step' && request.method === 'GET') {
-    return json({ on: await twoStepOn(env, uid), backupLeft: await backupLeft(env, uid), requiredForManagers: await requiredForManagers(env), requiredForMe: required });
+    const rule = await twoStepRule(env);
+    return json({ on: await twoStepOn(env, uid), backupLeft: await backupLeft(env, uid), rule, requiredForManagers: rule !== 'off', requiredForMe: required });
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed' }, { status: 405 });
   const b = await request.json<{ code?: unknown }>().catch(() => ({} as { code?: unknown }));
@@ -314,7 +328,7 @@ export async function handleTwoStepAdmin(
     return json({ ok: true, backupCodes: r.backupCodes });
   }
   if (path === '/api/admin/me/2step/backup' || path === '/api/admin/me/2step/off') {
-    if (path === '/api/admin/me/2step/off' && required) return json({ error: 'Two-step sign-in is required for managers here, so it can\u2019t be turned off.' }, { status: 409 });
+    if (path === '/api/admin/me/2step/off' && required) return json({ error: 'Two-step sign-in is required for you here, so it can\u2019t be turned off.' }, { status: 409 });
     const c = await checkCode(env, uid, b.code);
     if (c === 'off') return json({ error: 'Two-step sign-in is not on.' }, { status: 409 });
     if (c === 'locked') return json({ error: 'Too many wrong codes. Wait 15 minutes.' }, { status: 429 });

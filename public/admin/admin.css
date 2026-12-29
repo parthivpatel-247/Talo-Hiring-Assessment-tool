@@ -902,3 +902,10 @@ body.signin-2step #twostep-block { display: block !important; }
 .ts-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
 .ts-note { font-size: 12.5px; color: var(--muted); min-height: 1em; margin: 6px 0; }
 .ts-dialog { max-width: 480px; }
+.rate-sum { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+.rate-avg .n { font-size: 28px; font-weight: 600; font-family: var(--font-mono); }
+.rate-bars { display: grid; gap: 4px; min-width: 240px; }
+.rate-bars .rb { display: grid; grid-template-columns: 30px 1fr 30px; gap: 8px; align-items: center; font-size: 12.5px; }
+.rate-bars .bar { height: 6px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.rate-bars .bar span { display: block; height: 100%; background: #f59e0b; }
+.rate-comments { margin: 12px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; }

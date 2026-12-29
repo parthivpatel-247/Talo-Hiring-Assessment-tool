@@ -780,7 +780,7 @@ async function loadSigninSettings() {
   try {
     const r = await api('/api/admin/signin-settings');
     box.checked = !!r.settings.emailCode;
-    if ($('ss-2step-managers')) $('ss-2step-managers').checked = !!r.twoStepManagers;
+    if ($('ss-2step-rule')) { $('ss-2step-rule').value = r.twoStepRule || (r.twoStepManagers ? 'managers' : 'off'); $('ss-2step-rule').dataset.was = $('ss-2step-rule').value; }
     if ($('ss-domains') && document.activeElement !== $('ss-domains')) $('ss-domains').value = (r.settings.domains || []).join(', ');
     box.disabled = !r.email;
     $('ss-email-note').textContent = r.email
@@ -797,13 +797,15 @@ if ($('ss-email-code')) $('ss-email-code').addEventListener('change', async (ev)
   } catch (e) { ev.target.checked = !on; setNotice('ss-status', e.message, 'warn'); }
 });
 
-if ($('ss-2step-managers')) $('ss-2step-managers').addEventListener('change', async (ev) => {
-  const on = ev.target.checked;
-  if (on && !confirm('Require two-step sign-in for managers? Each manager without it is asked to set it up at their next password or email-code sign-in. Set yours up first (left menu → Two-step sign-in).')) { ev.target.checked = false; return; }
+if ($('ss-2step-rule')) $('ss-2step-rule').addEventListener('change', async (ev) => {
+  const sel = ev.target, rule = sel.value, was = sel.dataset.was || 'off';
+  const who = rule === 'all' ? 'everyone on the staff' : 'managers';
+  if (rule !== 'off' && !confirm(`Require two-step sign-in for ${who}? Anyone without it is asked to set it up at their next password or email-code sign-in. Set yours up first (left menu → Two-step sign-in).`)) { sel.value = was; return; }
   try {
-    await api('/api/admin/two-step-settings', { method: 'PUT', body: JSON.stringify({ requireManagers: on }) });
-    setNotice('ss-status', on ? 'Two-step sign-in is now required for managers.' : 'Two-step sign-in is optional for everyone.', 'ok');
-  } catch (e) { ev.target.checked = !on; setNotice('ss-status', e.message, 'warn'); }
+    await api('/api/admin/two-step-settings', { method: 'PUT', body: JSON.stringify({ rule }) });
+    sel.dataset.was = rule;
+    setNotice('ss-status', rule === 'off' ? 'Two-step sign-in is optional for everyone.' : `Two-step sign-in is now required for ${who}.`, 'ok');
+  } catch (e) { sel.value = was; setNotice('ss-status', e.message, 'warn'); }
 });
 
 if ($('ss-domains-save')) $('ss-domains-save').addEventListener('click', async () => {
@@ -1614,8 +1616,20 @@ let showingDeletedQuestions = false;
 let INSIGHTS = null, insightsFilter = 'all';
 const INSIGHT_NOTE = { easy: ['Very easy', 'Most candidates score 90% or more: it barely separates anyone.'], hard: ['Very hard', 'Most candidates score 20% or less: check the wording and the marking.'], flat: ['Doesn\'t separate', 'Its score hardly moves with the rest of the test: strong and weak candidates do about as well.'], few: ['Few answers', 'Fewer than 5 graded answers so far.'] };
 const pct = (v) => (v == null ? '—' : `${Math.round(v * 100)}%`);
+// Candidates' 1–5 ratings of the test and their comments (lib/rating.ts).
+async function refreshRatings() {
+  const el = $('ratings-body'); if (!el) return;
+  let r;
+  try { r = await api('/api/admin/ratings'); } catch (e) { el.innerHTML = `<p class="muted" style="margin:0">${escapeHtml(e.message)}</p>`; return; }
+  if (!r.count) { el.innerHTML = '<p class="muted" style="margin:0">No ratings yet. After submitting, candidates can rate the test from 1 to 5 and leave a comment.</p>'; return; }
+  const max = Math.max(...r.byStars, 1);
+  el.innerHTML = `<div class="rate-sum"><div class="rate-avg"><span class="n">${escapeHtml(String(r.average))}</span><span class="muted"> / 5 from ${r.count} candidate${r.count === 1 ? '' : 's'}</span></div>
+    <div class="rate-bars">${[5, 4, 3, 2, 1].map((s) => `<div class="rb"><span>${s}★</span><span class="bar"><span style="width:${Math.round((r.byStars[s - 1] / max) * 100)}%"></span></span><span class="tnum">${r.byStars[s - 1]}</span></div>`).join('')}</div></div>
+    ${r.recent.filter((x) => x.comment).length ? `<ul class="rate-comments">${r.recent.filter((x) => x.comment).slice(0, 20).map((x) => `<li><span class="pill muted">${'★'.repeat(x.stars)}</span> ${escapeHtml(x.comment)} <span class="muted">· ${escapeHtml(x.name || 'deleted')}${x.college ? `, ${escapeHtml(x.college)}` : ''}</span></li>`).join('')}</ul>` : '<p class="muted" style="margin:8px 0 0">No comments yet.</p>'}`;
+}
 async function refreshInsights() {
   const tb = document.querySelector('#insights-table tbody'); if (!tb) return;
+  refreshRatings().catch(() => {});
   try { INSIGHTS = await api('/api/admin/insights'); }
   catch (e) { tb.innerHTML = `<tr><td colspan="8" class="empty">Could not load the insights: ${escapeHtml(e.message)}</td></tr>`; return; }
   renderInsights();
