@@ -15,6 +15,7 @@ import { startPart, heartbeat, markSubmitted, logTabSwitch, durationSeconds } fr
 import { isDocs } from '../lib/team';
 import { notOpenMessage, extraPctOf } from '../lib/schedule';
 import { rateToken } from '../lib/rating';
+import { ensureReplayCol, cleanReplay, APPEND_REPLAY } from '../lib/replay';
 import { handleDocsCandidateRoute, ensureDocsAttemptCols, maxPauseSeconds, testIsOpen, testWindow, candidateStage, sittingStatus, sittingRefused, bindSitting, publicAttempt } from './candidate-docs';
 
 /**
@@ -275,12 +276,13 @@ export async function handleCandidateRoute(
   }
 
   if (path === '/api/candidate/part1/answer' && request.method === 'POST') {
-    const body = await request.json<{ questionId?: unknown; answerText?: unknown; lang?: unknown }>().catch(() => ({} as { questionId?: unknown; answerText?: unknown; lang?: unknown }));
+    const body = await request.json<{ questionId?: unknown; answerText?: unknown; lang?: unknown; replay?: unknown }>().catch(() => ({} as { questionId?: unknown; answerText?: unknown; lang?: unknown; replay?: unknown }));
     const questionId = body.questionId;
     if (typeof questionId !== 'string' || !questionId || questionId.length > 64) return json({ error: 'questionId required' }, { status: 400 });
     // Ownership: the question must actually be assigned to this candidate.
     await ensureMcqCols(env);
     await ensureCodeLangCol(env);
+    await ensureReplayCol(env);
     const owned = await env.DB.prepare('SELECT qb.word_limit, qb.category, qb.options_json FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id WHERE pa.candidate_id = ? AND pa.question_id = ?')
       .bind(candidate.id, questionId)
       .first<{ word_limit: number | null; category: string; options_json: string | null }>();
@@ -293,16 +295,17 @@ export async function handleCandidateRoute(
     // time. The condition is inside the INSERT, so a request already in flight when
     // the test closed can't slip in.
     const r = await env.DB.prepare(
-      `INSERT INTO part1_answers (candidate_id, question_id, answer_text, code_lang)
-       SELECT ?, ?, ?, ? WHERE EXISTS (
-         SELECT 1 FROM attempts WHERE candidate_id = ? AND part1_started_at IS NOT NULL AND part1_submitted_at IS NULL
-           AND (part1_deadline_at IS NULL OR part1_deadline_at > ?))
+      `INSERT INTO part1_answers (candidate_id, question_id, answer_text, code_lang, replay)
+       SELECT ?2, ?3, ?4, ?5, NULLIF(?1, '') WHERE EXISTS (
+         SELECT 1 FROM attempts WHERE candidate_id = ?2 AND part1_started_at IS NOT NULL AND part1_submitted_at IS NULL
+           AND (part1_deadline_at IS NULL OR part1_deadline_at > ?6))
        ON CONFLICT (candidate_id, question_id)
        DO UPDATE SET answer_text = excluded.answer_text, code_lang = COALESCE(excluded.code_lang, code_lang), updated_at = datetime('now'),
-         ai_score = NULL, ai_reasoning = NULL, deductions = NULL, scored_at = NULL`
+         ai_score = NULL, ai_reasoning = NULL, deductions = NULL, scored_at = NULL, ${APPEND_REPLAY}`
     )
       // The language the candidate chose: DSA answers only (Python and SQL questions have theirs).
-      .bind(candidate.id, questionId, text, owned.category === 'dsa' ? cleanCodeLang(body.lang) : null, candidate.id, new Date().toISOString())
+      // ?1: this save's typing-replay edits (lib/replay.ts), appended to the answer's.
+      .bind(cleanReplay(body.replay), candidate.id, questionId, text, owned.category === 'dsa' ? cleanCodeLang(body.lang) : null, new Date().toISOString())
       .run();
     if (!r.meta?.changes) return json({ error: 'Your assessment is not running, so this answer was not saved.', closed: true }, { status: 409 });
     // A save also moves the clock (as on the writers site), so a page that stops

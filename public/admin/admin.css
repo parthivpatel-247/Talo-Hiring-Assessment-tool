@@ -912,3 +912,10 @@ body.signin-2step #twostep-block { display: block !important; }
 .pyquality { margin: 6px 0 8px; font-size: 13px; }
 .pyquality summary { cursor: pointer; }
 .pyquality ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+.replay-bar { display: flex; gap: 10px; align-items: center; }
+.replay-bar input[type=range] { flex: 1; }
+.replay-marks { position: relative; height: 6px; margin: 0 0 6px 70px; }
+.replay-marks span { position: absolute; top: 0; width: 3px; height: 6px; background: var(--danger); border-radius: 2px; }
+.replay-text { max-height: 340px; overflow: auto; }
+.replay-text mark { background: color-mix(in srgb, var(--danger) 25%, transparent); color: inherit; }
+.rbig { color: var(--danger); font-weight: 600; }

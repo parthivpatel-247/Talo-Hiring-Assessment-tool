@@ -180,6 +180,13 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   `npx wrangler d1 execute <database> --remote --command "DELETE FROM admin_totp WHERE user_id = (SELECT id FROM admin_users WHERE email = 'name@company.com')"`.
   Changing `SESSION_SECRET` also makes every stored secret unreadable, so everyone with
   two-step on has to set it up again (a manager turns it off for them first).
+- **Typing replay** (Support, Part 1, staff): the test page samples each answer every
+  2 seconds and records one edit when it changed (where, how much was replaced, the new
+  text). Edits ride along with the usual 15-second autosave, so there are no extra
+  requests or rows: they are appended to the answer (`part1_answers.replay`, up to
+  200 KB) and go when the answer goes. **Typing replay** on the answer rebuilds it edit
+  by edit (slider and Play, time since the part started); an edit that adds over 80
+  characters at once is marked, since Part 1 blocks pasting. Code: `src/lib/replay.ts`.
 - **Panel report** (both teams, staff): **Panel report** next to a candidate's name
   opens one printable page for the interview panel, with status, total, resume skills,
   booked interview time, marks per question (with hidden tests and code quality),

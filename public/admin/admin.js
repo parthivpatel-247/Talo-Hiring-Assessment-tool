@@ -2970,6 +2970,69 @@ if ($('feedback-all-btn')) $('feedback-all-btn').addEventListener('click', async
   finally { btn.disabled = false; }
 });
 
+// Typing replay (lib/replay.ts): rebuilds the answer edit by edit, with a slider and Play.
+// Edits that add a lot of text at once (more than 80 characters) are marked: Part 1
+// blocks pasting, so they usually mean something worth a look.
+function replaySteps(text, answer) {
+  const seen = new Set(), edits = [];
+  for (const line of String(text || '').split('\n')) {
+    if (!line) continue;
+    let e; try { e = JSON.parse(line); } catch { continue; }
+    const k = `${e[0]}:${e[1]}`; if (seen.has(k)) continue; seen.add(k);
+    edits.push({ page: e[0], t: Number(e[2]) || 0, s: e[3], d: e[4], ins: String(e[5] || '') });
+  }
+  const pages = [...new Set(edits.map((x) => x.page))];
+  let cur = '';
+  const steps = [{ text: '', t: 0, page: 0, big: false }];
+  for (const x of edits) {
+    const s = Math.min(Math.max(0, x.s), cur.length);
+    cur = cur.slice(0, s) + x.ins + cur.slice(Math.min(cur.length, s + x.d));
+    steps.push({ text: cur, t: x.t, page: pages.indexOf(x.page), big: x.ins.length > 80, s, n: x.ins.length });
+  }
+  return { steps, pages: pages.length, matches: cur === String(answer || ''), big: steps.filter((x) => x.big).length };
+}
+document.addEventListener('click', async (ev) => {
+  const b = ev.target.closest('[data-replay]'); if (!b || !CURRENT_DETAIL) return;
+  const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.replay)]; const out = $(`replay-${b.dataset.replay}`);
+  if (!a || !out) return;
+  if (out.dataset.open) { out.innerHTML = ''; delete out.dataset.open; b.textContent = 'Typing replay'; return; }
+  b.disabled = true;
+  try {
+    const r = await api(`/api/admin/candidates/${encodeURIComponent(CURRENT_DETAIL.candidate.id)}/replay?q=${encodeURIComponent(a.question_id)}`);
+    const R = replaySteps(r.replay, r.answer);
+    const last = R.steps.length - 1;
+    const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    out.dataset.open = '1'; b.textContent = 'Close replay';
+    out.innerHTML = `<div class="replay">
+      <div class="replay-bar"><button class="secondary sm" type="button" data-rplay>Play</button>
+        <input type="range" min="0" max="${last}" value="${last}" data-rpos aria-label="Replay position" />
+        <span class="muted" data-rlabel></span></div>
+      <p class="muted" style="font-size:12px;margin:4px 0">${last} edit${last === 1 ? '' : 's'}${R.pages > 1 ? ` over ${R.pages} page loads` : ''}${R.big ? ` · <span class="rbig">${R.big} large insert${R.big === 1 ? '' : 's'}</span> (over 80 characters at once, marked on the slider)` : ''} · ${R.matches ? 'ends with the saved answer' : 'partial: the end differs from the saved answer (some edits were not recorded)'}</p>
+      <div class="replay-marks">${R.steps.map((x, i) => (x.big ? `<span style="left:${(i / Math.max(1, last)) * 100}%"></span>` : '')).join('')}</div>
+      <pre class="softpre replay-text" data-rtext></pre></div>`;
+    const pos = out.querySelector('[data-rpos]'), txt = out.querySelector('[data-rtext]'), lab = out.querySelector('[data-rlabel]'), play = out.querySelector('[data-rplay]');
+    const show = (i) => {
+      const st = R.steps[i];
+      txt.innerHTML = st.big ? `${escapeHtml(st.text.slice(0, st.s))}<mark>${escapeHtml(st.text.slice(st.s, st.s + st.n))}</mark>${escapeHtml(st.text.slice(st.s + st.n))}` : escapeHtml(st.text) || '<span class="muted">(empty)</span>';
+      lab.textContent = `edit ${i} of ${last} · ${mmss(st.t)}${R.pages > 1 ? ` (page load ${st.page + 1})` : ''}`;
+    };
+    let timer = null;
+    pos.addEventListener('input', () => show(Number(pos.value)));
+    play.addEventListener('click', () => {
+      if (timer) { clearInterval(timer); timer = null; play.textContent = 'Play'; return; }
+      if (Number(pos.value) >= last) pos.value = 0;
+      play.textContent = 'Pause';
+      timer = setInterval(() => {
+        if (!document.body.contains(pos)) { clearInterval(timer); return; }
+        const n = Number(pos.value) + 1; pos.value = n; show(n);
+        if (n >= last) { clearInterval(timer); timer = null; play.textContent = 'Play'; }
+      }, 150);
+    });
+    show(last);
+  } catch (err) { out.innerHTML = `<div class="notice warn">${escapeHtml(err.message)}</div>`; }
+  finally { b.disabled = false; }
+});
+
 // Panel report: one printable page per candidate for the interview panel (staff only),
 // built here from the candidate's page data and printed or saved as PDF by the browser.
 function panelReportHtml(d) {
@@ -3186,6 +3249,7 @@ async function showDetail(id) {
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       ${answerPre(a, part)}
       ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
+      ${!IS_DOCS && part === 'part1' && Number(a.replay_size) > 0 ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-replay="${i}">Typing replay</button><div class="sqlcheck-out" id="replay-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && jsCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-jsrun="${i}">Run the tests (JavaScript)</button><div class="sqlcheck-out" id="jsout-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}

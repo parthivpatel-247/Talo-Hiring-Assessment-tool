@@ -735,6 +735,27 @@ function makePart(part) {
 
   const lastSaved = {};
   const inFlight = {}; // questionId -> the save request currently being sent
+  // Typing replay (Support Part 1; src/lib/replay.ts): every 2 s, if the answer changed,
+  // record one edit (where, how much was replaced, the new text). Unsent edits go with
+  // the next autosave of that question; nothing is sent on its own.
+  const REPLAY_ON = !IS_DOCS && part === 'part1';
+  const replayPage = Math.random().toString(36).slice(2, 8) || 'p';
+  const replay = {}; // questionId -> { last, seq, pending: [edit lines] }
+  let replayT0 = 0;
+  function sampleReplay() {
+    const q = current(); if (!q || !REPLAY_ON) return;
+    const r = replay[q.id] || (replay[q.id] = { last: lastSaved[q.id] ?? null, seq: 0, pending: [] });
+    const val = state.answers[q.id] || '';
+    if (r.last === null) { r.last = val; return; } // the text it started from
+    if (val === r.last || r.seq >= 1500) return;
+    let s = 0; const a = r.last, b = val;
+    while (s < a.length && s < b.length && a[s] === b[s]) s++;
+    let ea = a.length, eb = b.length;
+    while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+    const t = replayT0 ? Math.round((Date.now() - replayT0) / 100) / 10 : 0;
+    r.pending.push(JSON.stringify([replayPage, ++r.seq, t, s, ea - s, b.slice(s, eb)]));
+    r.last = val;
+  }
   // Snapshot the current answer to the server. Overwrites the same row, so only
   // the latest version is ever kept. Called on a 15s timer, on question switch,
   // and before submit. One save per question at a time: a newer save waits for the
@@ -746,12 +767,17 @@ function makePart(part) {
   }
   function saveQuestion(qid) {
     const run = async () => {
+      if (REPLAY_ON && current() && current().id === qid) sampleReplay(); // the latest edit goes with this save
       const val = state.answers[qid] || '';
       if (lastSaved[qid] === val) return true; // unchanged since the last good save
       try {
         // noRetry: never resend a stale copy later; the next autosave sends the latest.
         const lang = state.langs[qid];
-        await api(`/api/candidate/${part}/answer`, { method: 'POST', noRetry: true, body: JSON.stringify({ questionId: qid, answerText: val, ...(lang ? { lang } : {}) }) });
+        const r = replay[qid];
+        const sending = r && r.pending.length ? r.pending.slice(0, 400) : [];
+        const body = { questionId: qid, answerText: val, ...(lang ? { lang } : {}), ...(sending.length ? { replay: sending.join('\n') } : {}) };
+        await api(`/api/candidate/${part}/answer`, { method: 'POST', noRetry: true, body: JSON.stringify(body) });
+        if (sending.length) r.pending.splice(0, sending.length);
         lastSaved[qid] = val;
         savedTag.classList.add('show'); setTimeout(() => savedTag.classList.remove('show'), 1400);
         return true;
@@ -874,6 +900,7 @@ function makePart(part) {
     clearInterval(state.saveInterval);
     if (IS_DOCS) return; // writers' site: answers ride along with the clock sync
     state.saveInterval = setInterval(saveCurrent, 15000); // 15s snapshot
+    if (REPLAY_ON) { replayT0 = replayT0 || Date.now(); clearInterval(state.replayInterval); state.replayInterval = setInterval(sampleReplay, 2000); }
   }
   // Writers' site: the current answer, if it changed since the last save.
   function pendingAnswer() {
@@ -944,7 +971,7 @@ function makePart(part) {
       }
     }, HEARTBEAT_MS);
   }
-  function stop() { clearInterval(state.interval); clearInterval(state.saveInterval); clearInterval(state.tick); }
+  function stop() { clearInterval(state.interval); clearInterval(state.saveInterval); clearInterval(state.tick); clearInterval(state.replayInterval); }
 
   return { state, load, startAutosave, prefetch, startHeartbeat, stop, renderNav, saveCurrent, flushMetrics, beaconMetrics };
 }

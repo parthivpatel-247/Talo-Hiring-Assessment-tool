@@ -22,6 +22,7 @@ import { handleSimilarRoute } from './admin-similar';
 import { handleProctorRoute } from './admin-proctor';
 import { handleFeedbackAdmin } from '../lib/feedback';
 import { handleRatingsAdmin } from '../lib/rating';
+import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
@@ -808,6 +809,10 @@ export async function handleAdminRoute(
   // Two-step sign-in: your own setup, the managers' rule, and turning it off for someone. See lib/twostep.ts.
   const twoStepRes = await handleTwoStepAdmin(request, mainEnv, path, actx, () => adminWho(mainEnv, request), (a, d) => audit(env, a, null, d));
   if (twoStepRes) return twoStepRes;
+
+  // Typing replay of one answer (Support, staff). See lib/replay.ts.
+  const replayRes = await handleReplayAdmin(request, env, path);
+  if (replayRes) return replayRes;
 
   // Candidates' ratings of the test (both teams, every staff role). See lib/rating.ts.
   const ratingsRes = await handleRatingsAdmin(request, env, path);
@@ -1762,10 +1767,12 @@ export async function handleAdminRoute(
     await ensureTestInputsCol(env);
     await ensureCodeLangCol(env);
     await ensureCodeChecks(env);
+    await ensureReplayCol(env);
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
     const part1Raw = await env.DB.prepare(
       `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.code_lang, a.updated_at AS answer_version, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at,
-              cc.passed AS tests_passed, cc.total AS tests_total, cc.quality AS code_quality, cc.quality_notes AS code_quality_notes
+              cc.passed AS tests_passed, cc.total AS tests_total, cc.quality AS code_quality, cc.quality_notes AS code_quality_notes,
+              length(a.replay) AS replay_size
        FROM part1_assignments pa
        JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id

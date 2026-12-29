@@ -4,6 +4,11 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.5 · Dec 2026
+
+- **Typing replay (Support, Part 1):** see how an answer was written, edit by edit, with
+  large inserts marked. Recorded with the usual autosave: no extra requests.
+
 ## v1.11.4 · Dec 2026
 
 - **Panel report:** one printable page per candidate for the interview panel (marks,
