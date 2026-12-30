@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/site.css?v=2" />
+  <link rel="stylesheet" href="/site.css?v=3" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -160,6 +160,30 @@
       </div>
     </section>
 
+    <!-- Sign-up for other companies: shown only when company workspaces are on (src/lib/workspaces.ts) -->
+    <section class="shell section hidden" id="for-companies">
+      <div class="signup">
+        <div>
+          <h2>Use Talo for your company</h2>
+          <p class="sub">Run your own campus tests on Talo: your own address, your own staff accounts, and your candidates kept in a database of their own.</p>
+          <p class="muted small">We review each request and email you a link to set up your workspace, usually within two working days.</p>
+        </div>
+        <form id="signup-form" class="signup-form" novalidate>
+          <label>Company <input name="company" maxlength="100" required autocomplete="organization" /></label>
+          <label>Your name <input name="name" maxlength="100" required autocomplete="name" /></label>
+          <label>Work email <input name="email" type="email" maxlength="200" required autocomplete="email" /></label>
+          <label>Address (optional) <input name="slug" maxlength="32" pattern="[a-z][a-z0-9-]{1,30}[a-z0-9]" autocapitalize="off" placeholder="e.g. acme" /></label>
+          <label>Candidates a year
+            <select name="size"><option value="">Choose</option><option>under 100</option><option>100-500</option><option>500-2000</option><option>over 2000</option></select>
+          </label>
+          <label class="wide">Anything else <textarea name="note" maxlength="1000" rows="3"></textarea></label>
+          <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off" /></label>
+          <div class="wide signup-row"><button class="btn primary" type="submit">Request a workspace</button><span id="signup-msg" role="status" class="small"></span></div>
+          <p class="wide muted small" style="margin:0">We use these details only to reply to your request; we delete them 180 days after we decide on it.</p>
+        </form>
+      </div>
+    </section>
+
     <!-- FAQ -->
     <section class="band" id="faq">
       <div class="shell narrow">
@@ -180,6 +204,6 @@
     </div>
   </footer>
 
-  <script src="/site.js?v=1"></script>
+  <script src="/site.js?v=2"></script>
 </body>
 </html>

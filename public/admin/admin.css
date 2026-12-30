@@ -925,3 +925,17 @@ body.signin-2step #twostep-block { display: block !important; }
 .int-events { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 .int-events label { display: inline-flex; gap: 6px; align-items: center; }
 .int-once { word-break: break-all; font-size: 12.5px; }
+.pf-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.pf-steps li { color: var(--muted); }
+.pf-steps li.ok { color: var(--ink); }
+.pf-add { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
+@media (max-width: 900px) { .pf-add { grid-template-columns: 1fr; } }
+.pf-meter { display: inline-block; width: 64px; height: 6px; border-radius: 3px; background: var(--border); vertical-align: middle; overflow: hidden; }
+.pf-meter > span { display: block; height: 100%; background: var(--accent); }
+.pf-meter.hot > span { background: var(--danger); }
+.pf-limits { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding: 6px 0; font-size: 13px; }
+.pf-limits label { display: grid; gap: 4px; }
+.pf-limits input { width: 130px; }
+tr.pf-sub td { padding-top: 0; border-top: 0; }
+.pf-slug-in { width: 120px; padding: 4px 8px; font-size: 13px; }
+.pf-use { white-space: nowrap; }

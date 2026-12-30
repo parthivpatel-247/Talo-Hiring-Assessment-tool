@@ -80,6 +80,12 @@ DATA_RETENTION_DAYS = "15"
 # Live interviews (Support): days after the last activity on a candidate before their
 # data is deleted; a manager can tick Keep on a candidate (src/lib/live-retention.ts).
 LIVE_RETENTION_DAYS = "180"
+# Company workspaces (docs/WORKSPACES.md): switched on. They go live only once
+# WORKSPACE_BASE_DOMAIN names the domain whose subdomains are companies (e.g. "talo.app"),
+# with a wildcard route *.<domain>/* and DNS record; until then nothing changes.
+# Hevo's owner manages companies in admin → Platform.
+WORKSPACES_ENABLED = "true"
+WORKSPACE_BASE_DOMAIN = ""
 # Per-student question mix for the single part (total = 5): 2 SQL + 1 Python + 1 DSA + 1 Scenario.
 SQL_QUESTIONS_PER_STUDENT = "2"
 PYTHON_QUESTIONS_PER_STUDENT = "1"
@@ -220,6 +226,8 @@ PART2_DURATION_MINUTES = "15"
 PART3_DURATION_MINUTES = "15"
 DATA_RETENTION_DAYS = "15"
 LIVE_RETENTION_DAYS = "180"
+WORKSPACES_ENABLED = "true"
+WORKSPACE_BASE_DOMAIN = ""
 SQL_QUESTIONS_PER_STUDENT = "2"
 PYTHON_QUESTIONS_PER_STUDENT = "1"
 DSA_QUESTIONS_PER_STUDENT = "1"

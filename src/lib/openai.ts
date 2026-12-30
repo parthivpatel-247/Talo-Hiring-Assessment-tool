@@ -1,4 +1,5 @@
 import type { Env, ParsedResume, GradeResult } from '../types';
+import { takeSharedAiCall } from './workspace-limits';
 
 /**
  * All OpenAI calls live here, imported only by Worker code — the API key never
@@ -31,6 +32,7 @@ function apiBase(env: Env): string {
 async function chatJson<T>(env: Env, system: string, user: string, temperature = 0.3, seed?: number): Promise<T> {
   // A company workspace without its own key (src/lib/workspace-settings.ts) has none.
   if (!env.OPENAI_API_KEY) throw new Error('No OpenAI API key is set: a manager can add one in Workspace settings.');
+  await takeSharedAiCall(env); // a company on Hevo's shared key: its monthly allowance (lib/workspace-limits.ts)
   const model = env.OPENAI_MODEL || DEFAULT_MODEL;
   let lastError = '';
   let includeSeed = seed !== undefined; // dropped automatically if the API rejects it

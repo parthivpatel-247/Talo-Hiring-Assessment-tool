@@ -101,6 +101,9 @@ and clears old counters nightly.
   PDF, skills and Talo marks. It sends back the interview's status, score, verdict and a
   link to its report, kept with the candidate in Talo. The tool keeps its own copy under
   its own rules (`docs/INTERVIEW-TOOL-API.md`).
+- **Workspace sign-up requests** (product page): a company contact's name, work email,
+  company and note, kept in Hevo's main database to reply to the request, and deleted
+  180 days after it is approved or declined.
 - **API and webhooks** (`docs/API.md`): a manager-created API key can read candidates'
   names, emails, colleges, status, stage, marks by section and interview time, never
   answers or keys. Webhooks send only the candidate id and the event; queued events are

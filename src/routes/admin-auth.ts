@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { staffLimitError } from '../lib/workspace-limits';
 import {
   clearAdminSession, clearOAuthCookie, createAdminSession, createOAuthCookie, hashPassword, json, readOAuthCookie,
   revokeUserSessions, timingSafeEqual, verifyPassword, withCookie, adminWho, type AdminRole,
@@ -717,6 +718,8 @@ export async function handleSigninManagerRoute(request: Request, env: Env, path:
       return json({ error: 'That email is a config sign-in for this site; it does not need an invite.' }, { status: 400 });
     }
     if (await alreadyHasAccess(env, email, team)) return json({ error: 'This person already has access. Change their access in the Members list.' }, { status: 409 });
+    const overStaff = await staffLimitError(env); // a company workspace's plan (lib/workspace-limits.ts)
+    if (overStaff) return json({ error: overStaff }, { status: 409 });
     const { invite, link, emailed } = await issueInvite(env, request, email, r, team);
     await deps.audit(tenv, 'invite_create', null, `${email} as ${ROLE_TEXT[r]}${emailed ? ' (emailed)' : ''}`);
     return json({ ok: true, invite: publicInvite(invite, nowIso), link, emailed });

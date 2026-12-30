@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { limitsOf, workspaceUsage } from './workspace-limits';
 import { json } from './auth';
 import { ensureOnce } from './db';
 
@@ -79,6 +80,7 @@ export async function applyWorkspaceSettings(env: Env): Promise<Env> {
   const out: Record<string, unknown> = { ...env };
   if (p.openaiKey) out.OPENAI_API_KEY = p.openaiKey;
   else if (String(env.WORKSPACE_SHARED_AI || '').toLowerCase() !== 'true') delete out.OPENAI_API_KEY;
+  else out.WORKSPACE_AI_SHARED = 'true'; // counted against the company's monthly AI allowance
   if (p.email) { out.EMAIL_PROVIDER = p.email.provider; out.EMAIL_FROM = p.email.from; out.EMAIL_API_KEY = p.email.key; }
   return out as unknown as Env;
 }
@@ -118,6 +120,8 @@ export async function handleWorkspaceSettingsRoute(
       ai: { own: !!p.openaiKey, last4: last4(p.openaiKey), shared: !p.openaiKey && String(env.WORKSPACE_SHARED_AI || '').toLowerCase() === 'true' },
       email: p.email ? { provider: p.email.provider, from: p.email.from, keyLast4: last4(p.email.key) } : null,
       logo: p.logo,
+      limits: limitsOf(env),
+      usage: await workspaceUsage(env).catch(() => null),
     });
   }
   if (request.method !== 'PUT') return null;

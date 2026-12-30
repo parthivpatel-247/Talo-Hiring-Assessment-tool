@@ -3,6 +3,7 @@ const $ = (id) => document.getElementById(id);
 /* ---- Icons (inline, stroke-based) ---- */
 const IC = {
   grid: '<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  building: '<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M2 21h20M8 8h3M8 12h3M8 16h3"/>',
   funnel: '<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
@@ -166,6 +167,7 @@ const VIEWS = {
   live: { title: 'Live interviews', sub: 'Associate and Senior CXE: candidates, hiring roles, cases and AI prompts' },
   access: { title: 'Access', sub: 'People, roles, invites and sign-in' },
   activity: { title: 'Activity log', sub: 'Recent admin actions' },
+  platform: { title: 'Platform', sub: 'Company workspaces, sign-ups and limits' },
 };
 document.querySelectorAll('.nav-item').forEach((it) => {
   const icon = it.dataset.icon;
@@ -186,6 +188,7 @@ function showView(name) {
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
   if (switching && name === 'funnel') refreshFunnel().catch((e) => { $('funnel-body').innerHTML = `<div class="notice warn">${escapeHtml(e.message)}</div>`; });
   if (switching && name === 'live' && window.TaloLive) window.TaloLive.load();
+  if (switching && name === 'platform' && window.TaloPlatform) window.TaloPlatform.load();
   if (window.TaloRoom) window.TaloRoom.visible(name === 'room');
   const meta = VIEWS[name] || VIEWS.overview;
   $('page-title').textContent = meta.title;
@@ -257,6 +260,7 @@ async function loadConfig({ preserveEdits = false } = {}) {
     CURRENT_TEAM = cfg.teamId || (cfg.team === 'docs' ? 'writers' : 'support');
     MY_USER_ID = cfg.userId || null;
     MY_OWNER = !!cfg.owner;
+    if ($('nav-platform')) $('nav-platform').classList.toggle('hidden', !cfg.platform);
     TEAM_ROLE = cfg.teamRole || (cfg.role === 'manager' ? 'manager' : 'member');
   } catch { ROLE = 'manager'; COLLEGES = []; }
   IS_MANAGER = ROLE === 'manager';
@@ -1738,6 +1742,12 @@ async function loadWorkspaceSettings() {
   $('ws-mail-from').value = r.email ? r.email.from : '';
   $('ws-mail-state').textContent = r.email ? `Key set (${r.email.keyLast4}).` : 'No sender: Talo sends no emails for you yet.';
   $('ws-logo-preview').innerHTML = r.logo ? `<img src="${escapeHtml(r.logo)}" alt="Logo" class="ws-logo-big" />` : '';
+  // The plan's limits and this month's use (src/lib/workspace-limits.ts).
+  if (r.limits && r.usage) {
+    const parts = [`${num(r.usage.candidatesThisMonth)} of ${num(r.limits.candidatesPerMonth)} new candidates this month`, `${num(r.usage.staff)} of ${num(r.limits.staff)} staff (with pending invites)`];
+    if (r.ai.shared) parts.push(`${num(r.usage.aiCallsThisMonth)} of ${num(r.limits.aiCallsPerMonth)} AI calls on Talo's shared key`);
+    $('ws-usage').textContent = `Your plan: ${parts.join(' · ')}. Ask Talo to raise a limit.`;
+  }
 }
 async function saveWorkspace(body, done) {
   try { await api('/api/admin/workspace-settings', { method: 'PUT', body: JSON.stringify(body) }); setNotice('ws-status', done, 'ok'); await loadWorkspaceSettings(); }

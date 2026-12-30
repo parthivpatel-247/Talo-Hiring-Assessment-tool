@@ -126,12 +126,15 @@ down and deleted (see `docs/WRITERS-MERGE.md`). How the two teams share one Work
   by college, with a CSV. Counts are cumulative and use the stage history, so a
   candidate rejected after an interview still counts as interviewed. Two queries
   however many candidates. Code: `src/routes/admin-funnel.ts`.
-- **Company workspaces** (outside companies, **off** unless `WORKSPACES_ENABLED = "true"`):
+- **Company workspaces** (outside companies; switched on, **live once `WORKSPACE_BASE_DOMAIN` is set**):
   each company gets its own D1 database (bound as `DB_CO_<NAME>`) and host
   (`<slug>.<WORKSPACE_BASE_DOMAIN>`); a request on that host runs entirely in the
   company's database, with Hevo's own logins, email sender, Google sign-in, Writers and
   interview tool removed. Hevo's platform admin registers companies and invites their
-  first manager through `/api/platform/*` (`PLATFORM_KEY`). Each company sets its own
+  first manager on the **Platform** page (owner only) or through `/api/platform/*`
+  (`PLATFORM_KEY`). Companies can ask from the product page; approving one gives it the
+  next free database from a pool and invites its first manager. Each company has limits
+  (new candidates a month, staff, AI calls on Hevo's shared key; `src/lib/workspace-limits.ts`). Each company sets its own
   OpenAI key, email sender and logo (Workspace settings; keys encrypted in its database,
   `src/lib/workspace-settings.ts`), and its host opens on sign-in. Design, limits and steps:
   `docs/WORKSPACES.md`. Code: `src/lib/workspaces.ts`.

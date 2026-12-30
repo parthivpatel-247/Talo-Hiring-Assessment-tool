@@ -24,6 +24,8 @@ import { handleFeedbackAdmin } from '../lib/feedback';
 import { handleRatingsAdmin } from '../lib/rating';
 import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
 import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
+import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
+import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
 import { handleBulkRoute } from './admin-bulk';
@@ -559,6 +561,18 @@ export async function handleAdminRoute(
     };
   };
 
+  // Company workspaces: Hevo's Platform page (site owner, Hevo's host). See lib/workspaces.ts.
+  // The owner: on a two-team site, actx.owner; on a one-team site, the main manager account.
+  const platformOwner = async () => {
+    if (actx.owner) return true;
+    if (multi || env.WORKSPACE_SLUG || !actx.userId || actx.role !== 'manager') return false;
+    const main = String(env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const u = main ? await authDb(env).prepare('SELECT email FROM admin_users WHERE id = ?').bind(actx.userId).first<{ email: string | null }>().catch(() => null) : null;
+    return !!u && (u.email || '').trim().toLowerCase() === main;
+  };
+  const platformRes = path.startsWith('/api/admin/platform/') ? await handlePlatformAdmin(request, mainEnv, path, await platformOwner(), () => adminWho(mainEnv, request)) : null;
+  if (platformRes) return platformRes;
+
   // Switch the team this browser works in (any team the person belongs to).
   if (path === '/api/admin/team' && request.method === 'POST') {
     const b = await request.json<{ team?: unknown }>().catch(() => ({} as { team?: unknown }));
@@ -621,6 +635,8 @@ export async function handleAdminRoute(
   if (path === '/api/admin/members' && request.method === 'POST') {
     if (role !== 'manager') return json({ error: 'Manager access required.' }, { status: 403 });
     await ensureAuthSchema(env);
+    const overStaff = await staffLimitError(env); // a company workspace's plan
+    if (overStaff) return json({ error: overStaff }, { status: 409 });
     const b = await request.json<{ name?: string; username?: string; email?: string; password?: string; role?: string }>().catch(() => ({} as any));
     // "username" column stores the display NAME; panel members sign in with EMAIL.
     const name = (b.name || b.username || '').trim();
@@ -913,7 +929,7 @@ export async function handleAdminRoute(
   // Who am I + college list — used by the frontend to tailor the UI (both roles).
   if (path === '/api/admin/config' && request.method === 'GET') {
     if (isDocs(env)) {
-      return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), testWindow: await testWindow(env), features: await getFeatures(env), featureLimits: FEATURE_LIMITS, signin: signinInfo(env), ...(await teamInfo(actx)), ...(await docsAdminConfig(env)) });
+      return json({ role, colleges: await getColleges(env), signinPauses: await activePauses(env), startOpen: await testIsOpen(env), testWindow: await testWindow(env), features: await getFeatures(env), featureLimits: FEATURE_LIMITS, signin: signinInfo(env), platform: platformAllowed(mainEnv, await platformOwner()), ...(await teamInfo(actx)), ...(await docsAdminConfig(env)) });
     }
     const brand = await workspaceBrand(env);
     return json({
@@ -931,6 +947,7 @@ export async function handleAdminRoute(
       featureLimits: FEATURE_LIMITS,
       part2Pool: await supportPart2Pool(env),
       signin: signinInfo(env),
+      platform: platformAllowed(mainEnv, await platformOwner()),
       ...(await teamInfo(actx)),
     });
   }
@@ -1114,6 +1131,11 @@ export async function handleAdminRoute(
       if (!named || !magic) skipped.push({ filename: f.name || '(unnamed)', reason: 'not a PDF' });
       else if (f.size > MAX_RESUME_BYTES) skipped.push({ filename: f.name, reason: 'larger than 5 MB' });
       else pdfs.push(f);
+    }
+    // A company workspace: its monthly candidate allowance (lib/workspace-limits.ts).
+    const room = await candidateRoom(env);
+    if (pdfs.length > room) {
+      for (const f of pdfs.splice(room)) skipped.push({ filename: f.name, reason: "over this workspace's monthly candidate limit" });
     }
 
     // Store the files CONCURRENTLY (bounded) instead of one-after-another —

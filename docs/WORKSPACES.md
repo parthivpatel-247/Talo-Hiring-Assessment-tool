@@ -1,8 +1,8 @@
 # Company workspaces (outside companies): design
 
-Status: **built, switched off.** Nothing changes for Hevo until `WORKSPACES_ENABLED` is
-`"true"`. This page is the design, what is built, what isn't yet, and the steps to add
-a company.
+Status: **switched on** (`WORKSPACES_ENABLED = "true"` since v1.11.9), **live once a
+domain is set**: until `WORKSPACE_BASE_DOMAIN` names a domain, nothing changes for Hevo.
+This page is the design, what is built, what isn't yet, and the steps to add a company.
 
 ## The model
 
@@ -45,42 +45,87 @@ a company.
    invite links.
 5. The nightly clean-up runs the same retention in every active company's database.
 
-## Adding a company (Hevo's platform admin)
+## Adding a company
+
+Hevo's owner (the main manager account, `ADMIN_EMAIL`) does this in **admin → Platform**.
+Nobody else sees that page, and it doesn't exist on a company's own host.
+
+### 1. Keep a pool of company databases ready (once per database)
+
+A binding can't be added while the Worker runs, so databases are made ahead of time.
+Each one waits, unused, until a company is given it.
 
 ```bash
-# 1. Its database
-npx wrangler d1 create talo-co-acme
-
-# 2. Bind it in wrangler.toml (top level, next to DB):
-#    [[d1_databases]]
-#    binding = "DB_CO_ACME"
-#    database_name = "talo-co-acme"
-#    database_id = "<id from step 1>"
-#    migrations_dir = "migrations"
-
-# 3. Talo's tables, then deploy
-npx wrangler d1 migrations apply talo-co-acme --remote
+npx wrangler d1 create talo-co-1
+# In wrangler.toml, top level next to DB:
+#   [[d1_databases]]
+#   binding = "DB_CO_1"
+#   database_name = "talo-co-1"
+#   database_id = "<id from the command above>"
+#   migrations_dir = "migrations"
+npx wrangler d1 migrations apply talo-co-1 --remote
 npx wrangler deploy
-
-# 4. Register it and invite its first manager (PLATFORM_KEY is a secret, 24+ characters)
-curl -X POST https://<hevo talo host>/api/platform/workspaces \
-  -H "Authorization: Bearer $PLATFORM_KEY" -H "Content-Type: application/json" \
-  -d '{"slug":"acme","name":"Acme Corp","binding":"DB_CO_ACME"}'
-curl -X POST https://<hevo talo host>/api/platform/workspaces/acme/owner-invite \
-  -H "Authorization: Bearer $PLATFORM_KEY" -H "Content-Type: application/json" \
-  -d '{"email":"hr@acme.com"}'
-# → a one-use link to https://acme.<base>/admin/#invite=…; send it to the company
 ```
 
-To pause a company: `POST /api/platform/workspaces/acme/status {"status":"suspended"}`.
-`GET /api/platform/workspaces` lists them with whether each database is bound.
+The Platform page lists every `DB_CO_*` database that no company uses yet ("free").
+
+### 2. A company asks, or you add it
+
+- **Sign-up:** the product page shows **Use Talo for your company** (only while
+  workspaces are on). A request has the company, a contact name and work email, an
+  address name they'd like (`acme` → `acme.<domain>`), how many candidates a year, and a
+  note. It waits on the Platform page; Hevo's owner gets an email if Talo's sender is set
+  up. A hidden form field stops simple bots, the same email can't queue twice, and at
+  most 100 requests wait at once.
+- **Approve** gives the company the first free database, creates its workspace with the
+  default limits, and emails the contact a one-use invite to become its first manager
+  (the link is also shown, to copy, in case email isn't set up). You can change the
+  address name before approving. **Decline** sends nothing.
+- **Add a company yourself:** name, address name and the first manager's email.
+
+Decided requests are deleted after 180 days.
+
+### 3. Run it
+
+On the Platform page, each company shows this month's use against its limits:
+
+| Limit | Default | Counted |
+|---|---|---|
+| New candidates a month | 500 | resumes uploaded this calendar month (UTC); extra files in an upload are skipped with a reason |
+| Staff | 15 | accounts plus pending invites; a new invite or account over the limit is refused |
+| Shared AI calls a month | 2,000 | only when the company uses Hevo's key (`WORKSPACE_SHARED_AI = "true"`); with its own key there is no limit |
+
+- **Limits** changes them (within a minute).
+- **Invite a manager** sends another one-use manager invite.
+- **Pause** refuses the company's staff and candidates until **Resume**; nothing is deleted.
+
+The company's managers see their own use and limits under Workspace settings.
+Every Platform action is in Hevo's Activity log.
+
+### The same, with a key (scripts)
+
+The bearer-key API does the same as the page, on Hevo's own host, with
+`Authorization: Bearer $PLATFORM_KEY` (a secret, 24+ characters):
+
+```bash
+curl https://<hevo talo host>/api/platform/workspaces -H "Authorization: Bearer $PLATFORM_KEY"
+curl -X POST https://<hevo talo host>/api/platform/workspaces \
+  -H "Authorization: Bearer $PLATFORM_KEY" -H "Content-Type: application/json" \
+  -d '{"slug":"acme","name":"Acme Corp","contactEmail":"hr@acme.com"}'      # binding: the first free one
+curl -X POST https://<hevo talo host>/api/platform/workspaces/acme/owner-invite \
+  -H "Authorization: Bearer $PLATFORM_KEY" -H "Content-Type: application/json" \
+  -d '{"email":"hr@acme.com","send":true}'
+```
+
+Also: `POST /workspaces/:slug/status {"status":"suspended"}`, `PUT /workspaces/:slug/limits
+{"limits":{"candidatesPerMonth":300}}`, `POST /requests/:id/approve` and `/decline`.
 
 ### Turning it on (once)
 
-- **Settings in `wrangler.toml` `[vars]`:** `WORKSPACES_ENABLED = "true"` and
-  `WORKSPACE_BASE_DOMAIN = "talo.app"` (your domain). Run
+- **Settings in `wrangler.toml` `[vars]`:** `WORKSPACES_ENABLED = "true"` (already set)
+  and `WORKSPACE_BASE_DOMAIN = "talo.app"` (your domain; empty until you choose one). Run
   `node scripts/staging-config.mjs` so staging gets them too.
-- **Secret:** `npx wrangler secret put PLATFORM_KEY`.
+- **Secret (only for the scripts API):** `npx wrangler secret put PLATFORM_KEY`.
 - **DNS:** a wildcard Worker route `*.talo.app/*` for this Worker, and a proxied
   wildcard DNS record. Custom domains don't take wildcards; routes do.
 - **The home page:** add `run_worker_first = ["/"]` under `[assets]` in `wrangler.toml`.
@@ -117,13 +162,12 @@ Source: [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
    - Terms of service and a data processing agreement (Hevo becomes a processor for
      the company's candidates).
    - A privacy notice per company.
-2. **Self-serve sign-up.** Today Hevo's platform admin creates each company. A sign-up
-   page would need the Paid plan and automation (database creation through
-   Cloudflare's API) or a pool of pre-created databases.
+2. **Fully automatic sign-up.** Sign-up requests and a pool of ready databases are
+   built (v1.11.9); a person still approves each company. Creating databases on the fly
+   needs the Paid plan and Cloudflare's API.
 3. **Several teams per company,** and Google sign-in per company host (Google needs
    each redirect URL registered).
-4. **Usage metering** per company (AI calls, candidates), if Hevo lends its AI key or
-   charges by use.
+4. **Billing.** Usage and limits are built (v1.11.9); charging for them isn't.
 
 ## A company's own settings (`src/lib/workspace-settings.ts`)
 

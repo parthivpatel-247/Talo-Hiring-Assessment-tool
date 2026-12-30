@@ -48,6 +48,8 @@ export interface Env {
   WORKSPACE_SLUG?: string; // set by Talo on a company's requests, never in wrangler.toml
   WORKSPACE_NAME?: string; // likewise: the company's name from the registry
   WORKSPACE_SHARED_AI?: string; // "true": companies without their own OpenAI key use Hevo's
+  WORKSPACE_LIMITS?: string; // set by Talo on a company's requests: its limits as JSON (src/lib/workspace-limits.ts)
+  WORKSPACE_AI_SHARED?: string; // set by Talo: "true" when this company is using Hevo's shared AI key
   COLLEGES?: string; // comma-separated college names for segregation
 
   PART1_DURATION_MINUTES: string;

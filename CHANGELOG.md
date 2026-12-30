@@ -4,6 +4,18 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.11.9 · Dec 2026
+
+- **Company workspaces switched on** (live once `WORKSPACE_BASE_DOMAIN` is set):
+  - a **Platform** page in admin for Talo's owner: companies, their use this month,
+    limits, pause/resume and manager invites;
+  - **sign-up requests** from the product page ("Use Talo for your company"), approved
+    or declined on the Platform page;
+  - a **pool of ready databases**: approving gives the company the next free one and
+    emails its first manager an invite;
+  - **limits per company**: new candidates a month, staff, and AI calls on Hevo's shared
+    key. See `docs/WORKSPACES.md`.
+
 ## v1.11.8 · Dec 2026
 
 - **API keys and webhooks (for an ATS):** managers create read-only API keys

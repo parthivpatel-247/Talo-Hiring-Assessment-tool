@@ -1,6 +1,9 @@
 import type { Env } from '../types';
 import { json } from './auth';
-import { ensureOnce } from './db';
+import { addColumnTo, ensureOnce } from './db';
+import { cleanLimits, parseLimits, workspaceUsage, type WorkspaceLimits } from './workspace-limits';
+import { sendEmail, emailConfigured, htmlEscape } from './email';
+const asHtml = (text: string) => text.split('\n\n').map((para) => `<p>${htmlEscape(para).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`).join('');
 import { createInvite, ensureSigninSchema } from './signin';
 import { applyWorkspaceSettings } from './workspace-settings';
 
@@ -31,7 +34,7 @@ const NOT_INHERITED = [
   'DB_WRITERS', 'COLLEGES', 'TEAM', 'PLATFORM_KEY',
 ];
 
-export interface WorkspaceRow { slug: string; name: string; db_binding: string; status: string }
+export interface WorkspaceRow { slug: string; name: string; db_binding: string; status: string; limits?: string | null }
 
 export function workspacesOn(env: Env): boolean {
   return String(env.WORKSPACES_ENABLED || '').toLowerCase() === 'true' && !!baseDomain(env);
@@ -59,6 +62,9 @@ export async function ensureWorkspaceTable(env: Env): Promise<void> {
          status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
          created_at TEXT NOT NULL DEFAULT (datetime('now')))`
     ).run();
+    // Added later: the company's limits (JSON) and who to contact there.
+    await addColumnTo(env.DB, 'ALTER TABLE workspaces ADD COLUMN limits TEXT');
+    await addColumnTo(env.DB, 'ALTER TABLE workspaces ADD COLUMN contact_email TEXT');
   });
 }
 
@@ -67,7 +73,7 @@ async function lookup(env: Env, slug: string): Promise<WorkspaceRow | null> {
   const hit = cache.get(slug);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.row;
   await ensureWorkspaceTable(env);
-  const row = await env.DB.prepare('SELECT slug, name, db_binding, status FROM workspaces WHERE slug = ?').bind(slug).first<WorkspaceRow>();
+  const row = await env.DB.prepare('SELECT slug, name, db_binding, status, limits FROM workspaces WHERE slug = ?').bind(slug).first<WorkspaceRow>();
   cache.set(slug, { row: row ?? null, at: Date.now() });
   return row ?? null;
 }
@@ -90,6 +96,7 @@ export function workspaceEnv(env: Env, ws: WorkspaceRow): Env | null {
   out.TEAM_ID = 'support';
   out.WORKSPACE_SLUG = ws.slug;
   out.WORKSPACE_NAME = ws.name;
+  out.WORKSPACE_LIMITS = JSON.stringify(parseLimits(ws.limits));
   // Sessions and candidate tokens signed for one company are worthless on another.
   out.SESSION_SECRET = `${env.SESSION_SECRET}::workspace::${ws.slug}`;
   return out as unknown as Env;
@@ -119,57 +126,246 @@ export async function resolveWorkspace(request: Request, env: Env): Promise<Env 
 export async function activeWorkspaceEnvs(env: Env): Promise<Env[]> {
   if (!workspacesOn(env)) return [];
   await ensureWorkspaceTable(env);
-  const rows = (await env.DB.prepare("SELECT slug, name, db_binding, status FROM workspaces WHERE status = 'active'").all<WorkspaceRow>()).results ?? [];
+  const rows = (await env.DB.prepare("SELECT slug, name, db_binding, status, limits FROM workspaces WHERE status = 'active'").all<WorkspaceRow>()).results ?? [];
   return rows.map((r) => workspaceEnv(env, r)).filter((e): e is Env => !!e);
 }
 
+/** D1 databases bound as DB_CO_* that no workspace uses yet: the pool new companies get. */
+function freeBindings(env: Env, used: Set<string>): string[] {
+  return Object.keys(env as unknown as Record<string, unknown>)
+    .filter((k) => BINDING_RE.test(k) && !used.has(k) && isD1((env as unknown as Record<string, unknown>)[k]))
+    .sort();
+}
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function cleanSlug(v: unknown): string | null {
+  const s = String(v ?? '').trim().toLowerCase();
+  return SLUG_RE.test(s) && !RESERVED_SLUGS.has(s) ? s : null;
+}
+const SLUG_HELP = 'The address name: 3–32 lowercase letters, digits or hyphens, starting with a letter (not www, admin, api, …).';
+
+/** A company's database must have Talo's tables (migrations applied) before it is used. */
+async function hasTables(db: D1Database): Promise<boolean> {
+  try { await db.prepare('SELECT COUNT(*) FROM candidates').first(); return true; } catch { return false; }
+}
+
+interface Actor { who: string; origin: string }
+
 /**
- * Hevo's platform routes, on Hevo's own host, with Authorization: Bearer PLATFORM_KEY:
- *   GET  /api/platform/workspaces                       list
- *   POST /api/platform/workspaces { slug, name, binding } register a company (its database must already be bound)
- *   POST /api/platform/workspaces/:slug/status { status: active|suspended }
- *   POST /api/platform/workspaces/:slug/owner-invite { email } → a one-use link for the company's first manager
+ * Everything Hevo's platform admin can do, shared by the Platform page (Hevo's site
+ * owner, signed in on Hevo's host: /api/admin/platform/…) and the bearer-key API
+ * (/api/platform/…). `sub` is the path after that prefix.
+ *
+ *   GET  /workspaces                          companies with usage and limits, free databases, sign-up requests
+ *   POST /workspaces { slug, name, binding?, contactEmail?, limits? }  add a company (binding: the first free database if not given)
+ *   POST /workspaces/:slug/status { status }  active | suspended
+ *   PUT  /workspaces/:slug/limits { limits }
+ *   POST /workspaces/:slug/owner-invite { email, send? }  a one-use link for the company's first manager
+ *   POST /requests/:id/approve { slug?, name?, binding?, limits? }  creates the company and emails its owner invite
+ *   POST /requests/:id/decline
  */
+async function platformAction(request: Request, env: Env, sub: string, actor: Actor): Promise<Response> {
+  await ensureWorkspaceTable(env);
+  await ensureSignupTable(env);
+  const on = workspacesOn(env);
+  const base = baseDomain(env);
+  const method = request.method;
+  const body = async () => (method === 'GET' ? {} : await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>)));
+
+  if (sub === '/workspaces' && method === 'GET') {
+    const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, limits, contact_email, created_at FROM workspaces ORDER BY created_at').all<WorkspaceRow & { contact_email: string | null; created_at: string }>()).results ?? [];
+    const used = new Set(rows.map((r) => r.db_binding));
+    const workspaces = await Promise.all(rows.map(async (r) => {
+      const wenv = workspaceEnv(env, r);
+      let usage = null;
+      if (wenv && (await hasTables(wenv.DB))) usage = await workspaceUsage(wenv).catch(() => null);
+      return { slug: r.slug, name: r.name, db_binding: r.db_binding, status: r.status, contact_email: r.contact_email, created_at: r.created_at, bound: !!wenv, ready: !!usage, limits: parseLimits(r.limits), usage, url: base ? `https://${r.slug}.${base}/admin/` : null };
+    }));
+    const requests = (await env.DB.prepare("SELECT id, company, slug, contact_name, email, size, note, status, created_at, decided_at, decided_by FROM workspace_requests ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 50").all()).results ?? [];
+    return json({
+      on, baseDomain: base, enabledFlag: String(env.WORKSPACES_ENABLED || '').toLowerCase() === 'true',
+      sharedAi: String(env.WORKSPACE_SHARED_AI || '').toLowerCase() === 'true', emailReady: emailConfigured(env),
+      workspaces, free: freeBindings(env, used), requests,
+    });
+  }
+  if (!on) return json({ error: 'Company workspaces are not switched on yet: set WORKSPACES_ENABLED = "true" and WORKSPACE_BASE_DOMAIN (docs/WORKSPACES.md).' }, { status: 409 });
+
+  const create = async (b: Record<string, unknown>): Promise<{ ws: WorkspaceRow } | { error: string; status: number }> => {
+    const slug = cleanSlug(b.slug);
+    const name = String(b.name ?? '').trim().slice(0, 100);
+    if (!slug) return { error: SLUG_HELP, status: 400 };
+    if (!name) return { error: 'The company name is required.', status: 400 };
+    const contact = String(b.contactEmail ?? '').trim().toLowerCase();
+    if (contact && (!EMAIL_RE.test(contact) || contact.length > 200)) return { error: 'The contact email looks wrong.', status: 400 };
+    const used = new Set(((await env.DB.prepare('SELECT db_binding FROM workspaces').all<{ db_binding: string }>()).results ?? []).map((r) => r.db_binding));
+    const binding = b.binding ? String(b.binding) : freeBindings(env, used)[0];
+    if (!binding) return { error: 'No free company database. Create one, bind it as DB_CO_<NAME> in wrangler.toml, apply the migrations and deploy (docs/WORKSPACES.md).', status: 409 };
+    const ws: WorkspaceRow = { slug, name, db_binding: binding, status: 'active', limits: JSON.stringify(cleanLimits(b.limits)) };
+    const wenv = workspaceEnv(env, ws);
+    if (!wenv) return { error: "binding must be a D1 database bound to this Worker as DB_CO_<NAME> (not Hevo's own). Add it to wrangler.toml and deploy first.", status: 400 };
+    if (!(await hasTables(wenv.DB))) return { error: `${binding} has no Talo tables yet. Run: npx wrangler d1 migrations apply <its database name> --remote`, status: 409 };
+    const r = await env.DB.prepare('INSERT OR IGNORE INTO workspaces (slug, name, db_binding, limits, contact_email) VALUES (?, ?, ?, ?, ?)').bind(slug, name, binding, ws.limits, contact || null).run();
+    if (!r.meta?.changes) return { error: 'That address name or database is already used by a company.', status: 409 };
+    clearWorkspaceCache();
+    return { ws };
+  };
+  const ownerInvite = async (ws: WorkspaceRow, email: string, send: boolean) => {
+    const wenv = workspaceEnv(env, ws)!;
+    await ensureSigninSchema(wenv);
+    const { invite, token } = await createInvite(wenv, email, 'manager', 'Talo platform');
+    const link = `https://${ws.slug}.${base}/admin/#invite=${token}`;
+    let emailed = false;
+    if (send) {
+      // Sent with Hevo's sender: the company has no sender of its own yet.
+      const text = `Hello,\n\nYour Talo workspace for ${ws.name} is ready. Open this link to set up your manager account (it works once, for 7 days):\n\n${link}\n\nYour workspace's address is https://${ws.slug}.${base}/admin/.\n\nTalo by Hevo`;
+      emailed = await sendEmail(env, { to: email, subject: `Your Talo workspace for ${ws.name} is ready`, text, html: asHtml(text), idempotencyKey: `talo-ws-owner/${ws.slug}/${invite.id}` }).catch(() => false);
+    }
+    return { link, expiresAt: invite.expires_at, emailed };
+  };
+
+  if (sub === '/workspaces' && method === 'POST') {
+    const b = await body();
+    const made = await create(b);
+    if ('error' in made) return json({ error: made.error }, { status: made.status });
+    await platformAudit(env, actor, 'workspace_add', `${made.ws.slug} (${made.ws.name}) on ${made.ws.db_binding}`);
+    return json({ ok: true, slug: made.ws.slug, binding: made.ws.db_binding, url: `https://${made.ws.slug}.${base}/admin/` });
+  }
+
+  const wm = sub.match(/^\/workspaces\/([a-z0-9-]+)\/(status|owner-invite|limits)$/);
+  if (wm) {
+    const ws = await env.DB.prepare('SELECT slug, name, db_binding, status, limits FROM workspaces WHERE slug = ?').bind(wm[1]).first<WorkspaceRow>();
+    if (!ws) return json({ error: 'Not found' }, { status: 404 });
+    const b = await body();
+    if (wm[2] === 'status' && method === 'POST') {
+      if (b.status !== 'active' && b.status !== 'suspended') return json({ error: 'status must be active or suspended.' }, { status: 400 });
+      await env.DB.prepare('UPDATE workspaces SET status = ? WHERE slug = ?').bind(b.status, ws.slug).run();
+      clearWorkspaceCache();
+      await platformAudit(env, actor, 'workspace_status', `${ws.slug}: ${b.status}`);
+      return json({ ok: true, status: b.status });
+    }
+    if (wm[2] === 'limits' && method === 'PUT') {
+      const limits: WorkspaceLimits = cleanLimits(b.limits, parseLimits(ws.limits));
+      await env.DB.prepare('UPDATE workspaces SET limits = ? WHERE slug = ?').bind(JSON.stringify(limits), ws.slug).run();
+      clearWorkspaceCache();
+      await platformAudit(env, actor, 'workspace_limits', `${ws.slug}: ${limits.candidatesPerMonth} candidates/month, ${limits.staff} staff, ${limits.aiCallsPerMonth} shared AI calls/month`);
+      return json({ ok: true, limits });
+    }
+    if (wm[2] === 'owner-invite' && method === 'POST') {
+      const email = String(b.email ?? '').trim().toLowerCase();
+      if (!EMAIL_RE.test(email) || email.length > 200) return json({ error: 'A valid email is required.' }, { status: 400 });
+      if (!workspaceEnv(env, ws)) return json({ error: 'The workspace database is not bound to this Worker.' }, { status: 503 });
+      const inv = await ownerInvite(ws, email, b.send === true);
+      await platformAudit(env, actor, 'workspace_owner_invite', `${ws.slug}: ${email}${inv.emailed ? ' (emailed)' : ''}`);
+      return json({ ok: true, ...inv });
+    }
+  }
+
+  const rm = sub.match(/^\/requests\/([a-z0-9-]+)\/(approve|decline)$/);
+  if (rm && method === 'POST') {
+    const req = await env.DB.prepare("SELECT * FROM workspace_requests WHERE id = ? AND status = 'pending'").bind(rm[1]).first<SignupRow>();
+    if (!req) return json({ error: 'That request was not found or is already decided.' }, { status: 404 });
+    const now = new Date().toISOString();
+    if (rm[2] === 'decline') {
+      await env.DB.prepare("UPDATE workspace_requests SET status = 'declined', decided_at = ?, decided_by = ? WHERE id = ?").bind(now, actor.who, req.id).run();
+      await platformAudit(env, actor, 'workspace_request_declined', `${req.company} (${req.email})`);
+      return json({ ok: true });
+    }
+    const b = await body();
+    const made = await create({ slug: b.slug ?? req.slug, name: b.name ?? req.company, binding: b.binding, contactEmail: req.email, limits: b.limits });
+    if ('error' in made) return json({ error: made.error }, { status: made.status });
+    await env.DB.prepare("UPDATE workspace_requests SET status = 'approved', slug = ?, decided_at = ?, decided_by = ? WHERE id = ?").bind(made.ws.slug, now, actor.who, req.id).run();
+    const inv = await ownerInvite(made.ws, req.email, true);
+    await platformAudit(env, actor, 'workspace_request_approved', `${req.company} → ${made.ws.slug} on ${made.ws.db_binding}; owner invite to ${req.email}${inv.emailed ? ' (emailed)' : ''}`);
+    return json({ ok: true, slug: made.ws.slug, url: `https://${made.ws.slug}.${base}/admin/`, ...inv });
+  }
+  return json({ error: 'Not found' }, { status: 404 });
+}
+
+async function platformAudit(env: Env, actor: Actor, action: string, detail: string): Promise<void> {
+  await env.DB.prepare('INSERT INTO admin_audit (id, action, candidate_id, detail) VALUES (?, ?, NULL, ?)')
+    .bind(`aud_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`, action, `${detail} · by ${actor.who}`.slice(0, 1000)).run().catch(() => {});
+}
+
+/** The bearer-key API, on Hevo's own host: Authorization: Bearer PLATFORM_KEY. */
 export async function handlePlatformRoute(request: Request, env: Env, path: string): Promise<Response> {
   if (!workspacesOn(env) || !env.PLATFORM_KEY || String(env.PLATFORM_KEY).length < 24) return json({ error: 'Not found' }, { status: 404 });
   const auth = request.headers.get('Authorization') || '';
   if (!(await sameSecret(auth, `Bearer ${env.PLATFORM_KEY}`))) return json({ error: 'Unauthorized' }, { status: 401 });
+  return platformAction(request, env, path.slice('/api/platform'.length), { who: 'Platform key', origin: new URL(request.url).origin });
+}
+
+/** The Platform page in Hevo's admin: only Hevo's site owner, only on Hevo's own host. */
+export function platformAllowed(env: Env, owner: boolean): boolean {
+  return owner && !env.WORKSPACE_SLUG;
+}
+export async function handlePlatformAdmin(request: Request, env: Env, path: string, owner: boolean, who: () => Promise<string>): Promise<Response | null> {
+  if (!path.startsWith('/api/admin/platform/')) return null;
+  if (!platformAllowed(env, owner)) return json({ error: "Only Talo's owner can manage company workspaces." }, { status: 403 });
+  return platformAction(request, env, path.slice('/api/admin/platform'.length), { who: await who(), origin: new URL(request.url).origin });
+}
+
+/* ---------- sign-up requests from the product page ---------- */
+interface SignupRow { id: string; company: string; slug: string | null; contact_name: string; email: string; size: string | null; note: string | null; status: string; created_at: string }
+const MAX_PENDING = 100;
+const SIZES = new Set(['under 100', '100-500', '500-2000', 'over 2000']);
+
+async function ensureSignupTable(env: Env): Promise<void> {
+  await ensureOnce(env.DB, 'workspace_requests', async () => {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS workspace_requests (
+         id TEXT PRIMARY KEY, company TEXT NOT NULL, slug TEXT, contact_name TEXT NOT NULL, email TEXT NOT NULL,
+         size TEXT, note TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
+         decided_at TEXT, decided_by TEXT)`
+    ).run();
+  });
+}
+
+/**
+ * GET  /api/signup → { open }: whether the product page shows "Use Talo for your company".
+ * POST /api/signup { company, slug?, name, email, size?, note?, website (must be empty) }
+ * Hevo's own host only. A request waits for Hevo's platform admin on the Platform page.
+ */
+export async function handleSignupPublic(request: Request, env: Env): Promise<Response> {
+  const open = workspacesOn(env) && !env.WORKSPACE_SLUG;
+  if (request.method === 'GET') return json({ open });
+  if (!open) return json({ error: 'Not found' }, { status: 404 });
+  if (request.method !== 'POST') return json({ error: 'Method not allowed' }, { status: 405 });
+  const b = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+  const thanks = json({ ok: true, message: "Thanks. We'll email you when your workspace is ready, usually within two working days." });
+  if (typeof b.website === 'string' && b.website.trim()) return thanks; // the hidden field: a form-filling bot
+  const company = String(b.company ?? '').trim().slice(0, 100);
+  const name = String(b.name ?? '').trim().slice(0, 100);
+  const email = String(b.email ?? '').trim().toLowerCase();
+  const slug = b.slug ? cleanSlug(b.slug) : null;
+  if (!company || !name) return json({ error: 'Add your company and your name.' }, { status: 400 });
+  if (!EMAIL_RE.test(email) || email.length > 200) return json({ error: 'Add a valid work email.' }, { status: 400 });
+  if (b.slug && !slug) return json({ error: SLUG_HELP }, { status: 400 });
+  const size = SIZES.has(String(b.size)) ? String(b.size) : null;
+  const note = String(b.note ?? '').trim().slice(0, 1000) || null;
+  await ensureSignupTable(env);
   await ensureWorkspaceTable(env);
-  if (path === '/api/platform/workspaces' && request.method === 'GET') {
-    const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, created_at FROM workspaces ORDER BY created_at').all()).results ?? [];
-    return json({ workspaces: rows.map((r) => ({ ...r, bound: isD1((env as unknown as Record<string, unknown>)[String(r.db_binding)]) })) });
+  const [pending, dup] = await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(*) AS n FROM workspace_requests WHERE status = 'pending'"),
+    env.DB.prepare("SELECT 1 AS x FROM workspace_requests WHERE status = 'pending' AND email = ?").bind(email),
+  ]);
+  if ((dup.results ?? []).length) return thanks; // already waiting: no second row
+  if (Number((pending.results?.[0] as { n?: number })?.n) >= MAX_PENDING) return json({ error: 'We have a lot of requests right now. Please try again in a few days.' }, { status: 503 });
+  if (slug && (await env.DB.prepare('SELECT 1 FROM workspaces WHERE slug = ?').bind(slug).first())) return json({ error: 'That address name is taken. Pick another.' }, { status: 409 });
+  const id = `wsr-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+  await env.DB.prepare('INSERT INTO workspace_requests (id, company, slug, contact_name, email, size, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, company, slug, name, email, size, note, new Date().toISOString()).run();
+  // Tell Hevo's owner (ADMIN_EMAIL), if email is set up.
+  const owner = String(env.ADMIN_EMAIL || '').trim();
+  if (owner && EMAIL_RE.test(owner)) {
+    const text = `${name} (${email}) asked for a Talo workspace for ${company}${slug ? ` at ${slug}` : ''}${size ? `, ${size} candidates a year` : ''}.\n${note ? `\n${note}\n` : ''}\nApprove or decline it in Talo admin → Platform.\n`;
+    await sendEmail(env, { to: owner, subject: `Talo workspace request: ${company}`, text, html: asHtml(text), idempotencyKey: `talo-ws-request/${id}` }).catch(() => false);
   }
-  if (path === '/api/platform/workspaces' && request.method === 'POST') {
-    const b = await request.json<{ slug?: unknown; name?: unknown; binding?: unknown }>().catch(() => ({} as Record<string, unknown>));
-    const slug = String(b.slug || '').toLowerCase(), name = String(b.name || '').trim().slice(0, 100), binding = String(b.binding || '');
-    if (!SLUG_RE.test(slug) || RESERVED_SLUGS.has(slug)) return json({ error: 'slug: 3–32 lowercase letters, digits or hyphens, starting with a letter, not reserved.' }, { status: 400 });
-    if (!name) return json({ error: 'name is required.' }, { status: 400 });
-    if (!workspaceEnv(env, { slug, name, db_binding: binding, status: 'active' })) return json({ error: `binding must be a D1 database bound to this Worker as DB_CO_<NAME> (not Hevo's own). Add it to wrangler.toml and deploy first.` }, { status: 400 });
-    const r = await env.DB.prepare('INSERT OR IGNORE INTO workspaces (slug, name, db_binding) VALUES (?, ?, ?)').bind(slug, name, binding).run();
-    if (!r.meta?.changes) return json({ error: 'That slug or database is already used by a workspace.' }, { status: 409 });
-    clearWorkspaceCache();
-    return json({ ok: true, slug, url: `https://${slug}.${baseDomain(env)}/admin/` });
-  }
-  const m = path.match(/^\/api\/platform\/workspaces\/([a-z0-9-]+)\/(status|owner-invite)$/);
-  if (m && request.method === 'POST') {
-    const ws = await env.DB.prepare('SELECT slug, name, db_binding, status FROM workspaces WHERE slug = ?').bind(m[1]).first<WorkspaceRow>();
-    if (!ws) return json({ error: 'Not found' }, { status: 404 });
-    const b = await request.json<{ status?: unknown; email?: unknown }>().catch(() => ({} as Record<string, unknown>));
-    if (m[2] === 'status') {
-      if (b.status !== 'active' && b.status !== 'suspended') return json({ error: 'status must be active or suspended.' }, { status: 400 });
-      await env.DB.prepare('UPDATE workspaces SET status = ? WHERE slug = ?').bind(b.status, ws.slug).run();
-      clearWorkspaceCache();
-      return json({ ok: true, status: b.status });
-    }
-    const email = String(b.email || '').trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200) return json({ error: 'A valid email is required.' }, { status: 400 });
-    const wenv = workspaceEnv(env, ws);
-    if (!wenv) return json({ error: 'The workspace database is not bound to this Worker.' }, { status: 503 });
-    await ensureSigninSchema(wenv);
-    const { invite, token } = await createInvite(wenv, email, 'manager', 'Talo platform');
-    return json({ ok: true, link: `https://${ws.slug}.${baseDomain(env)}/admin/#invite=${token}`, expiresAt: invite.expires_at });
-  }
-  return json({ error: 'Not found' }, { status: 404 });
+  return thanks;
+}
+
+/** Decided sign-up requests are forgotten after 180 days (the daily clean-up). */
+export async function purgeSignupRequests(env: Env): Promise<void> {
+  if (!(await env.DB.prepare("SELECT 1 FROM sqlite_master WHERE name = 'workspace_requests'").first())) return;
+  await env.DB.prepare("DELETE FROM workspace_requests WHERE status <> 'pending' AND decided_at < ?").bind(new Date(Date.now() - 180 * 86400_000).toISOString()).run();
 }
 
 async function sameSecret(a: string, b: string): Promise<boolean> {

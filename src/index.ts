@@ -7,7 +7,7 @@ import { ensureCodeChecks } from './routes/admin-codecheck';
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
 import { ensurePipeline } from './lib/pipeline';
-import { resolveWorkspace, handlePlatformRoute, activeWorkspaceEnvs } from './lib/workspaces';
+import { resolveWorkspace, handlePlatformRoute, activeWorkspaceEnvs, handleSignupPublic, purgeSignupRequests } from './lib/workspaces';
 import { ensureCandidateCodeTable } from './lib/candidate-code';
 import type { Env } from './types';
 import { handleAdminRoute } from './routes/admin';
@@ -76,6 +76,10 @@ export default {
       if (path.startsWith('/api/v1/')) {
         return await handleApiV1(request, env, path);
       }
+      // A company asking for its own Talo workspace (the product page). See lib/workspaces.ts.
+      if (path === '/api/signup') {
+        return await handleSignupPublic(request, env);
+      }
       // A candidate reading their feedback (/feedback/#t=…). See lib/feedback.ts.
       if (path === '/api/feedback') {
         return await handleFeedbackPublic(request, env);
@@ -130,6 +134,8 @@ export default {
     ctx.waitUntil(purgeRateLimits(env).catch((err) => console.error('rate_limits purge failed:', err)));
     // Finished staff invites (both sites).
     ctx.waitUntil(purgeSigninLeftovers(env));
+    // Decided company sign-up requests, after 180 days.
+    ctx.waitUntil(purgeSignupRequests(env).catch((err) => console.error('Sign-up request clean-up failed:', err)));
     // Webhook deliveries that failed earlier: a daily retry, on top of the retry after each request.
     for (const t of isMultiTeam(env) ? [teamEnv(env, 'support'), teamEnv(env, 'writers')] : [env]) {
       ctx.waitUntil(dailyWebhooks(t).catch((err) => console.error('Webhook retry failed:', err)));

@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=50" />
+  <link rel="stylesheet" href="/admin/admin.css?v=51" />
 </head>
 <body>
   <!-- Login -->
@@ -118,6 +118,7 @@
       <button class="nav-item mgr-only" data-view="resumes" data-icon="file">Resumes</button>
       <button class="nav-item mgr-only" data-view="access" data-icon="users">Access</button>
       <button class="nav-item" data-view="activity" data-icon="clock">Activity log</button>
+      <button class="nav-item hidden" data-view="platform" data-icon="building" id="nav-platform">Platform</button>
       <div class="side-foot">
         <button id="theme-toggle" class="icon-btn theme-toggle" type="button" aria-label="Toggle theme">
           <svg class="moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
@@ -564,6 +565,7 @@
               </div>
               <div class="btn-row" style="margin-top:10px"><button class="primary sm" id="ws-save" type="button">Save</button><button class="secondary sm" id="ws-clear-ai" type="button">Remove AI key</button><button class="secondary sm" id="ws-clear-logo" type="button">Remove logo</button></div>
               <div id="ws-status" class="notice hidden"></div>
+              <p class="muted ws-note" id="ws-usage" style="margin-top:10px"></p>
             </div>
           </section>
         <section class="card mgr-only" id="photo-check-card">
@@ -815,6 +817,33 @@
           </section>
         </section>
 
+        <section class="view hidden" id="view-platform">
+          <section class="card" id="pf-setup-card">
+            <div class="card-head"><div><h2>Company workspaces</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:13px">Other companies running their own campus tests on Talo, each with its own database and address. Only Talo's owner sees this page. See <code>docs/WORKSPACES.md</code>.</p></div></div>
+            <div class="card-body"><div id="pf-setup"><p class="muted" style="margin:0">Loading…</p></div></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Sign-up requests</h2><div class="r muted" style="font-size:12.5px;align-self:center">From "Use Talo for your company" on the product page</div></div>
+            <div class="card-body"><div id="pf-requests"></div></div>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2>Companies</h2></div>
+            <div class="card-body">
+              <div id="pf-companies"></div>
+              <h3 class="int-h">Add a company yourself</h3>
+              <div class="pf-add">
+                <input type="text" id="pf-name" maxlength="100" placeholder="Company name" />
+                <input type="text" id="pf-slug" maxlength="32" placeholder="Address name, e.g. acme" />
+                <input type="email" id="pf-email" maxlength="200" placeholder="First manager's email" />
+                <button class="secondary" type="button" id="pf-add-btn">Add and email the invite</button>
+              </div>
+            </div>
+          </section>
+          <div id="pf-status" class="notice hidden" role="status"></div>
+          <div id="pf-link" class="notice ok hidden" role="status"></div>
+        </section>
+
         <section class="view hidden" id="view-activity">
           <section class="card">
             <div class="card-head"><h2>Flags</h2><div class="r muted" style="font-size:12.5px;align-self:center">Students who may need a closer look</div></div>
@@ -838,10 +867,11 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=101"></script>
+  <script src="/admin/admin.js?v=102"></script>
   <script src="/admin/live.js?v=6"></script>
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>
   <script src="/admin/twostep.js?v=2"></script>
+  <script src="/admin/platform.js?v=1"></script>
 </body>
 </html>
