@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { migrate, req, adminCookie, openAiReply } from './helpers';
 
 // DSA/Scenario questions carry itemized marking checkpoints (grace-mark grading).

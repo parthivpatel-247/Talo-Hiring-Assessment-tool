@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import { env, fetchMock, createExecutionContext, waitOnExecutionContext, createScheduledController } from 'cloudflare:test';
+import { env, createExecutionContext, waitOnExecutionContext, createScheduledController } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import worker from '../src/index';
 import { migrate, req, adminCookie, panelCookie, applySql } from './helpers';
 import { hashPassword } from '../src/lib/auth';

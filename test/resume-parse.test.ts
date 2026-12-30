@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { migrate, req, adminCookie, openAiReply } from './helpers';
 import { extractResumeText } from '../src/lib/resume';
 import { MAILTO_ONLY_PDF_B64, NO_EMAIL_PDF_B64 } from './fixtures/resumes';

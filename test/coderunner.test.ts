@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import worker from '../src/index';
 import { migrate, seedQuestions, seedCandidate } from './helpers';
 import { cleanIoTests, parseIoTests, sameOutput } from '../src/lib/coderunner';

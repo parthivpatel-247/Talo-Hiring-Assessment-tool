@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { migrate, req, adminCookie, panelCookie } from './helpers';
 import { clearSsoCache, resetSsoKeyCache, verifySsoIdToken, cleanDomains, type SsoConfig } from '../src/lib/sso';
 

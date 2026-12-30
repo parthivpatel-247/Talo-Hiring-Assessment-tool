@@ -4,6 +4,15 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.13.3 · Dec 2026
+
+- **Tests on vitest 4** with `@cloudflare/vitest-plugin`, in the same Workers runtime as
+  production (they ran on an older runtime date before). `test/fetch-mock.ts` replaces
+  the old plugin's `fetchMock`; `test/isolate.ts` empties the databases before each test.
+  The configs are now `vitest.config.mts` and `vitest.limits.config.mts`. `.npmrc` sets
+  `legacy-peer-deps` (npm can't place vitest 4's optional devtools peers). After pulling:
+  `npm ci`.
+
 ## v1.13.2 · Dec 2026
 
 - **Single sign-on with a company's own provider** (Access → Single sign-on, owners):

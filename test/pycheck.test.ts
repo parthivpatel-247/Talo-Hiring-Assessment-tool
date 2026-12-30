@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { migrate, req, seedQuestions, seedCandidate, adminCookie, panelCookie, candidateCookie, openAiReply } from './helpers';
 import { cleanTestInputs, cleanRunExamples } from '../src/lib/pycheck';
 

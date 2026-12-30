@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { migrate, req, adminCookie, seedQuestions, openAiReply } from './helpers';
 
 // Isolated file so the grading suite's persisted OpenAI interceptor can't leak in.

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { env, fetchMock, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { fetchMock } from '../test/fetch-mock';
 import worker from '../src/index';
 import { wipeDb } from './wipe';
 import { migrate, openAiReply } from '../test/helpers';

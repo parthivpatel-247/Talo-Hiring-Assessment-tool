@@ -1,6 +1,6 @@
 # Runs every check on each push and pull request: types, the Worker tests, the
 # Free-plan limits check and the browser tests. Nothing here deploys, and no secrets are
-# needed: the tests use their own test-only values (vitest.config.ts, e2e/serve.sh) and a
+# needed: the tests use their own test-only values (vitest.config.mts, e2e/serve.sh) and a
 # local database, never the real one.
 name: Tests
 

@@ -310,7 +310,7 @@ runs the same small inline theme script, so `public/_headers` allows one script 
   framework or bundler.
 - **AI:** OpenAI Chat Completions (model `gpt-6-luna`, with `gpt-4o-mini` as a fallback until OpenAI retires it on 14 Jan 2027; both set in `wrangler.toml`),
   called only from the Worker. PDF text extraction with `unpdf`.
-- **Tooling:** Wrangler 4, TypeScript 5, Vitest 3 with `@cloudflare/vitest-pool-workers`
+- **Tooling:** Wrangler 4, TypeScript 5, Vitest 4 with `@cloudflare/vitest-plugin`
   (tests run in the real Workers runtime), Playwright for browser checks.
 
 ## How it is built
@@ -335,7 +335,7 @@ src/lib/                     auth, sessions, roles, timer, randomization, scorin
                              OpenAI calls, resume parsing, rate limits, teams
 public/                      Support candidate page, Writers page (writers/), admin
 migrations/, migrations-docs/  D1 migrations for the Support and Writers databases
-test/, test-limits/          Worker tests (vitest + @cloudflare/vitest-pool-workers)
+test/, test-limits/          Worker tests (vitest + @cloudflare/vitest-plugin)
 scripts/                     browser smoke tests, schema checks, question-bank tools
 docs/                        site guide, version control, data design, security audit
 ```
@@ -577,12 +577,13 @@ npm run e2e            # Playwright, support site (starts its own local server w
 
 GitHub runs all four on every push and pull request (`.github/workflows/tests.yml`,
 the **Actions** tab), in about 5 minutes. It needs no secrets and never deploys: a red
-run means "don't deploy this yet". `test/global-setup.ts` explains a test-runtime
-setting that keeps long tests from failing with "Network connection lost". A limits
-file that runs longer than about 30 seconds can stop with `Timeout calling
-"onTaskUpdate"` and no test failed (a problem in the vitest 3 test tool), so each file
-is kept well under that; `scripts/test-limits.mjs` also reruns in that one case, up to
-3 runs.
+run means "don't deploy this yet". The tests run on vitest 4 with
+`@cloudflare/vitest-plugin`, in the same Workers runtime version as production
+(wrangler.toml's `compatibility_date`). Two test helpers stand in for what the old
+plugin did: `test/isolate.ts` empties every database before each test, and
+`test/fetch-mock.ts` mocks outbound requests (`fetchMock.get(origin).intercept(…).reply(…)`).
+`scripts/test-limits.mjs` reruns a limits file up to 3 times only if the test tool
+loses its link to the runtime (`Timeout calling "onTaskUpdate"`) with no test failed.
 
 Browser checks against a running local site: `scripts/support-smoke.mjs` (support)
 and `scripts/writers-parity-check.mjs` (Writers page at `/writers/`). Each file's header says how to run it.

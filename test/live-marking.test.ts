@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { env, createExecutionContext, waitOnExecutionContext, fetchMock } from 'cloudflare:test';
+import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import worker from '../src/index';
 import { migrate, adminCookie, panelCookie, applySql, openAiReply } from './helpers';
 import { combineScores, normalizePrecheck, scoreCase, scoreTest } from '../src/lib/live';

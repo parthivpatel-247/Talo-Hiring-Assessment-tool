@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { fetchMock } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { sendEmail, emailConfigured, gmailRaw } from '../src/lib/email';
 import type { Env } from '../src/types';
 

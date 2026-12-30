@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { env, fetchMock, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import worker from '../src/index';
 import { migrate, req, adminCookie, panelCookie, seedQuestions, seedCandidate, applySql, openAiReply } from './helpers';
 import d16 from '../migrations-docs/0016_writers_two_part.sql?raw';

@@ -1,6 +1,6 @@
 {
   "name": "campus-hiring-assessment",
-  "version": "1.13.2",
+  "version": "1.13.3",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
@@ -22,11 +22,11 @@
     "unpdf": "^0.12.1"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.8.30",
     "@cloudflare/workers-types": "^5.0.0",
     "@playwright/test": "^1.63.0",
     "typescript": "^5.6.0",
-    "vitest": "~3.1.4",
-    "wrangler": "^4.0.0"
+    "vitest": "^4.1.0",
+    "wrangler": "^4.0.0",
+    "@cloudflare/vitest-plugin": "^1.13.2"
   }
 }

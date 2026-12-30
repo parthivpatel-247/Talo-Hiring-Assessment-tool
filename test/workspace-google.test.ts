@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
-import { env, fetchMock, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import worker from '../src/index';
 import { migrate, migrateDb } from './helpers';
 import { b64url } from '../src/lib/google';

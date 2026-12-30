@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { env, fetchMock } from 'cloudflare:test';
+import { env } from 'cloudflare:test';
+import { fetchMock } from './fetch-mock';
 import { migrate, req, seedQuestions, adminCookie, panelCookie, openAiReply } from './helpers';
 
 /** AI question drafts (src/lib/question-drafts.ts): reviewed by a manager before reaching the bank. */

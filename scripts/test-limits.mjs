@@ -16,7 +16,7 @@ const TOOL_FLAKE = 'Timeout calling "onTaskUpdate"';
 const MAX_RUNS = 3;
 
 for (let run = 1; run <= MAX_RUNS; run++) {
-  const r = spawnSync('npx', ['vitest', 'run', '-c', 'vitest.limits.config.ts', ...process.argv.slice(2)], {
+  const r = spawnSync('npx', ['vitest', 'run', '-c', 'vitest.limits.config.mts', ...process.argv.slice(2)], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, FORCE_COLOR: process.env.FORCE_COLOR ?? '0' },
