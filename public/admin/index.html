@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=55" />
+  <link rel="stylesheet" href="/admin/admin.css?v=56" />
 </head>
 <body>
   <!-- Login -->
@@ -870,6 +870,14 @@
               </div>
             </div>
           </section>
+          <section class="card">
+            <div class="card-head"><div><h2>Bills</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:13px">Each company's month from its plan (Companies → Limits → Plan) and its usage. Talo takes no payments: invoice as usual, then mark the month paid; a paid month keeps its figures.</p></div></div>
+            <div class="card-body">
+              <div class="btn-row" style="margin-top:0"><label for="pf-bill-month" class="sr-only">Month</label><input type="month" id="pf-bill-month" /><button class="secondary sm" type="button" id="pf-bill-csv">Download CSV</button></div>
+              <div id="pf-bills"></div>
+            </div>
+          </section>
           <div id="pf-status" class="notice hidden" role="status"></div>
           <div id="pf-link" class="notice ok hidden" role="status"></div>
         </section>
@@ -902,6 +910,6 @@
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>
   <script src="/admin/twostep.js?v=2"></script>
-  <script src="/admin/platform.js?v=2"></script>
+  <script src="/admin/platform.js?v=3"></script>
 </body>
 </html>

@@ -168,7 +168,8 @@ Source: [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
 3. **More than the two teams per company.** A company can have Support and Writers
    (v1.12.8, below); a third kind of team would be new work. Google sign-in on company
    hosts is built (v1.12.7, below).
-4. **Billing.** Usage and limits are built (v1.11.9); charging for them isn't.
+4. **Taking payments.** Plans and monthly bills are built (v1.13.1, below); Talo does
+   not take money. Hevo invoices and collects, then marks the month paid.
 
 ## A company's own settings (`src/lib/workspace-settings.ts`)
 
@@ -235,3 +236,22 @@ the Writers one, and its students use `https://<company>.<domain>/writers/`. The
 company's first manager (its contact email) is the **owner** and can run both teams and
 add people to each; everyone else gets the teams they are added to. Each team's
 candidates count separately against the monthly limit. The daily clean-up covers both.
+
+## Bills (`src/lib/billing.ts`)
+
+Platform → **Companies → Limits → Plan** sets each company's plan: a currency, a monthly
+fee, the candidates included, a price for each candidate over that, and a price per
+1,000 AI calls on Talo's shared key (`WORKSPACE_SHARED_AI`; a company with its own key
+is not charged for AI). Platform → **Bills** shows each company's month: candidates, AI
+calls, the amount and how it adds up.
+
+- **Candidates are counted as they are added** (`workspace_usage`, kind `cand`), so the
+  15-day clean-up doesn't lower a month's count, and doesn't give back the monthly
+  allowance either. Both teams of a company are added up.
+- **Talo takes no payments.** Send the invoice the usual way (the CSV has every
+  company's month), then **Mark paid**, with a note such as the invoice number. A paid
+  month keeps the figures it was paid on, even if the plan changes later; **Undo**
+  makes it follow the plan again.
+- Only a finished month can be marked paid. The page shows 20 companies at a time (two
+  database reads each).
+

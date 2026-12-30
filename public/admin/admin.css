@@ -954,3 +954,8 @@ tr.pf-sub td { padding-top: 0; border-top: 0; }
 .nbcell-body { flex: 1; min-width: 0; }
 .nbcell pre { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--line, #dde2ec); font-size: 12px; overflow: auto; max-height: 260px; }
 .nbcell pre.nberr { color: var(--danger, #b42318); white-space: pre-wrap; }
+/* Platform: a company's billing plan, under its limits (public/admin/platform.js). */
+.pf-plan { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: end; padding-top: 8px; border-top: 1px dashed var(--line); }
+.pf-plan > b { flex-basis: 100%; font-size: 12.5px; }
+.pf-plan label { display: grid; gap: 4px; }
+.pf-plan input { width: 130px; }

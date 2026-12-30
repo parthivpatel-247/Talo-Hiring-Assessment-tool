@@ -24,7 +24,8 @@ import { handleFeedbackAdmin } from '../lib/feedback';
 import { handleRatingsAdmin } from '../lib/rating';
 import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
 import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
-import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
+import { candidateRoom, staffLimitError, limitsOf, ensureUsage } from '../lib/workspace-limits';
+import { countNewCandidates } from '../lib/billing';
 import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
 import { cleanDataFiles } from '../lib/notebook';
 import { handleQuestionDrafts } from '../lib/question-drafts';
@@ -1198,8 +1199,14 @@ export async function handleAdminRoute(
       const stmt = env.DB.prepare(
         'INSERT INTO candidates (id, email, resume_r2_key, resume_filename, status, college) VALUES (?, ?, ?, ?, ?, ?)'
       );
+      // A company workspace counts each new candidate for its monthly allowance and bill (lib/billing.ts).
+      const counted = limitsOf(env);
+      if (counted) await ensureUsage(env);
       try {
-        await env.DB.batch(good.map((p) => stmt.bind(p.id, `pending+${p.id}@unresolved.local`, p.r2Key, p.filename, 'uploaded', college)));
+        await env.DB.batch([
+          ...good.map((p) => stmt.bind(p.id, `pending+${p.id}@unresolved.local`, p.r2Key, p.filename, 'uploaded', college)),
+          ...(counted ? [countNewCandidates(env, good.length)] : []),
+        ]);
       } catch (err) {
         // No rows were saved, so remove the files just stored (nothing else would find them).
         await deleteFiles(env, good.map((p) => p.r2Key)).catch(() => {});

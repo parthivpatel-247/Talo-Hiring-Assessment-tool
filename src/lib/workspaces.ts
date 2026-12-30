@@ -8,6 +8,7 @@ const asHtml = (text: string) => text.split('\n\n').map((para) => `<p>${htmlEsca
 import { createInvite, ensureSigninSchema } from './signin';
 import { applyWorkspaceSettings } from './workspace-settings';
 import { signupLimited } from './ratelimit';
+import { ensureBilling, handleBilling, parsePlan } from './billing';
 
 /**
  * Company workspaces (outside companies), OFF unless WORKSPACES_ENABLED = "true".
@@ -194,20 +195,21 @@ interface Actor { who: string; origin: string }
 async function platformAction(request: Request, env: Env, sub: string, actor: Actor): Promise<Response> {
   await ensureWorkspaceTable(env);
   await ensureSignupTable(env);
+  await ensureBilling(env);
   const on = workspacesOn(env);
   const base = baseDomain(env);
   const method = request.method;
   const body = async () => (method === 'GET' ? {} : await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>)));
 
   if (sub === '/workspaces' && method === 'GET') {
-    const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, limits, writers_binding, contact_email, created_at FROM workspaces ORDER BY created_at').all<WorkspaceRow & { contact_email: string | null; created_at: string }>()).results ?? [];
+    const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, limits, writers_binding, contact_email, billing, created_at FROM workspaces ORDER BY created_at').all<WorkspaceRow & { contact_email: string | null; billing: string | null; created_at: string }>()).results ?? [];
     const used = new Set(rows.map((r) => r.db_binding));
     const workspaces = await Promise.all(rows.map(async (r, i) => {
       const wenv = workspaceEnv(env, r);
       let usage = null;
       // One statement per company (the first 30), so the page stays inside the per-request limit.
       if (wenv && i < 30) usage = (await workspaceUsageQuick(wenv)) ?? ((await hasTables(wenv.DB)) ? await workspaceUsage(wenv).catch(() => null) : null);
-      return { slug: r.slug, name: r.name, db_binding: r.db_binding, writers_binding: r.writers_binding ?? null, status: r.status, contact_email: r.contact_email, created_at: r.created_at, bound: !!wenv, ready: !!usage, limits: parseLimits(r.limits), usage, url: base ? `https://${r.slug}.${base}/admin/` : null };
+      return { slug: r.slug, name: r.name, db_binding: r.db_binding, writers_binding: r.writers_binding ?? null, status: r.status, contact_email: r.contact_email, created_at: r.created_at, bound: !!wenv, ready: !!usage, limits: parseLimits(r.limits), billing: parsePlan(r.billing), usage, url: base ? `https://${r.slug}.${base}/admin/` : null };
     }));
     const requests = (await env.DB.prepare("SELECT id, company, slug, contact_name, email, size, note, status, created_at, decided_at, decided_by FROM workspace_requests ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 50").all()).results ?? [];
     return json({
@@ -309,6 +311,10 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
       return json({ ok: true, ...inv });
     }
   }
+
+  // Bills (lib/billing.ts): plans, monthly figures, paid or not.
+  const billRes = await handleBilling(request, env, sub, { companyEnv: (w) => workspaceEnv(env, w as WorkspaceRow), audit: (a, d) => platformAudit(env, actor, a, d), who: actor.who });
+  if (billRes) return billRes;
 
   const rm = sub.match(/^\/requests\/([a-z0-9-]+)\/(approve|decline)$/);
   if (rm && method === 'POST') {

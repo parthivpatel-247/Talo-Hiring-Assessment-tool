@@ -44,6 +44,10 @@ export async function ensureUsage(env: Env): Promise<void> {
   });
 }
 
+/** Candidates added this month, counted as they are added (lib/billing.ts countNewCandidates),
+ *  so the 15-day clean-up doesn't give the month's allowance back. ?2 = the month key. */
+const ADDED = "(SELECT COALESCE(SUM(n), 0) FROM workspace_usage WHERE month = ?2 AND kind = 'cand')";
+
 /** What a company has used this month, in one statement (its own database). */
 export async function workspaceUsage(env: Env): Promise<{ candidatesThisMonth: number; staff: number; aiCallsThisMonth: number; month: string }> {
   await ensureUsage(env);
@@ -51,7 +55,7 @@ export async function workspaceUsage(env: Env): Promise<{ candidatesThisMonth: n
   const now = new Date().toISOString();
   let staff = 0;
   const r = await env.DB.prepare(
-    `SELECT (SELECT COUNT(*) FROM candidates WHERE created_at >= ?1) AS c,
+    `SELECT MAX((SELECT COUNT(*) FROM candidates WHERE created_at >= ?1), ${ADDED}) AS c,
             (SELECT COALESCE(SUM(n), 0) FROM workspace_usage WHERE month = ?2 AND kind = 'ai') AS a`
   ).bind(m.sql, m.key).first<{ c: number; a: number }>();
   try {
@@ -73,7 +77,7 @@ export async function workspaceUsageQuick(env: Env): Promise<{ candidatesThisMon
   const m = monthStart();
   try {
     const r = await env.DB.prepare(
-      `SELECT (SELECT COUNT(*) FROM candidates WHERE created_at >= ?1) AS c,
+      `SELECT MAX((SELECT COUNT(*) FROM candidates WHERE created_at >= ?1), ${ADDED}) AS c,
               (SELECT COALESCE(SUM(n), 0) FROM workspace_usage WHERE month = ?2 AND kind = 'ai') AS a,
               (SELECT COUNT(*) FROM admin_users WHERE COALESCE(active, 1) = 1)
             + (SELECT COUNT(*) FROM admin_invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?3 AND COALESCE(kind, 'invite') = 'invite') AS s`
@@ -86,7 +90,9 @@ export async function workspaceUsageQuick(env: Env): Promise<{ candidatesThisMon
 export async function candidateRoom(env: Env): Promise<number> {
   const lim = limitsOf(env);
   if (!lim) return Infinity;
-  const u = await env.DB.prepare('SELECT COUNT(*) AS n FROM candidates WHERE created_at >= ?').bind(monthStart().sql).first<{ n: number }>();
+  await ensureUsage(env);
+  const m = monthStart();
+  const u = await env.DB.prepare(`SELECT MAX((SELECT COUNT(*) FROM candidates WHERE created_at >= ?1), ${ADDED}) AS n`).bind(m.sql, m.key).first<{ n: number }>();
   return Math.max(0, lim.candidatesPerMonth - (Number(u?.n) || 0));
 }
 

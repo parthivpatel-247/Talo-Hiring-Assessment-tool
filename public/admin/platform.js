@@ -27,8 +27,39 @@
       <label>Candidates a month <input type="number" min="0" data-l="candidatesPerMonth" value="${l.candidatesPerMonth}" /></label>
       <label>Staff <input type="number" min="0" data-l="staff" value="${l.staff}" /></label>
       <label>Shared AI calls a month <input type="number" min="0" data-l="aiCallsPerMonth" value="${l.aiCallsPerMonth}" /></label>
-      <button class="secondary sm" type="button" data-pf-savelimits="${escapeHtml(w.slug)}">Save</button></div>`;
+      <button class="secondary sm" type="button" data-pf-savelimits="${escapeHtml(w.slug)}">Save</button>
+      <div class="pf-plan"><b>Plan (for bills)</b>
+        <label>Currency <select data-b="currency">${['INR', 'USD', 'EUR', 'GBP'].map((c) => `<option${(w.billing || {}).currency === c ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label>Monthly fee <input type="number" min="0" step="0.01" data-b="monthlyFee" value="${escapeHtml((w.billing || {}).monthlyFee ?? 0)}" /></label>
+        <label>Candidates included <input type="number" min="0" data-b="includedCandidates" value="${escapeHtml((w.billing || {}).includedCandidates ?? 0)}" /></label>
+        <label>Each candidate over <input type="number" min="0" step="0.01" data-b="perCandidate" value="${escapeHtml((w.billing || {}).perCandidate ?? 0)}" /></label>
+        <label>Per 1,000 shared AI calls <input type="number" min="0" step="0.01" data-b="aiPer1000" value="${escapeHtml((w.billing || {}).aiPer1000 ?? 0)}" /></label>
+        <button class="secondary sm" type="button" data-pf-saveplan="${escapeHtml(w.slug)}">Save plan</button></div></div>`;
   }
+
+  /* ---------- bills (src/lib/billing.ts) ---------- */
+  let billMonth = new Date().toISOString().slice(0, 7), billPage = 0;
+  const amt = (n, cur) => `${escapeHtml(cur)} ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  async function loadBills() {
+    const box = $('pf-bills'); if (!box) return;
+    if ($('pf-bill-month')) $('pf-bill-month').value = billMonth;
+    try {
+      const r = await api(`/api/admin/platform/bills?month=${encodeURIComponent(billMonth)}&page=${billPage}`);
+      const totals = {};
+      for (const b of r.bills) totals[b.currency] = (totals[b.currency] || 0) + b.amount;
+      box.innerHTML = !r.bills.length ? '<p class="muted" style="margin:0">No companies yet.</p>' : `<table class="mini"><thead><tr><th>Company</th><th>Candidates</th><th>Shared AI calls</th><th>Amount</th><th>${r.current ? 'So far (this month)' : 'Paid'}</th></tr></thead><tbody>${r.bills.map((b) => `<tr>
+          <td><b>${escapeHtml(b.name)}</b><div class="muted" style="font-size:12px">${escapeHtml(b.slug)}${b.contact ? ` · ${escapeHtml(b.contact)}` : ''}</div></td>
+          <td>${NUM(b.candidates)}${b.incomplete ? ' <span class="pill danger" title="A database could not be read">incomplete</span>' : ''}</td>
+          <td>${NUM(b.aiCalls)}</td>
+          <td><b>${amt(b.amount, b.currency)}</b>${b.lines.length ? `<div class="muted" style="font-size:12px">${b.lines.map((l) => `${escapeHtml(l.what)}: ${amt(l.amount, b.currency)}`).join('<br>')}</div>` : ''}</td>
+          <td>${r.current ? '<span class="muted">month not over</span>' : b.paidAt
+            ? `<span class="pill ok">paid ${escapeHtml(String(b.paidAt).slice(0, 10))}</span> <button class="secondary sm" type="button" data-pf-unpaid="${escapeHtml(b.slug)}">Undo</button>${b.note ? `<div class="muted" style="font-size:12px">${escapeHtml(b.note)}</div>` : ''}`
+            : `<button class="secondary sm" type="button" data-pf-paid="${escapeHtml(b.slug)}">Mark paid</button>`}</td></tr>`).join('')}</tbody></table>
+        <p class="muted" style="margin:8px 0 0;font-size:12.5px">Total: ${Object.entries(totals).map(([c, n]) => amt(n, c)).join(' + ') || '—'}${r.pages > 1 ? ` · page ${r.page + 1} of ${r.pages} <button class="secondary sm" type="button" data-pf-billpage="${r.page - 1}"${r.page ? '' : ' disabled'}>Previous</button> <button class="secondary sm" type="button" data-pf-billpage="${r.page + 1}"${r.page + 1 < r.pages ? '' : ' disabled'}>Next</button>` : ''}</p>`;
+    } catch (e) { box.innerHTML = `<div class="notice warn">${escapeHtml(e.message)}</div>`; }
+  }
+  if ($('pf-bill-month')) $('pf-bill-month').addEventListener('change', () => { billMonth = $('pf-bill-month').value || billMonth; billPage = 0; loadBills(); });
+  if ($('pf-bill-csv')) $('pf-bill-csv').addEventListener('click', () => { window.location.href = `/api/admin/platform/bills.csv?month=${encodeURIComponent(billMonth)}&page=${billPage}`; });
 
   function render(r) {
     last = r;
@@ -55,6 +86,7 @@
   }
 
   async function load() {
+    loadBills();
     try { render(await api('/api/admin/platform/workspaces')); }
     catch (e) { $('pf-setup').innerHTML = `<div class="notice warn">${escapeHtml(e.message)}</div>`; }
   }
@@ -68,7 +100,7 @@
   const fail = (e) => setNotice('pf-status', e.message, 'warn');
 
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('[data-pf-approve],[data-pf-decline],[data-pf-limits],[data-pf-savelimits],[data-pf-invite],[data-pf-status],[data-pf-writers]');
+    const t = ev.target.closest('[data-pf-approve],[data-pf-decline],[data-pf-limits],[data-pf-savelimits],[data-pf-saveplan],[data-pf-paid],[data-pf-unpaid],[data-pf-billpage],[data-pf-invite],[data-pf-status],[data-pf-writers]');
     if (!t || !$('view-platform') || $('view-platform').contains(t) === false) return;
     try {
       if (t.dataset.pfApprove) {
@@ -91,6 +123,25 @@
         box.querySelectorAll('[data-l]').forEach((i) => { limits[i.dataset.l] = Number(i.value); });
         await api(`/api/admin/platform/workspaces/${encodeURIComponent(t.dataset.pfSavelimits)}/limits`, { method: 'PUT', body: JSON.stringify({ limits }) });
         setNotice('pf-status', 'Limits saved. They apply within a minute.', 'ok');
+      } else if (t.dataset.pfSaveplan) {
+        const box = document.querySelector(`[data-limits-for="${CSS.escape(t.dataset.pfSaveplan)}"]`);
+        const plan = {};
+        box.querySelectorAll('[data-b]').forEach((i) => { plan[i.dataset.b] = i.dataset.b === 'currency' ? i.value : Number(i.value); });
+        await api(`/api/admin/platform/workspaces/${encodeURIComponent(t.dataset.pfSaveplan)}/billing`, { method: 'PUT', body: JSON.stringify({ plan }) });
+        setNotice('pf-status', 'Plan saved. Bills not yet marked paid use it.', 'ok');
+        await loadBills();
+        return;
+      } else if (t.dataset.pfPaid || t.dataset.pfUnpaid) {
+        const slug = t.dataset.pfPaid || t.dataset.pfUnpaid, paid = !!t.dataset.pfPaid;
+        const note = paid ? prompt('Note (invoice number, how it was paid), optional:', '') : null;
+        if (paid && note === null) return;
+        await api(`/api/admin/platform/bills/${encodeURIComponent(slug)}/${encodeURIComponent(billMonth)}`, { method: 'POST', body: JSON.stringify({ paid, note: note || undefined }) });
+        await loadBills();
+        return;
+      } else if (t.dataset.pfBillpage !== undefined) {
+        billPage = Math.max(0, Number(t.dataset.pfBillpage) || 0);
+        await loadBills();
+        return;
       } else if (t.dataset.pfInvite) {
         const email = prompt('Email of the manager to invite:');
         if (!email) return;

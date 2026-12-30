@@ -4,6 +4,15 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.13.1 · Dec 2026
+
+- **Bills for company workspaces** (Platform → Bills). Each company has a plan (fee,
+  candidates included, price per extra candidate, price per 1,000 shared AI calls).
+  Talo shows each month's figures and amount, gives a CSV, and records months marked
+  paid (Talo takes no payments). `docs/WORKSPACES.md`, "Bills".
+- A company's new candidates are counted as they are added, so the 15-day clean-up
+  no longer gives back part of its monthly allowance.
+
 ## v1.13.0 · Dec 2026
 
 - **Data questions (pandas, notebook style).** A Python question with data files: candidates
