@@ -165,8 +165,9 @@ Source: [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
 2. **Fully automatic sign-up.** Sign-up requests and a pool of ready databases are
    built (v1.11.9); a person still approves each company. Creating databases on the fly
    needs the Paid plan and Cloudflare's API.
-3. **Several teams per company.** (Google sign-in on company hosts is built, v1.12.7;
-   see below.)
+3. **More than the two teams per company.** A company can have Support and Writers
+   (v1.12.8, below); a third kind of team would be new work. Google sign-in on company
+   hosts is built (v1.12.7, below).
 4. **Billing.** Usage and limits are built (v1.11.9); charging for them isn't.
 
 ## A company's own settings (`src/lib/workspace-settings.ts`)
@@ -209,3 +210,28 @@ it, and only to an active one. The company host then finishes on its own: its ow
 state cookie and PKCE verifier (a code that leaks on the way can't be used), and its own
 staff accounts and sign-in rules. A Google account matches only an account or invite
 in that company's database.
+
+## A Writers team for a company (optional)
+
+A company starts with one team (the Support-style test). To give it the Writers test as
+well, it needs a second database with the Writers tables:
+
+```bash
+npx wrangler d1 create talo-cw-1
+# In wrangler.toml, top level:
+#   [[d1_databases]]
+#   binding = "DB_CW_1"
+#   database_name = "talo-cw-1"
+#   database_id = "<id>"
+#   migrations_dir = "migrations-docs"
+npx wrangler d1 migrations apply talo-cw-1 --remote
+npx wrangler deploy
+```
+
+Then Platform → the company → **Add a Writers team** (it takes the next free `DB_CW_*`).
+The company then works like Hevo's Talo with two teams: staff, sign-in and company
+settings stay in its main database; Writers candidates, questions and answers are in
+the Writers one, and its students use `https://<company>.<domain>/writers/`. The
+company's first manager (its contact email) is the **owner** and can run both teams and
+add people to each; everyone else gets the teams they are added to. Each team's
+candidates count separately against the monthly limit. The daily clean-up covers both.

@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.8 · Dec 2026
+
+- **A Writers team for a company:** Platform → **Add a Writers team** gives a company the
+  Writers test on a second database (`DB_CW_*`), with its first manager as owner of both
+  teams (`docs/WORKSPACES.md`). Company settings and staff stay in the main database.
+- Company workspaces also retry failed webhook deliveries in the daily job.
+
 ## v1.12.7 · Dec 2026
 
 - **Google sign-in on company hosts:** company staff can use Continue with Google through

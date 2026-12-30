@@ -20,6 +20,8 @@ export default defineWorkersConfig({
           // wrangler.toml's compatibility_date. Moving the tests to the newer runtime means moving
           // to vitest 4 and @cloudflare/vitest-plugin (which drops fetchMock): a separate change.
           compatibilityDate: '2025-05-08',
+          // A third database for tests that need one more (a company's Writers team in workspace tests).
+          d1Databases: ['DB_CW_TEST'],
           bindings: {
             ADMIN_EMAIL: 'admin@test.local',
             ADMIN_PASSWORD: 'test-admin-pass',

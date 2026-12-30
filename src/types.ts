@@ -67,6 +67,7 @@ export interface Env {
   WORKSPACE_SHARED_AI?: string; // "true": companies without their own OpenAI key use Hevo's
   WORKSPACE_LIMITS?: string; // set by Talo on a company's requests: its limits as JSON (src/lib/workspace-limits.ts)
   WORKSPACE_AI_SHARED?: string; // set by Talo: "true" when this company is using Hevo's shared AI key
+  WORKSPACE_OWNER_EMAIL?: string; // set by Talo: the company's first manager, an owner of every team
   COLLEGES?: string; // comma-separated college names for segregation
 
   PART1_DURATION_MINUTES: string;

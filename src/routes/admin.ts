@@ -892,7 +892,7 @@ export async function handleAdminRoute(
   const funnelRes = await handleFunnelRoute(request, env, path);
   if (funnelRes) return funnelRes;
   // A company workspace's own AI key, email sender and logo (company hosts only, manager).
-  const wsRes = await handleWorkspaceSettingsRoute(request, env, path, role, audit);
+  const wsRes = await handleWorkspaceSettingsRoute(request, mainEnv, path, role, audit); // the company's main database, whichever team is open
   if (wsRes) return wsRes;
 
   // Handoff to the interview tool (ScreenAI): send (manager), see the result (staff). See lib/interview-tool.ts.

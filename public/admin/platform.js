@@ -44,12 +44,12 @@
           ? `<input type="text" class="pf-slug-in" data-req-slug="${escapeHtml(q.id)}" value="${escapeHtml(q.slug || '')}" placeholder="address name" maxlength="32" /> <button class="primary sm" type="button" data-pf-approve="${escapeHtml(q.id)}" ${r.on ? '' : 'disabled title="Switch workspaces on first"'}>Approve</button> <button class="secondary sm" type="button" data-pf-decline="${escapeHtml(q.id)}">Decline</button>`
           : `<span class="pill ${q.status === 'approved' ? 'ok' : ''}">${escapeHtml(q.status)}</span> <span class="muted" style="font-size:12px">${escapeHtml(q.decided_by || '')}</span>`}</td></tr>`).join('')}</tbody></table>`;
     $('pf-companies').innerHTML = !r.workspaces.length ? '<p class="muted" style="margin:0 0 8px">No companies yet.</p>' : `<table class="mini"><thead><tr><th>Company</th><th>Candidates this month</th><th>Staff</th><th>Shared AI calls</th><th>Status</th><th></th></tr></thead><tbody>${r.workspaces.map((w) => `<tr>
-        <td><b>${escapeHtml(w.name)}</b><div class="muted" style="font-size:12.5px">${w.url ? `<a href="${escapeHtml(w.url)}" target="_blank" rel="noopener">${escapeHtml(w.slug)}.${escapeHtml(r.baseDomain || '')}</a>` : escapeHtml(w.slug)} · ${escapeHtml(w.db_binding)}${w.bound ? '' : ' <span class="pill danger">not bound</span>'}${w.bound && !w.ready ? ' <span class="pill danger">no tables</span>' : ''}</div>${w.contact_email ? `<div class="muted" style="font-size:12.5px">${escapeHtml(w.contact_email)}</div>` : ''}</td>
+        <td><b>${escapeHtml(w.name)}</b><div class="muted" style="font-size:12.5px">${w.url ? `<a href="${escapeHtml(w.url)}" target="_blank" rel="noopener">${escapeHtml(w.slug)}.${escapeHtml(r.baseDomain || '')}</a>` : escapeHtml(w.slug)} · ${escapeHtml(w.db_binding)}${w.writers_binding ? ` + Writers on ${escapeHtml(w.writers_binding)}` : ''}${w.bound ? '' : ' <span class="pill danger">not bound</span>'}${w.bound && !w.ready ? ' <span class="pill danger">no tables</span>' : ''}</div>${w.contact_email ? `<div class="muted" style="font-size:12.5px">${escapeHtml(w.contact_email)}</div>` : ''}</td>
         <td>${w.usage ? bar(w.usage.candidatesThisMonth, w.limits.candidatesPerMonth) : '—'}</td>
         <td>${w.usage ? bar(w.usage.staff, w.limits.staff) : '—'}</td>
         <td>${w.usage ? bar(w.usage.aiCallsThisMonth, w.limits.aiCallsPerMonth) : '—'}</td>
         <td><span class="pill ${w.status === 'active' ? 'ok' : 'danger'}">${w.status === 'active' ? 'active' : 'paused'}</span></td>
-        <td style="white-space:nowrap"><button class="secondary sm" type="button" data-pf-limits="${escapeHtml(w.slug)}">Limits</button> <button class="secondary sm" type="button" data-pf-invite="${escapeHtml(w.slug)}">Invite a manager</button> <button class="secondary sm" type="button" data-pf-status="${escapeHtml(w.slug)}" data-to="${w.status === 'active' ? 'suspended' : 'active'}">${w.status === 'active' ? 'Pause' : 'Resume'}</button></td></tr>
+        <td style="white-space:nowrap">${!w.writers_binding && r.freeWriters && r.freeWriters.length ? `<button class="secondary sm" type="button" data-pf-writers="${escapeHtml(w.slug)}">Add a Writers team</button> ` : ''}<button class="secondary sm" type="button" data-pf-limits="${escapeHtml(w.slug)}">Limits</button> <button class="secondary sm" type="button" data-pf-invite="${escapeHtml(w.slug)}">Invite a manager</button> <button class="secondary sm" type="button" data-pf-status="${escapeHtml(w.slug)}" data-to="${w.status === 'active' ? 'suspended' : 'active'}">${w.status === 'active' ? 'Pause' : 'Resume'}</button></td></tr>
         <tr class="pf-sub"><td colspan="6">${limitsForm(w)}</td></tr>`).join('')}</tbody></table>`;
     $('pf-add-btn').disabled = !r.on;
   }
@@ -68,7 +68,7 @@
   const fail = (e) => setNotice('pf-status', e.message, 'warn');
 
   document.addEventListener('click', async (ev) => {
-    const t = ev.target.closest('[data-pf-approve],[data-pf-decline],[data-pf-limits],[data-pf-savelimits],[data-pf-invite],[data-pf-status]');
+    const t = ev.target.closest('[data-pf-approve],[data-pf-decline],[data-pf-limits],[data-pf-savelimits],[data-pf-invite],[data-pf-status],[data-pf-writers]');
     if (!t || !$('view-platform') || $('view-platform').contains(t) === false) return;
     try {
       if (t.dataset.pfApprove) {
@@ -96,6 +96,10 @@
         if (!email) return;
         const r = await api(`/api/admin/platform/workspaces/${encodeURIComponent(t.dataset.pfInvite)}/owner-invite`, { method: 'POST', body: JSON.stringify({ email, send: true }) });
         showLink(r, email);
+      } else if (t.dataset.pfWriters) {
+        if (!confirm('Give this company a Writers team too? It gets the next free Writers database, and its owner can switch between Support and Writers.')) return;
+        const r = await api(`/api/admin/platform/workspaces/${encodeURIComponent(t.dataset.pfWriters)}/writers`, { method: 'POST', body: '{}' });
+        setNotice('pf-status', `Writers team added (database ${r.binding}).`, 'ok');
       } else if (t.dataset.pfStatus) {
         const to = t.dataset.to;
         if (!confirm(to === 'suspended' ? 'Pause this company? Its staff and candidates are refused until you resume it. Nothing is deleted.' : 'Resume this company?')) return;

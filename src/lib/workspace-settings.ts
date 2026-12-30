@@ -1,7 +1,7 @@
 import type { Env } from '../types';
 import { limitsOf, workspaceUsage } from './workspace-limits';
 import { json } from './auth';
-import { ensureOnce } from './db';
+import { ensureOnce, authDb } from './db';
 
 /**
  * A company workspace's own settings (src/lib/workspaces.ts), kept in its own database:
@@ -24,8 +24,9 @@ interface Stored { openai?: string; email?: { provider: string; from: string; ke
 interface Plain { openaiKey: string | null; email: { provider: string; from: string; key: string } | null; logo: string | null }
 
 async function ensureSettings(env: Env): Promise<void> {
-  await ensureOnce(env.DB, 'settings-table', async () => {
-    await env.DB.prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();
+  // The company's main database (staff and settings), also when its Writers team is open.
+  await ensureOnce(authDb(env), 'settings-table', async () => {
+    await authDb(env).prepare('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();
   });
 }
 
@@ -52,7 +53,7 @@ async function open(env: Env, sealed: string | undefined): Promise<string | null
 
 async function readStored(env: Env): Promise<Stored> {
   await ensureSettings(env);
-  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'workspace'").first<{ value: string }>();
+  const row = await authDb(env).prepare("SELECT value FROM settings WHERE key = 'workspace'").first<{ value: string }>();
   try { return row ? JSON.parse(row.value) as Stored : {}; } catch { return {}; }
 }
 
@@ -167,7 +168,7 @@ export async function handleWorkspaceSettingsRoute(
     if (logo === null) delete s.logo; else s.logo = logo;
     changed.push(logo ? 'logo set' : 'logo removed');
   }
-  await env.DB.prepare("INSERT INTO settings (key, value) VALUES ('workspace', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(s)).run();
+  await authDb(env).prepare("INSERT INTO settings (key, value) VALUES ('workspace', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(s)).run();
   cache.delete(String(env.WORKSPACE_SLUG));
   await audit(env, 'workspace_settings', null, changed.join(', ') || 'no change');
   return json({ ok: true });

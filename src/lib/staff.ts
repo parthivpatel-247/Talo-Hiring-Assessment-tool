@@ -159,7 +159,9 @@ export async function isOwner(env: Env, userId: string | null): Promise<boolean>
     .catch(() => null);
   if (!u) return false;
   const main = (env.ADMIN_EMAIL || '').trim().toLowerCase();
-  return !!u.is_owner || (!!main && (u.email || '').trim().toLowerCase() === main);
+  const coOwner = (env.WORKSPACE_OWNER_EMAIL || '').trim().toLowerCase(); // a company's first manager (lib/workspaces.ts)
+  const email = (u.email || '').trim().toLowerCase();
+  return !!u.is_owner || (!!main && email === main) || (!!coOwner && email === coOwner);
 }
 
 /** Adds the person to a team, or changes their role there. Support keeps admin_users.role in step. */

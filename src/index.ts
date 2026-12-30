@@ -153,9 +153,12 @@ export default {
     // Company workspaces (if on): the same retention, in each company's own database.
     ctx.waitUntil(activeWorkspaceEnvs(env).then(async (list) => {
       for (const w of list) {
-        await purgeExpiredCandidates(w).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} retention purge failed:`, err));
-        await purgeExpiredLive(w).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} live purge failed:`, err));
+        const sup = isMultiTeam(w) ? teamEnv(w, 'support') : w; // a company with a Writers team has two databases
+        await purgeExpiredCandidates(sup).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} retention purge failed:`, err));
+        if (isMultiTeam(w)) await purgeExpiredDocs(teamEnv(w, 'writers')).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} Writers purge failed:`, err));
+        await purgeExpiredLive(sup).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} live purge failed:`, err));
         await purgeSigninLeftovers(w).catch((err) => console.error(`Workspace ${w.WORKSPACE_SLUG} sign-in purge failed:`, err));
+        for (const t of isMultiTeam(w) ? [sup, teamEnv(w, 'writers')] : [w]) await dailyWebhooks(t).catch(() => {}); // failed webhook deliveries
       }
     }).catch((err) => console.error('Workspace purges failed:', err)));
   },

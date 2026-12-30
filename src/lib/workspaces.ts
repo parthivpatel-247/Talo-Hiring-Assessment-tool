@@ -26,6 +26,8 @@ import { applyWorkspaceSettings } from './workspace-settings';
 export const RESERVED_SLUGS = new Set(['www', 'admin', 'api', 'app', 'staging', 'talo', 'hevo', 'mail', 'static']);
 const SLUG_RE = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
 const BINDING_RE = /^DB_CO_[A-Z0-9_]{1,40}$/;
+/** A company's Writers team database (optional): bound as DB_CW_<NAME>, with the Writers migrations. */
+const WRITERS_BINDING_RE = /^DB_CW_[A-Z0-9_]{1,40}$/;
 const CACHE_MS = 60_000;
 
 // Settings a company workspace never inherits from Hevo's deploy.
@@ -35,7 +37,7 @@ const NOT_INHERITED = [
   'DB_WRITERS', 'COLLEGES', 'TEAM', 'PLATFORM_KEY',
 ];
 
-export interface WorkspaceRow { slug: string; name: string; db_binding: string; status: string; limits?: string | null }
+export interface WorkspaceRow { slug: string; name: string; db_binding: string; status: string; limits?: string | null; writers_binding?: string | null; contact_email?: string | null }
 
 export function workspacesOn(env: Env): boolean {
   return String(env.WORKSPACES_ENABLED || '').toLowerCase() === 'true' && !!baseDomain(env);
@@ -66,6 +68,7 @@ export async function ensureWorkspaceTable(env: Env): Promise<void> {
     // Added later: the company's limits (JSON) and who to contact there.
     await addColumnTo(env.DB, 'ALTER TABLE workspaces ADD COLUMN limits TEXT');
     await addColumnTo(env.DB, 'ALTER TABLE workspaces ADD COLUMN contact_email TEXT');
+    await addColumnTo(env.DB, 'ALTER TABLE workspaces ADD COLUMN writers_binding TEXT'); // its Writers team, if it has one
   });
 }
 
@@ -74,7 +77,7 @@ async function lookup(env: Env, slug: string): Promise<WorkspaceRow | null> {
   const hit = cache.get(slug);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.row;
   await ensureWorkspaceTable(env);
-  const row = await env.DB.prepare('SELECT slug, name, db_binding, status, limits FROM workspaces WHERE slug = ?').bind(slug).first<WorkspaceRow>();
+  const row = await env.DB.prepare('SELECT slug, name, db_binding, status, limits, writers_binding, contact_email FROM workspaces WHERE slug = ?').bind(slug).first<WorkspaceRow>();
   cache.set(slug, { row: row ?? null, at: Date.now() });
   return row ?? null;
 }
@@ -89,12 +92,22 @@ export function workspaceEnv(env: Env, ws: WorkspaceRow): Env | null {
   if (!BINDING_RE.test(ws.db_binding)) return null;
   const db = (env as unknown as Record<string, unknown>)[ws.db_binding];
   if (!isD1(db) || db === env.DB || db === env.DB_WRITERS) return null; // never Hevo's own databases
+  // Its Writers team (optional): a second database, so the company gets both teams the
+  // way Hevo's own Talo has them (lib/teams.ts). Staff and sessions stay in the main one.
+  let wdb: unknown = null;
+  if (ws.writers_binding) {
+    wdb = WRITERS_BINDING_RE.test(ws.writers_binding) ? (env as unknown as Record<string, unknown>)[ws.writers_binding] : null;
+    if (!isD1(wdb) || wdb === env.DB || wdb === env.DB_WRITERS || wdb === db) return null;
+  }
   const out: Record<string, unknown> = { ...env };
   for (const k of NOT_INHERITED) delete out[k];
-  for (const k of Object.keys(out)) if (k.startsWith('WRITERS_') || k.startsWith('DB_CO_')) delete out[k];
+  for (const k of Object.keys(out)) if ((!wdb && k.startsWith('WRITERS_')) || k.startsWith('DB_CO_') || k.startsWith('DB_CW_')) delete out[k];
   out.DB = db;
   out.AUTH_DB = db;
-  out.TEAM_ID = 'support';
+  if (wdb) out.DB_WRITERS = wdb; // two teams: no TEAM_ID, so teamEnv() picks the team per request
+  else out.TEAM_ID = 'support';
+  // The company's first manager (the contact) is its owner: every team, like Hevo's main manager.
+  if (ws.contact_email) out.WORKSPACE_OWNER_EMAIL = ws.contact_email;
   out.WORKSPACE_SLUG = ws.slug;
   out.WORKSPACE_NAME = ws.name;
   out.WORKSPACE_LIMITS = JSON.stringify(parseLimits(ws.limits));
@@ -129,8 +142,19 @@ export async function resolveWorkspace(request: Request, env: Env): Promise<Env 
 export async function activeWorkspaceEnvs(env: Env): Promise<Env[]> {
   if (!workspacesOn(env)) return [];
   await ensureWorkspaceTable(env);
-  const rows = (await env.DB.prepare("SELECT slug, name, db_binding, status, limits FROM workspaces WHERE status = 'active'").all<WorkspaceRow>()).results ?? [];
+  const rows = (await env.DB.prepare("SELECT slug, name, db_binding, status, limits, writers_binding, contact_email FROM workspaces WHERE status = 'active'").all<WorkspaceRow>()).results ?? [];
   return rows.map((r) => workspaceEnv(env, r)).filter((e): e is Env => !!e);
+}
+
+/** Writers-team databases (DB_CW_*) no company uses yet. */
+function freeWritersBindings(env: Env, used: Set<string>): string[] {
+  return Object.keys(env as unknown as Record<string, unknown>)
+    .filter((k) => WRITERS_BINDING_RE.test(k) && !used.has(k) && isD1((env as unknown as Record<string, unknown>)[k]))
+    .sort();
+}
+/** A Writers database must have the Writers tables (migrations-docs applied). */
+async function hasWritersTables(db: D1Database): Promise<boolean> {
+  try { await db.prepare('SELECT COUNT(*) FROM attempt_events').first(); await db.prepare('SELECT COUNT(*) FROM candidates').first(); return true; } catch { return false; }
 }
 
 /** D1 databases bound as DB_CO_* that no workspace uses yet: the pool new companies get. */
@@ -175,20 +199,21 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
   const body = async () => (method === 'GET' ? {} : await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>)));
 
   if (sub === '/workspaces' && method === 'GET') {
-    const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, limits, contact_email, created_at FROM workspaces ORDER BY created_at').all<WorkspaceRow & { contact_email: string | null; created_at: string }>()).results ?? [];
+    const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, limits, writers_binding, contact_email, created_at FROM workspaces ORDER BY created_at').all<WorkspaceRow & { contact_email: string | null; created_at: string }>()).results ?? [];
     const used = new Set(rows.map((r) => r.db_binding));
     const workspaces = await Promise.all(rows.map(async (r, i) => {
       const wenv = workspaceEnv(env, r);
       let usage = null;
       // One statement per company (the first 30), so the page stays inside the per-request limit.
       if (wenv && i < 30) usage = (await workspaceUsageQuick(wenv)) ?? ((await hasTables(wenv.DB)) ? await workspaceUsage(wenv).catch(() => null) : null);
-      return { slug: r.slug, name: r.name, db_binding: r.db_binding, status: r.status, contact_email: r.contact_email, created_at: r.created_at, bound: !!wenv, ready: !!usage, limits: parseLimits(r.limits), usage, url: base ? `https://${r.slug}.${base}/admin/` : null };
+      return { slug: r.slug, name: r.name, db_binding: r.db_binding, writers_binding: r.writers_binding ?? null, status: r.status, contact_email: r.contact_email, created_at: r.created_at, bound: !!wenv, ready: !!usage, limits: parseLimits(r.limits), usage, url: base ? `https://${r.slug}.${base}/admin/` : null };
     }));
     const requests = (await env.DB.prepare("SELECT id, company, slug, contact_name, email, size, note, status, created_at, decided_at, decided_by FROM workspace_requests ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 50").all()).results ?? [];
     return json({
       on, baseDomain: base, enabledFlag: String(env.WORKSPACES_ENABLED || '').toLowerCase() === 'true',
       sharedAi: String(env.WORKSPACE_SHARED_AI || '').toLowerCase() === 'true', emailReady: emailConfigured(env),
       workspaces, free: freeBindings(env, used), requests,
+      freeWriters: freeWritersBindings(env, new Set(rows.map((r) => r.writers_binding).filter((x): x is string => !!x))),
     });
   }
   if (!on) return json({ error: 'Company workspaces are not switched on yet: set WORKSPACES_ENABLED = "true" and WORKSPACE_BASE_DOMAIN (docs/WORKSPACES.md).' }, { status: 409 });
@@ -237,9 +262,9 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
     return json({ ok: true, slug: made.ws.slug, binding: made.ws.db_binding, url: `https://${made.ws.slug}.${base}/admin/` });
   }
 
-  const wm = sub.match(/^\/workspaces\/([a-z0-9-]+)\/(status|owner-invite|limits)$/);
+  const wm = sub.match(/^\/workspaces\/([a-z0-9-]+)\/(status|owner-invite|limits|writers)$/);
   if (wm) {
-    const ws = await env.DB.prepare('SELECT slug, name, db_binding, status, limits FROM workspaces WHERE slug = ?').bind(wm[1]).first<WorkspaceRow>();
+    const ws = await env.DB.prepare('SELECT slug, name, db_binding, status, limits, writers_binding, contact_email FROM workspaces WHERE slug = ?').bind(wm[1]).first<WorkspaceRow>();
     if (!ws) return json({ error: 'Not found' }, { status: 404 });
     const b = await body();
     if (wm[2] === 'status' && method === 'POST') {
@@ -248,6 +273,22 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
       clearWorkspaceCache();
       await platformAudit(env, actor, 'workspace_status', `${ws.slug}: ${b.status}`);
       return json({ ok: true, status: b.status });
+    }
+    // Give the company a Writers team: the next free DB_CW_* database (or the one named).
+    if (wm[2] === 'writers' && method === 'POST') {
+      if (ws.writers_binding) return json({ error: 'This company already has a Writers team.' }, { status: 409 });
+      const used = new Set(((await env.DB.prepare('SELECT writers_binding FROM workspaces WHERE writers_binding IS NOT NULL').all<{ writers_binding: string }>()).results ?? []).map((r) => r.writers_binding));
+      const binding = b.binding ? String(b.binding) : freeWritersBindings(env, used)[0];
+      if (!binding) return json({ error: 'No free Writers database. Create one, bind it as DB_CW_<NAME>, apply the Writers migrations (migrations-docs) and deploy (docs/WORKSPACES.md).' }, { status: 409 });
+      if (!WRITERS_BINDING_RE.test(binding) || used.has(binding)) return json({ error: 'binding must be a free DB_CW_<NAME> database.' }, { status: 400 });
+      const next = { ...ws, writers_binding: binding };
+      const wenv = workspaceEnv(env, next);
+      if (!wenv) return json({ error: `${binding} is not bound to this Worker as a separate database.` }, { status: 400 });
+      if (!(await hasWritersTables(wenv.DB_WRITERS as D1Database))) return json({ error: `${binding} has no Writers tables yet. Run: npx wrangler d1 migrations apply <its database name> --remote (with migrations_dir = "migrations-docs")` }, { status: 409 });
+      await env.DB.prepare('UPDATE workspaces SET writers_binding = ? WHERE slug = ? AND writers_binding IS NULL').bind(binding, ws.slug).run();
+      clearWorkspaceCache();
+      await platformAudit(env, actor, 'workspace_writers_team', `${ws.slug}: Writers team on ${binding}`);
+      return json({ ok: true, binding });
     }
     if (wm[2] === 'limits' && method === 'PUT') {
       const limits: WorkspaceLimits = cleanLimits(b.limits, parseLimits(ws.limits));
@@ -261,6 +302,8 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
       if (!EMAIL_RE.test(email) || email.length > 200) return json({ error: 'A valid email is required.' }, { status: 400 });
       if (!workspaceEnv(env, ws)) return json({ error: 'The workspace database is not bound to this Worker.' }, { status: 503 });
       const inv = await ownerInvite(ws, email, b.send === true);
+      await env.DB.prepare('UPDATE workspaces SET contact_email = COALESCE(contact_email, ?) WHERE slug = ?').bind(email, ws.slug).run(); // the owner
+      clearWorkspaceCache();
       await platformAudit(env, actor, 'workspace_owner_invite', `${ws.slug}: ${email}${inv.emailed ? ' (emailed)' : ''}`);
       return json({ ok: true, ...inv });
     }

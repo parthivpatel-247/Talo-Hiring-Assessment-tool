@@ -1,5 +1,5 @@
 import type { Env } from '../types';
-import { ensureOnce } from './db';
+import { authDb, ensureOnce } from './db';
 
 /**
  * What each company workspace may use (docs/WORKSPACES.md). Hevo's platform admin sets
@@ -55,7 +55,7 @@ export async function workspaceUsage(env: Env): Promise<{ candidatesThisMonth: n
             (SELECT COALESCE(SUM(n), 0) FROM workspace_usage WHERE month = ?2 AND kind = 'ai') AS a`
   ).bind(m.sql, m.key).first<{ c: number; a: number }>();
   try {
-    const s = await env.DB.prepare(
+    const s = await authDb(env).prepare( // staff live in the company's main database
       `SELECT (SELECT COUNT(*) FROM admin_users WHERE COALESCE(active, 1) = 1)
             + (SELECT COUNT(*) FROM admin_invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ? AND COALESCE(kind, 'invite') = 'invite') AS n`
     ).bind(now).first<{ n: number }>();
