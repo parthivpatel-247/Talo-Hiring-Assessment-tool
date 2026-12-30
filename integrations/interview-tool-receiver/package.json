@@ -1,0 +1,14 @@
+{
+  "name": "@hevo/talo-receiver",
+  "version": "1.0.0",
+  "description": "The interview tool's side of the Talo handoff (docs/INTERVIEW-TOOL-API.md in the Talo repo). No dependencies; Node 18+.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/talo-receiver.mjs",
+    "./express": "./src/express.mjs",
+    "./memory-store": "./src/memory-store.mjs"
+  },
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test test/*.test.mjs" }
+}

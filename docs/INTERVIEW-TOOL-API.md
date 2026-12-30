@@ -3,7 +3,9 @@
 Talo can hand a shortlisted candidate to Hevo's interview tool (ScreenAI) and show the
 interview result back on the candidate's page. Talo's side is built
 (`src/lib/interview-tool.ts`) and **stays off** until the three secrets below are set.
-The interview tool's side is not built yet: this page is what it needs to implement.
+The interview tool's side is ready to drop in: `integrations/interview-tool-receiver/`
+(no dependencies; its README says how to add it to `hevoio/hire-interview-tool`). This
+page is the contract both sides follow.
 
 ## Turning it on (Talo)
 

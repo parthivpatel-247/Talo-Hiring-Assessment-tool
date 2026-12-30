@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.1 · Dec 2026
+
+- **Interview tool receiving end** (`integrations/interview-tool-receiver/`): ready-to-add
+  code for `hevoio/hire-interview-tool` that takes Talo's Send (one interview per
+  candidate, even if sent twice) and sends signed results back. Talo's tests check its
+  real handoff against it.
+
 ## v1.12.0 · Dec 2026
 
 - **Run code in any language** on Hevo's own code-running server (Piston, free to host;

@@ -684,6 +684,7 @@ Some columns are added at runtime by the Worker (never in a migration); see
 - `docs/WORKSPACES.md`: company workspaces for outside companies: the design, Cloudflare limits, adding a company.
 - `docs/API.md`: the read-only API (API keys) and webhooks, for connecting an ATS.
 - `docs/CODE-RUNNER.md`: Hevo's free code-running server (Piston) for Java, C++, Go and other languages: setup, secrets, program tests. Server kit in `runner/`.
+- `integrations/interview-tool-receiver/`: the interview tool's side of the handoff, ready to add to `hevoio/hire-interview-tool` (README inside).
 - `docs/INTERVIEW-TOOL-API.md`: what the interview tool (ScreenAI) must implement for the handoff, and how to turn it on.
 - `docs/ADMIN-GUIDE.md`: running a drive, from inviting the team to exporting results.
 - `docs/CANDIDATE-GUIDE.md`: what students can expect, ready to paste into the invitation.

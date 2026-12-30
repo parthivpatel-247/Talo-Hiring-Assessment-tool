@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy --env=\"\"",
     "deploy:staging": "wrangler deploy --env staging",
     "migrate:staging": "wrangler d1 migrations apply talo-staging-db --env staging --remote && wrangler d1 migrations apply talo-staging-writers-db --env staging --remote",
-    "test": "node scripts/check-headers.mjs && node scripts/staging-config.mjs --check && node scripts/check-sqlcheck.mjs && node scripts/check-pycheck.mjs && node scripts/check-editor.mjs && node scripts/check-similar.mjs && vitest run",
+    "test": "node scripts/check-headers.mjs && node scripts/staging-config.mjs --check && node scripts/check-sqlcheck.mjs && node scripts/check-pycheck.mjs && node scripts/check-editor.mjs && node scripts/check-similar.mjs && node --test integrations/interview-tool-receiver/test/*.test.mjs && vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "migrate:apply": "wrangler d1 migrations apply campus-hiring-assessment-db --remote",
