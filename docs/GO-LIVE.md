@@ -120,6 +120,12 @@ safer.
 **Check (either way):** in Access, invite yourself at another address: the email arrives. In
 Overview → Emails to candidates, the "Email isn't set up" note is gone.
 
+### Optional: running code in any language
+
+For Java, C++, Go and the other languages to run (candidates' Run, and hidden program
+tests), set up Hevo's code-running server and its two secrets: `docs/CODE-RUNNER.md`.
+Without it, those answers are AI-marked as before.
+
 ## 4. Tell people about the new link
 
 Since v1.8.0 the Support test is at **`https://talo.hevo-talo.workers.dev/test/`**;

@@ -22,6 +22,9 @@ export interface Env {
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
   OPENAI_BASE_URL?: string; // local testing only (a stand-in for api.openai.com)
+  // Hevo's code-running server for any language (src/lib/coderunner.ts, docs/CODE-RUNNER.md): secrets.
+  CODE_RUNNER_URL?: string;
+  CODE_RUNNER_KEY?: string;
   ADMIN_EMAIL?: string; // email the manager signs in with (paired with ADMIN_PASSWORD)
   ADMIN_PASSWORD: string; // manager (full access)
   PANEL_EMAIL?: string; // email the panel bootstrap signs in with (paired with PANEL_PASSWORD)

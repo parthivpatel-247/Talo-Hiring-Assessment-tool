@@ -1,0 +1,18 @@
+# Only Talo (with the key) may run code; everything else gets 404. Package management
+# (/api/v2/packages) is never reachable from outside: install-languages.sh uses the
+# internal network.
+{$RUNNER_DOMAIN} {
+	request_body {
+		max_size 256KB
+	}
+	@talo {
+		header Authorization "Bearer {$RUNNER_KEY}"
+		path /api/v2/execute /api/v2/runtimes
+	}
+	handle @talo {
+		reverse_proxy piston:2000
+	}
+	handle {
+		respond "Not found" 404
+	}
+}

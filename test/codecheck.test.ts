@@ -28,7 +28,7 @@ describe('Hidden-test results', () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ candidateId: 'k1', questionId: py.id, testInputs: '[1, 1, 2]\n[]' });
     expect(items[0].reference).toBeTruthy();
-    expect((await (await req('/api/admin/code-checks/status', { headers: { Cookie: admin } })).json<any>())).toEqual({ pending: 1, done: 0 });
+    expect((await (await req('/api/admin/code-checks/status', { headers: { Cookie: admin } })).json<any>())).toMatchObject({ pending: 1, done: 0 });
 
     // Bad results are refused; a stale version is ignored; the right one is stored.
     expect((await req('/api/admin/code-checks', post(admin, { results: [{ candidateId: 'k1', questionId: py.id, version: items[0].version, passed: 3, total: 2 }] }))).status).toBe(400);

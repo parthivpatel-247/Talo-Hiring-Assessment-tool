@@ -101,6 +101,9 @@ and clears old counters nightly.
   PDF, skills and Talo marks. It sends back the interview's status, score, verdict and a
   link to its report, kept with the candidate in Talo. The tool keeps its own copy under
   its own rules (`docs/INTERVIEW-TOOL-API.md`).
+- **Code-running server** (`docs/CODE-RUNNER.md`, when set up): a candidate's code and the
+  test input go to Hevo's own server to run, and only the output comes back. The server
+  keeps nothing and never gets the candidate's name or email.
 - **Workspace sign-up requests** (product page): a company contact's name, work email,
   company and note, kept in Hevo's main database to reply to the request, and deleted
   180 days after it is approved or declined.

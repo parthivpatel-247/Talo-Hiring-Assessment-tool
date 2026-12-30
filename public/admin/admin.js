@@ -1989,8 +1989,11 @@ async function refreshCodeCheckStatus() {
   const el = $('codecheck-status'); if (!el || IS_DOCS) return null;
   try {
     const s = await api('/api/admin/code-checks/status');
-    el.textContent = s.pending ? `${s.pending} code answer${s.pending === 1 ? '' : 's'} (Python, JavaScript, SQL) not yet checked on hidden tests.` : (s.done ? 'Every code answer with hidden tests is checked.' : '');
-    $('codecheck-btn').hidden = !s.pending;
+    const parts = [];
+    if (s.pending) parts.push(`${s.pending} code answer${s.pending === 1 ? '' : 's'} (Python, JavaScript, SQL) to check in this browser`);
+    if (s.serverPending) parts.push(`${s.serverPending} answer${s.serverPending === 1 ? '' : 's'} to check on the code-running server (program tests)`);
+    el.textContent = parts.length ? `Not yet checked on hidden tests: ${parts.join('; ')}.` : (s.done ? 'Every code answer with hidden tests is checked.' : '');
+    $('codecheck-btn').hidden = !s.pending && !s.serverPending;
     return s;
   } catch { return null; }
 }
@@ -2000,7 +2003,19 @@ if ($('codecheck-btn')) $('codecheck-btn').addEventListener('click', async () =>
   btn.dataset.running = '1'; btn.textContent = 'Stop';
   try {
     const r = await runCodeChecks((n) => { el.textContent = `Checking code on hidden tests in this browser… ${n} done.`; });
-    el.textContent = `Checked ${r.done} answer${r.done === 1 ? '' : 's'}.${r.failedPosts ? ' Some results could not be saved; run it again.' : ''}`;
+    // Then program tests on the code-running server, a few answers per call.
+    let onServer = 0, serverNote = '';
+    for (let guard = 0; guard < 200 && !codeCheckStop; guard++) {
+      const st = await api('/api/admin/code-checks/status').catch(() => null);
+      if (!st || !st.server || !st.serverPending) break;
+      try {
+        const x = await api('/api/admin/code-checks/run-server', { method: 'POST', body: '{}' });
+        onServer += x.checked || 0;
+        el.textContent = `Checking program tests on the code-running server… ${onServer} done, ${x.remaining} left.`;
+        if (!x.remaining || !x.checked) break;
+      } catch (err) { serverNote = ` ${err.message}`; break; }
+    }
+    el.textContent = `Checked ${r.done + onServer} answer${r.done + onServer === 1 ? '' : 's'}${onServer ? ` (${onServer} on the code-running server)` : ''}.${r.failedPosts ? ' Some results could not be saved; run it again.' : ''}${serverNote}`;
   } catch (err) { el.textContent = err.message; }
   finally { delete btn.dataset.running; btn.textContent = 'Check code on hidden tests'; setTimeout(refreshCodeCheckStatus, 1500); }
 });
@@ -2012,6 +2027,17 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try { await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ run_examples: $(`re-${id}`).value }) }); if (st) st.textContent = 'Saved. Candidates who load the question from now on get the Run button.'; }
   catch (err) { if (st) st.textContent = err.message; }
+  finally { b.disabled = false; }
+});
+// Program tests (any language) on a Python/DSA question (Question bank, managers).
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-iosave]'); if (!b) return;
+  const id = b.dataset.iosave; const st = $(`io-status-${id}`);
+  b.disabled = true;
+  try {
+    await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ io_examples: $(`io_examples-${id}`).value, io_tests: $(`io_tests-${id}`).value }) });
+    if (st) st.textContent = 'Saved.';
+  } catch (err) { if (st) st.textContent = err.message; }
   finally { b.disabled = false; }
 });
 // Test inputs on a Python/DSA question (Question bank, managers).
@@ -2335,7 +2361,14 @@ function questionDetailHtml(q) {
         ? `<textarea id="re-${q.id}" rows="3" class="mono" spellcheck="false" placeholder="[1, 2, 2, 3] -> [1, 2, 3]&#10;[] -> []">${escapeHtml(q.run_examples || '')}</textarea>
           <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-resave="${q.id}">Save examples</button><span class="muted" id="re-status-${q.id}" style="font-size:12.5px"></span></div>`
         : `<pre class="softpre">${escapeHtml(q.run_examples || '(none)')}</pre>`}
-      <p class="muted" style="margin:6px 0 0;font-size:12.5px">With examples here, candidates get <strong>Run on the examples</strong> under this question (Part 1): their own code runs in their browser on these, and they see whether it gives the answer after <code>-></code>. Every line needs one. Use simple cases; keep the hard ones in the test inputs above. Empty = no Run button.</p></div>` : ''}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">With examples here, candidates get <strong>Run on the examples</strong> under this question (Part 1): their own code runs in their browser on these, and they see whether it gives the answer after <code>-></code>. Every line needs one. Use simple cases; keep the hard ones in the test inputs above. Empty = no Run button.</p></div>
+    <div class="detail-block"><h3>Program tests, any language (needs the code-running server)</h3>
+      ${['io_examples', 'io_tests'].map((k) => `<label class="field" for="${k}-${q.id}" style="margin-top:6px">${k === 'io_examples' ? 'Examples (shown to candidates, up to 3)' : 'Hidden tests (admin only, up to 8)'}</label>
+        ${IS_MANAGER && !q.deleted_at
+          ? `<textarea id="${k}-${q.id}" rows="${k === 'io_tests' ? 6 : 4}" class="mono" spellcheck="false" placeholder="5&#10;1 2 3 4 5&#10;---&#10;15&#10;===&#10;1&#10;7&#10;---&#10;7">${escapeHtml(q[k] || '')}</textarea>`
+          : `<pre class="softpre">${escapeHtml(q[k] || '(none)')}</pre>`}`).join('')}
+      ${IS_MANAGER && !q.deleted_at ? `<div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-iosave="${q.id}">Save program tests</button><span class="muted" id="io-status-${q.id}" style="font-size:12.5px"></span></div>` : ''}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">For answers in any language (Java, C++, Go, …): the candidate writes a whole program that reads the input and prints the answer. Each test is the input, a line <code>---</code>, then the expected output; put a line <code>===</code> between tests. Candidates can run their program on the examples during the test; the hidden tests are checked by <strong>Check code on hidden tests</strong> after it. Say in the question that the answer reads the input and prints the result.</p></div>` : ''}
     ${q.category === 'sql' ? `<div class="detail-block"><h3>Hidden datasets (admin only · for Auto-check on hidden tests)</h3>
       ${IS_MANAGER && !q.deleted_at
         ? `<textarea id="ti-${q.id}" rows="7" class="mono" spellcheck="false" placeholder="orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|&#10;| 1  | 7           | 0      |&#10;===&#10;orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|">${escapeHtml(q.test_inputs || '')}</textarea>

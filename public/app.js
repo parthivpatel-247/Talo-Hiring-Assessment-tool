@@ -41,6 +41,8 @@ const TEAM = document.body && document.body.dataset.team === 'docs' ? 'docs' : '
 const IS_DOCS = TEAM === 'docs';
 // Candidates may run their SQL / Python (Assessment settings, "Candidates can run their code").
 let RUN_CODE = false;
+// Languages Hevo's code-running server can run (any language; src/lib/coderunner.ts), if it is set up.
+let RUN_SERVER = new Set();
 // Both teams on one Talo: the Writers page lives at /writers/ and its calls go to
 // /api/writers/…, which the server runs against the Writers team's database.
 const API_BASE = IS_DOCS && /^\/writers(\/|$)/.test(location.pathname) ? '/api/writers/' : '/api/';
@@ -91,6 +93,7 @@ function applyTwoPartUi() {
         if (cfg && cfg.assessmentMinutes) setAll('js-min', cfg.assessmentMinutes);
         if (cfg && cfg.photo) Photo.enable();
         if (cfg && cfg.runCode) RUN_CODE = true;
+        if (cfg && Array.isArray(cfg.runServer)) RUN_SERVER = new Set(cfg.runServer);
         if (cfg && cfg.brand) applyBrand(cfg.brand);
         if (!IS_DOCS && cfg && cfg.questions) { setAll('js-qcount', cfg.questions); setAll('js-qcount-s', cfg.questions === 1 ? '' : 's'); }
         if (!IS_DOCS && cfg && Number(cfg.wordLimit) > 0) { DEFAULT_WORDS = Number(cfg.wordLimit); setAll('js-words', DEFAULT_WORDS); }
@@ -586,6 +589,8 @@ function makePart(part) {
     apanel.querySelectorAll('.runbox').forEach((b) => b.remove());
     if (IS_DOCS || part !== 'part1') return;
     const lang = codeLang(q);
+    // Program examples (stdin → output) run on the code-running server, in any language it has.
+    if (q.ioExamples && q.ioExamples.length && lang && RUN_SERVER.has(lang)) { addServerRun(q, lang); return; }
     // Examples run in Python only; another language gets the plain Run (if on) and a note.
     if (q.runExamples && (!lang || lang === 'python')) { addRunBox(q); return; }
     if (lang && (RUN_CODE || q.runExamples)) addPlainRun(q, lang, !!q.runExamples);
@@ -647,6 +652,7 @@ function makePart(part) {
     const name = window.TaloCodeEditor.label(lang);
     const box = document.createElement('div');
     box.className = 'runbox';
+    if (RUN_CODE && !window.TaloCodeEditor.RUNNABLE.has(lang) && RUN_SERVER.has(lang)) { addServerRun(q, lang); return; }
     if (!RUN_CODE || !window.TaloCodeEditor.RUNNABLE.has(lang)) {
       if (lang === 'text') return;
       box.innerHTML = `<p class="runnote">${examplesArePython ? `The examples can be run in Python only. ` : ''}${RUN_CODE ? `${escapeHtml(name)} can't be run in the browser here (Python, JavaScript and SQL can). ` : ''}Your ${escapeHtml(name)} answer is saved and marked as usual.</p>`;
@@ -693,6 +699,50 @@ function makePart(part) {
       } catch (e) { out.innerHTML = `<p class="runmsg bad">${escapeHtml((e && e.message) || 'Could not run it.')}</p>`; }
       finally { btn.disabled = false; btn.textContent = lang === 'sql' ? '▶ Run query again' : '▶ Run again'; }
     });
+  }
+  // Run on Hevo's code-running server (any language): on the question's examples, if it has
+  // some, or on input the candidate types. A whole program: read the input, print the answer.
+  // It saves nothing and changes no marks.
+  function addServerRun(q, lang) {
+    const name = window.TaloCodeEditor.label(lang);
+    const ex = q.ioExamples || [];
+    const box = document.createElement('div');
+    box.className = 'runbox';
+    box.innerHTML = `<div class="runhead">${ex.length ? `<button type="button" class="secondary runbtn" data-run="ex">▶ Run on the examples</button>` : ''}
+        <button type="button" class="secondary runbtn" data-run="own">▶ Run${ex.length ? ' with my input' : ''}</button>
+        <span class="runnote">Runs your ${escapeHtml(name)} program on Talo's server. It reads the input and prints the answer.${ex.length ? ` ${ex.length} example${ex.length === 1 ? '' : 's'}.` : ''} Running doesn't change your marks.</span></div>
+      <label class="runstdin"><span>Input for “Run${ex.length ? ' with my input' : ''}” (optional)</span><textarea rows="2" spellcheck="false" aria-label="Program input"></textarea></label>
+      <div class="runout" aria-live="polite"></div>`;
+    answerHost().insertAdjacentElement('afterend', box);
+    const out = box.querySelector('.runout'), stdin = box.querySelector('textarea');
+    const pre = (s, cls = '') => `<pre class="runpre ${cls}">${escapeHtml(s)}</pre>`;
+    box.querySelectorAll('.runbtn').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!answer.value.trim()) { out.innerHTML = '<p class="runmsg">Write your code above first.</p>'; return; }
+      box.querySelectorAll('.runbtn').forEach((b) => { b.disabled = true; });
+      out.innerHTML = '<p class="runmsg">Running…</p>';
+      try {
+        const body = { questionId: q.id, lang, code: answer.value };
+        if (btn.dataset.run === 'own') body.stdin = stdin.value;
+        const r = await api('/api/candidate/part1/run', { method: 'POST', body: JSON.stringify(body) });
+        const rs = r.results || [];
+        const first = rs[0] || {};
+        if (first.error) { out.innerHTML = `<p class="runmsg bad">${escapeHtml(first.error)}</p>`; return; }
+        if (first.compileError) { out.innerHTML = `<p class="runmsg bad">It doesn't compile:</p>${pre(first.compileError, 'bad')}`; return; }
+        if (btn.dataset.run === 'own') {
+          out.innerHTML = (first.stdout ? pre(first.stdout) : '<p class="runmsg">It ran and printed nothing.</p>')
+            + (first.timedOut ? '<p class="runmsg bad">Stopped: it ran too long (an endless loop?).</p>' : '')
+            + (first.stderr ? `<p class="runmsg bad">Errors:</p>${pre(first.stderr, 'bad')}` : '');
+          return;
+        }
+        const ok = rs.filter((x) => x.pass).length;
+        out.innerHTML = `<p class="runmsg ${ok === rs.length ? 'ok' : ''}">${ok} of ${rs.length} examples print the expected output.</p>
+          <table class="runtable"><thead><tr><th>Input</th><th>Expected</th><th>Your output</th><th></th></tr></thead><tbody>${rs.map((x) => `<tr>
+            <td>${pre(x.input || '(none)')}</td><td>${pre(x.expected || '')}</td>
+            <td>${x.timedOut ? '<span class="bad">too slow</span>' : pre(x.stdout || '(nothing)')}${x.stderr ? pre(x.stderr, 'bad') : ''}</td>
+            <td>${x.pass ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>'}</td></tr>`).join('')}</tbody></table>`;
+      } catch (e) { out.innerHTML = `<p class="runmsg bad">${escapeHtml((e && e.message) || 'Could not run it.')}</p>`; }
+      finally { box.querySelectorAll('.runbtn').forEach((b) => { b.disabled = false; }); }
+    }));
   }
   function parseExampleLines(text) {
     return String(text || '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => {

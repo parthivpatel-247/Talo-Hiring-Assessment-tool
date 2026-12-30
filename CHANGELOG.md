@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.0 · Dec 2026
+
+- **Run code in any language** on Hevo's own code-running server (Piston, free to host;
+  `docs/CODE-RUNNER.md`, kit in `runner/`): candidates run Java, C++, Go, C#, Kotlin,
+  Ruby, TypeScript and C answers on input or on the question's examples; staff check them
+  on hidden program tests after the test, and the grader gets the result. Off until
+  `CODE_RUNNER_URL` and `CODE_RUNNER_KEY` are set.
+
 ## v1.11.9 · Dec 2026
 
 - **Company workspaces switched on** (live once `WORKSPACE_BASE_DOMAIN` is set):

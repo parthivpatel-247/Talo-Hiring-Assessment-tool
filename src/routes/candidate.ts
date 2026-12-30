@@ -1,4 +1,5 @@
 import { cleanCodeLang, ensureCodeLangCol } from '../lib/code-langs';
+import { runnerOn, runnerLang, runProgram, sameOutput, parseIoTests, ensureIoCols, takeCandidateRun, IO_LIMITS, RUNNER_LANGS } from '../lib/coderunner';
 import { workspaceBrand } from '../lib/workspace-settings';
 import { ensureRunExamplesCol, PYCHECK_CATEGORIES } from '../lib/pycheck';
 import type { Env, Candidate } from '../types';
@@ -127,6 +128,7 @@ export async function handleCandidateRoute(
       wordLimit: f.wordLimit,
       twoPart: f.twoPart,
       runCode: f.runCode,
+      ...(runnerOn(env) ? { runServer: Object.keys(RUNNER_LANGS) } : {}),
       photo: await photoCheckOn(env),
       ...((await workspaceBrand(env)) ? { brand: await workspaceBrand(env) } : {}),
       ...(f.twoPart ? { parts: { part1: { questions: p1q, minutes: p1min }, part2: { questions: f.part2Questions, minutes: f.part2Minutes } } } : {}),
@@ -189,19 +191,22 @@ export async function handleCandidateRoute(
     await ensureMcqCols(env);
     await ensureRunExamplesCol(env);
     await ensureCodeLangCol(env);
+    await ensureIoCols(env);
     const rows = await env.DB.prepare(
-      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, qb.run_examples, pa2.answer_text AS answer, pa2.code_lang AS lang
+      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, qb.run_examples, qb.io_examples, pa2.answer_text AS answer, pa2.code_lang AS lang
        FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers pa2 ON pa2.candidate_id = pa.candidate_id AND pa2.question_id = qb.id
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(candidate.id)
-      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; run_examples: string | null; answer: string | null; lang: string | null }>();
+      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; run_examples: string | null; io_examples: string | null; answer: string | null; lang: string | null }>();
     // Multiple choice sends the options, never which one is right (correct_option is not selected).
     // Python/DSA: the examples the candidate may run (never the staff-only test inputs).
     return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '', ...(q.category === 'dsa' && q.lang ? { lang: q.lang } : {}),
       ...(q.category === MCQ ? { options: parseOptions(q.options_json) } : {}),
-      ...(q.run_examples && PYCHECK_CATEGORIES.has(q.category) ? { runExamples: q.run_examples } : {}) }));
+      ...(q.run_examples && PYCHECK_CATEGORIES.has(q.category) ? { runExamples: q.run_examples } : {}),
+      // Program examples (stdin → expected output), any language; never the hidden io_tests.
+      ...(q.io_examples && PYCHECK_CATEGORIES.has(q.category) ? { ioExamples: parseIoTests(q.io_examples).slice(0, IO_LIMITS.maxExamples) } : {}) }));
   };
   // Part 2 (open book): the candidate's copies, with the sample data and hint of the
   // bank question each came from. Never the reference answer, rubric or marks.
@@ -314,6 +319,40 @@ export async function handleCandidateRoute(
     const left = await heartbeat(env, candidate.id, 'part1');
     if (left <= 0) { await finish(); return json({ ok: true, closed: true }); }
     return json({ ok: true }); // no correctness, ever
+  }
+
+  // Run a program on Hevo's code-running server (any language): on the question's
+  // examples, or on input the candidate typed. Only while Part 1 is open; counted.
+  if (path === '/api/candidate/part1/run' && request.method === 'POST') {
+    if (!runnerOn(env)) return json({ error: 'Running code on the server is not set up.' }, { status: 404 });
+    if (!started || closed || pastDeadline()) return json({ error: 'The test is not open.' }, { status: 409 });
+    const b = await request.json<{ questionId?: unknown; lang?: unknown; code?: unknown; stdin?: unknown }>().catch(() => ({} as Record<string, unknown>));
+    const lang = typeof b.lang === 'string' ? b.lang : '';
+    const code = typeof b.code === 'string' ? b.code : '';
+    if (!runnerLang(lang)) return json({ error: 'This language cannot be run here.' }, { status: 400 });
+    if (!code.trim()) return json({ error: 'Write your code first.' }, { status: 400 });
+    if (code.length > IO_LIMITS.maxCodeChars) return json({ error: 'Your code is too long to run.' }, { status: 400 });
+    await ensureIoCols(env);
+    const q = await env.DB.prepare(
+      'SELECT qb.category, qb.io_examples FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id WHERE pa.candidate_id = ? AND pa.question_id = ?'
+    ).bind(candidate.id, String(b.questionId ?? '')).first<{ category: string; io_examples: string | null }>();
+    if (!q || !PYCHECK_CATEGORIES.has(q.category)) return json({ error: 'Code can be run on Python and DSA questions only.' }, { status: 400 });
+    if (q.category === 'python' && lang !== 'python') return json({ error: 'This question is answered in Python.' }, { status: 400 });
+    if (!features.runCode && !q.io_examples) return json({ error: 'Running code is not switched on for this test.' }, { status: 403 });
+    const refused = await takeCandidateRun(env, candidate.id);
+    if (refused) return json({ error: refused }, { status: 429 });
+    const custom = typeof b.stdin === 'string';
+    const tests = custom ? [{ input: String(b.stdin).slice(0, IO_LIMITS.maxBlockChars), expected: null as string | null }]
+      : parseIoTests(q.io_examples).slice(0, IO_LIMITS.maxExamples).map((t) => ({ input: t.input, expected: t.expected as string | null }));
+    if (!tests.length) tests.push({ input: '', expected: null });
+    const results = [];
+    for (const t of tests) {
+      const r = await runProgram(env, lang, code, t.input);
+      results.push({ input: t.input, expected: t.expected, stdout: r.stdout, stderr: r.stderr, compileError: r.compileError, timedOut: r.timedOut, error: r.error,
+        pass: t.expected == null || r.error || r.compileError ? null : r.ok && sameOutput(t.expected, r.stdout) });
+      if (r.error || r.compileError) break; // the same for every input
+    }
+    return json({ results });
   }
 
   if (path === '/api/candidate/part1/heartbeat' && request.method === 'POST') {

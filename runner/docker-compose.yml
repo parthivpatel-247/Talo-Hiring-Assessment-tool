@@ -1,0 +1,39 @@
+# Hevo's code-running server for Talo: Piston (runs code in any language, sandboxed)
+# behind Caddy (HTTPS and a key check). Setup: docs/CODE-RUNNER.md.
+#
+#   cp .env.example .env    # then set RUNNER_DOMAIN and RUNNER_KEY
+#   docker compose up -d
+#   ./install-languages.sh  # once: downloads the language packages
+#   ./smoke-test.sh         # checks every language through the proxy
+services:
+  piston:
+    image: ghcr.io/engineer-man/piston
+    restart: unless-stopped
+    privileged: true # Piston's sandbox (isolate) needs cgroups
+    expose: ["2000"]
+    volumes:
+      - ./packages:/piston/packages
+    tmpfs:
+      - /piston/jobs:exec,uid=1000,gid=1000,mode=711
+      - /tmp:exec
+    environment:
+      - PISTON_RUN_TIMEOUT=3000
+      - PISTON_COMPILE_TIMEOUT=10000
+      - PISTON_OUTPUT_MAX_SIZE=65536
+      - PISTON_MAX_CONCURRENT_JOBS=8
+      - PISTON_DISABLE_NETWORKING=true # submitted code can't reach the internet
+      - PISTON_MAX_PROCESS_COUNT=64
+      - PISTON_MAX_FILE_SIZE=1000000
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [piston]
+    ports: ["80:80", "443:443"]
+    env_file: .env
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  caddy_data:

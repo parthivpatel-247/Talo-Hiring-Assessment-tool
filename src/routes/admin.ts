@@ -25,6 +25,7 @@ import { handleRatingsAdmin } from '../lib/rating';
 import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
 import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
 import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
+import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
 import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
@@ -1319,6 +1320,7 @@ export async function handleAdminRoute(
     await ensureTestInputsCol(env);
     await ensureTagsCol(env);
     await ensureRunExamplesCol(env);
+    await ensureIoCols(env); // program tests (lib/coderunner.ts)
     // ?deleted=1 returns the soft-deleted bin (for restore); otherwise only live rows.
     const qUrl = new URL(request.url);
     const wantDeleted = qUrl.searchParams.get('deleted') === '1';
@@ -1504,7 +1506,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown; tags: unknown }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown; io_examples: unknown; io_tests: unknown; tags: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1542,6 +1544,15 @@ export async function handleAdminRoute(
       if (!t.ok) return json({ error: t.error }, { status: 400 });
       runExamplesEdit = t.value;
     }
+    // Program tests for any language (lib/coderunner.ts): examples candidates run, hidden tests staff check.
+    const ioEdit: { io_examples?: string | null; io_tests?: string | null } = {};
+    for (const [k, max] of [['io_examples', IO_LIMITS.maxExamples], ['io_tests', IO_LIMITS.maxTests]] as const) {
+      if (b[k] === undefined) continue;
+      if (!PYCHECK_CATEGORIES.has(q.category)) return json({ error: 'Program tests are for Python and DSA questions.' }, { status: 400 });
+      const t = cleanIoTests(b[k], max);
+      if (!t.ok) return json({ error: t.error }, { status: 400 });
+      ioEdit[k] = t.value;
+    }
     let mcqEdit: { options: string[]; correct: number } | null = null;
     if (q.category === MCQ) {
       if (newPart === 2) return json({ error: 'Multiple-choice questions are for Part 1 (closed book) only.' }, { status: 400 });
@@ -1577,11 +1588,15 @@ export async function handleAdminRoute(
         q.id
       )
       .run();
+    if (Object.keys(ioEdit).length) {
+      await ensureIoCols(env);
+      for (const [k, v] of Object.entries(ioEdit)) await env.DB.prepare(`UPDATE question_bank SET ${k === 'io_tests' ? 'io_tests' : 'io_examples'} = ? WHERE id = ?`).bind(v, q.id).run();
+    }
     if (runExamplesEdit !== undefined) { await ensureRunExamplesCol(env); await env.DB.prepare('UPDATE question_bank SET run_examples = ? WHERE id = ?').bind(runExamplesEdit, q.id).run(); }
     if (tagsEdit !== undefined) { await ensureTagsCol(env); await env.DB.prepare('UPDATE question_bank SET tags = ? WHERE id = ?').bind(tagsEdit, q.id).run(); }
     if (testInputsEdit !== undefined) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsEdit, q.id).run(); }
     if (mcqEdit) await env.DB.prepare('UPDATE question_bank SET options_json = ?, correct_option = ? WHERE id = ?').bind(JSON.stringify(mcqEdit.options), mcqEdit.correct, q.id).run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples', 'tags'] as const).filter((k) => b[k] != null);
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples', 'io_examples', 'io_tests', 'tags'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }
@@ -1761,7 +1776,7 @@ export async function handleAdminRoute(
     // touched (one look-up instead of creating each table first), which keeps a delete
     // well inside the Free plan's 50 statements per request.
     const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-    const byCandidate = ['webhook_outbox', 'answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
+    const byCandidate = ['code_runs', 'webhook_outbox', 'answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
       'answer_replays', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'attempts'];
     await env.DB.batch([
       ...(have.has('interview_slots') ? [env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id)] : []), // the slot stays, free again
@@ -2141,6 +2156,7 @@ export async function handleAdminRoute(
       // (e.g. earlier on the assessment day) can sit the test again.
       env.DB.prepare("UPDATE candidates SET status = 'part2_ready', retake_granted = 1, access_revoked = 0, grading_claim = NULL, manual_total = NULL, manual_total_reason = NULL, manual_total_by = NULL, manual_total_at = NULL, status_before_revoke = NULL WHERE id = ?").bind(id),
     ]);
+    await resetCandidateRuns(env, [id]); // a fresh set of code runs (lib/coderunner.ts)
     await audit(env, 'retake', id);
     return json({ ok: true });
   }
