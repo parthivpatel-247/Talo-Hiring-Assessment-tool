@@ -347,3 +347,95 @@ def talo_run(payload_json):
                 row["status"] = "fail"
         res["tests"].append(row)
     return json.dumps(res)
+
+
+# ---------- data questions (notebook style; src/lib/notebook.ts) ----------
+_CELL_MARK = "# %%"
+_MAX_CELLS = 30
+
+
+def _cells(src):
+    """Splits code at lines starting with "# %%" (the usual notebook-in-a-file mark)."""
+    cells, cur, start = [], [], 1
+    for n, line in enumerate((src or "").splitlines(), 1):
+        if line.lstrip().startswith(_CELL_MARK) and cur:
+            cells.append((start, "\n".join(cur)))
+            cur, start = [], n
+        cur.append(line)
+    if cur:
+        cells.append((start, "\n".join(cur)))
+    return [c for c in cells if c[1].strip()][:_MAX_CELLS] or [(1, "")]
+
+
+def _show(v):
+    """What a notebook shows for a cell's last expression: tables as text, the rest as repr."""
+    to_string = getattr(v, "to_string", None)
+    if callable(to_string) and type(v).__name__ in ("DataFrame", "Series"):
+        try:
+            return to_string(max_rows=30, max_cols=12)[:_MAX_OUT]
+        except Exception:  # noqa: BLE001
+            pass
+    return _short(v, _MAX_OUT)
+
+
+def _run_cells(src, label, files):
+    import os
+    import tempfile
+
+    work = tempfile.mkdtemp()
+    for f in files or []:
+        name = os.path.basename(str(f.get("name") or ""))
+        if name:
+            with open(os.path.join(work, name), "w", encoding="utf-8") as fh:
+                fh.write(str(f.get("text") or ""))
+    os.chdir(work)  # pd.read_csv("sales.csv") finds the question's files
+    ns = {"__name__": "__main__", "__builtins__": builtins}
+    out_cells = []
+    for start, cell in _cells(src):
+        row = {"out": "", "show": None}
+        cap = _Cap()
+        try:
+            # Padded with blank lines, so errors give the line in the whole answer.
+            tree = ast.parse("\n" * (start - 1) + cell, label)
+        except SyntaxError as e:
+            row["error"] = _err(e, label)
+            out_cells.append(row)
+            break
+        last = tree.body.pop() if tree.body and isinstance(tree.body[-1], ast.Expr) else None
+        with contextlib.redirect_stdout(cap), contextlib.redirect_stderr(cap):
+            try:
+                exec(compile(tree, label, "exec"), ns)
+                if last is not None:
+                    v = eval(compile(ast.Expression(last.value), label, "eval"), ns)
+                    if v is not None:
+                        row["show"] = _show(v)
+            except BaseException as e:  # noqa: BLE001
+                row["error"] = _err(e, label)
+        row["out"] = cap.getvalue()
+        out_cells.append(row)
+        if "error" in row:
+            break
+    return out_cells
+
+
+def _final(cells):
+    """The notebook's answer, for comparing: the last cell's output and value."""
+    if not cells or "error" in cells[-1]:
+        return None
+    c = cells[-1]
+    return "\n".join(x.strip() for x in (c["out"], c["show"] or "") if x and x.strip())
+
+
+def talo_notebook(payload_json):
+    builtins.input = _no_input
+    p = json.loads(payload_json)
+    files = p.get("files") or []
+    res = {"cells": _run_cells(p.get("code") or "", "<answer>", files)}
+    ref = p.get("reference") or ""
+    if ref.strip():
+        ref_cells = _run_cells(ref, "<reference>", files)
+        res["refCells"] = ref_cells
+        a, b = _final(res["cells"]), _final(ref_cells)
+        if a is not None and b is not None:
+            res["finalMatch"] = " ".join(a.split()) == " ".join(b.split())
+    return json.dumps(res)

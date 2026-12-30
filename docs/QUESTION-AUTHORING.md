@@ -39,6 +39,37 @@ work. Question bank → Add a question, Bulk import (JSON), or **Draft questions
   otherwise the model answer's result is the expected one.
 - **Examples candidates can run** (shown): `args -> expected`, one per line, easy cases.
 
+## Data analysis (pandas, notebook style)
+
+A Python question with **Data files** (Question bank → View → Data files) becomes a data
+question:
+
+- Candidates see the files (the first lines of each) and get **Run the notebook**. Their
+  code runs in their browser with pandas, with the files in the current folder:
+  `pd.read_csv("sales.csv")`. They start a new cell with a line `# %%`; each cell shows
+  what it prints and the value of its last line, as in Jupyter.
+- Write the files after a line `=== name.csv` each (`.csv`, `.tsv`, `.json` or `.txt`),
+  up to 5 files and 200 KB in all. Keep them small: 20–200 rows is plenty.
+- Write the reference answer as a notebook too, ending with the answer (a printed line,
+  or a value on the last line). On the answer page, **Run the notebook (with the
+  reference)** runs both and says whether the last outputs match. Marks still come from
+  AI grading and from you.
+- The data is shown to candidates: never put the answer in it.
+- Once only, before the first data question: `node scripts/fetch-pandas.mjs`, then commit
+  `public/vendor/pyodide/*.whl` and deploy. pandas adds about 9 MB to the browser's first
+  load of Python, on data questions only.
+
+Example: *"sales.csv has one row per order. Print the region with the highest total
+revenue, and its total."* Reference:
+
+```python
+import pandas as pd
+df = pd.read_csv("sales.csv")
+# %%
+totals = df.groupby("region")["revenue"].sum()
+print(totals.idxmax(), totals.max())
+```
+
 ## DSA (any language)
 
 - Describe the input and output precisely, with one small example.

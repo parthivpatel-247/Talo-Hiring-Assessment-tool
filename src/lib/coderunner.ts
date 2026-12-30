@@ -121,6 +121,7 @@ export async function ensureIoCols(env: Env): Promise<void> {
   await ensureOnce(env.DB, 'qbank.io-tests', async () => {
     await addColumnTo(env.DB, 'ALTER TABLE question_bank ADD COLUMN io_examples TEXT');
     await addColumnTo(env.DB, 'ALTER TABLE question_bank ADD COLUMN io_tests TEXT');
+    await addColumnTo(env.DB, 'ALTER TABLE question_bank ADD COLUMN data_files TEXT'); // data questions (lib/notebook.ts)
   });
 }
 

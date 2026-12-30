@@ -1914,6 +1914,16 @@ document.addEventListener('click', async (e) => {
 
 // Python check: run a candidate's Python answer on the question's test inputs, in this
 // browser (public/pycheck/run.js). Loaded only when someone clicks.
+/** A data question's stored files (=== name lines) → [{ name, text }] (src/lib/notebook.ts). */
+function parseDataFiles(text) {
+  const files = [];
+  for (const line of String(text || '').replace(/\r\n?/g, '\n').split('\n')) {
+    const m = /^===\s+(\S+)\s*$/.exec(line);
+    if (m) files.push({ name: m[1], text: '' });
+    else if (files.length) files[files.length - 1].text += `${line}\n`;
+  }
+  return files;
+}
 function pyCheckable(a) {
   const code = (a.answer_text || '').trim();
   if (!code) return false;
@@ -1924,7 +1934,7 @@ let pyCheckLoading = null;
 function loadPyCheck() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!pyCheckLoading) pyCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=5';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=6';
     s.onload = () => resolve(); s.onerror = () => { pyCheckLoading = null; reject(new Error('Could not load the Python check.')); };
     document.head.appendChild(s);
   });
@@ -1937,6 +1947,10 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try {
     await loadPyCheck();
+    if (a.data_files) { // a data question: both notebooks on the question's files
+      await window.TaloPyCheck.checkNotebook(out, { code: a.answer_text, reference: a.reference_answer, files: parseDataFiles(a.data_files) });
+      return;
+    }
     const r = await window.TaloPyCheck.check(out, { code: a.answer_text, reference: a.reference_answer, testInputs: a.test_inputs, expectedOutput: a.expected_output, quality: true });
     // Keep the result for grading, like the bulk check does (only with test inputs).
     saveCodeCheck(a, codeCheckResult(r, a.test_inputs));
@@ -2144,6 +2158,17 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try {
     await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ io_examples: $(`io_examples-${id}`).value, io_tests: $(`io_tests-${id}`).value }) });
+    if (st) st.textContent = 'Saved.';
+  } catch (err) { if (st) st.textContent = err.message; }
+  finally { b.disabled = false; }
+});
+// Data files on a Python question (Question bank, managers; src/lib/notebook.ts).
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-dfsave]'); if (!b) return;
+  const id = b.dataset.dfsave; const st = $(`df-status-${id}`);
+  b.disabled = true;
+  try {
+    await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ data_files: $(`df-${id}`).value }) });
     if (st) st.textContent = 'Saved.';
   } catch (err) { if (st) st.textContent = err.message; }
   finally { b.disabled = false; }
@@ -2477,6 +2502,12 @@ function questionDetailHtml(q) {
           : `<pre class="softpre">${escapeHtml(q[k] || '(none)')}</pre>`}`).join('')}
       ${IS_MANAGER && !q.deleted_at ? `<div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-iosave="${q.id}">Save program tests</button><span class="muted" id="io-status-${q.id}" style="font-size:12.5px"></span></div>` : ''}
       <p class="muted" style="margin:6px 0 0;font-size:12.5px">For answers in any language (Java, C++, Go, …): the candidate writes a whole program that reads the input and prints the answer. Each test is the input, a line <code>---</code>, then the expected output; put a line <code>===</code> between tests. Candidates can run their program on the examples during the test; the hidden tests are checked by <strong>Check code on hidden tests</strong> after it. Say in the question that the answer reads the input and prints the result.</p></div>` : ''}
+    ${q.category === 'python' ? `<div class="detail-block"><h3>Data files: a notebook question with pandas (shown to candidates)</h3>
+      ${IS_MANAGER && !q.deleted_at
+        ? `<textarea id="df-${q.id}" rows="7" class="mono" spellcheck="false" placeholder="=== sales.csv&#10;region,month,revenue&#10;North,Jan,120&#10;South,Jan,95">${escapeHtml(q.data_files || '')}</textarea>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-dfsave="${q.id}">Save data files</button><span class="muted" id="df-status-${q.id}" style="font-size:12.5px"></span></div>`
+        : `<pre class="softpre">${escapeHtml(q.data_files || '(none)')}</pre>`}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">With files here, this becomes a data question: candidates see the files and get <strong>Run the notebook</strong>, which runs their pandas code in their browser with the files in the current folder. They split their work into cells with lines <code># %%</code>. Start each file with a line <code>=== name.csv</code>; up to 5 files, 200 KB in all. Write the reference answer as a notebook too: on the answer page, staff run both and see whether the last outputs match. Never put the answer in the data.</p></div>` : ''}
     ${q.category === 'sql' ? `<div class="detail-block"><h3>Hidden datasets (admin only · for Auto-check on hidden tests)</h3>
       ${IS_MANAGER && !q.deleted_at
         ? `<textarea id="ti-${q.id}" rows="7" class="mono" spellcheck="false" placeholder="orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|&#10;| 1  | 7           | 0      |&#10;===&#10;orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|">${escapeHtml(q.test_inputs || '')}</textarea>
@@ -3460,7 +3491,7 @@ async function showDetail(id) {
       ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
       ${(IS_DOCS || part === 'part1') && Number(a.replay_size) > 0 ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-replay="${part}:${i}">Typing replay</button><div class="sqlcheck-out" id="replay-${part}-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && jsCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-jsrun="${i}">Run the tests (JavaScript)</button><div class="sqlcheck-out" id="jsout-${i}"></div></div>` : ''}
-      ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
+      ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.data_files ? 'Run the notebook (with the reference)' : a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}
       ${a.ai_reasoning ? `<p class="muted" style="margin:8px 0 0"><strong>Grading:</strong> ${escapeHtml(a.ai_reasoning)}</p>` : ''}
       ${dedHtml(a.deductions)}

@@ -1,6 +1,6 @@
 // Checks the Python check (public/pycheck/run.js + public/pycheck/harness.py) with the
 // same Pyodide the browser uses, run here in Node. Part of `npm test`.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
@@ -94,6 +94,27 @@ j = await jsTests('function f( {', [jt('[1]', '1')]);
 assert.equal(j.fn, null); assert.match(j.loadError, /SyntaxError/);
 j = await jsTests('function f() { return typeof fetch; }', [jt('[]', '"undefined"')]);
 assert.equal(j.tests[0].status, 'pass'); // no network inside the worker
+
+// Data questions (notebook style): cells split by "# %%", files in the current folder,
+// each cell's printed output and last value, errors with the line, the last output compared.
+const nb = (job) => JSON.parse(py.globals.get('talo_notebook')(JSON.stringify(job)));
+const files = [{ name: 'sales.csv', text: 'region,revenue\nNorth,120\nSouth,95\nNorth,30\n' }];
+let n = nb({ code: 'import csv\n# %%\nrows = list(csv.DictReader(open("sales.csv")))\nlen(rows)\n# %%\nprint(sum(int(r["revenue"]) for r in rows))\n', files,
+  reference: 'import csv\nprint(sum(int(r["revenue"]) for r in csv.DictReader(open("sales.csv"))))\n' });
+assert.equal(n.cells.length, 3); assert.equal(n.cells[1].show, '3'); assert.equal(n.cells[2].out, '245\n'); assert.equal(n.finalMatch, true);
+n = nb({ code: 'x = 1\n# %%\n1/0\n# %%\nprint(2)\n', files });
+assert.equal(n.cells.length, 2); assert.match(n.cells[1].error, /ZeroDivisionError.*line 3/);
+n = nb({ code: 'open("../../etc/x.csv")\n', files: [{ name: '../evil.csv', text: 'a' }] });
+assert.match(n.cells[0].error, /FileNotFoundError/); // a file name never leaves the work folder
+// pandas, when scripts/fetch-pandas.mjs has put it in public/vendor/pyodide/.
+const lock = JSON.parse(readFileSync(root + 'public/vendor/pyodide/pyodide-lock.json', 'utf8'));
+if (existsSync(root + 'public/vendor/pyodide/' + lock.packages.pandas.file_name)) {
+  await py.loadPackage(['pandas'], { messageCallback: () => {} });
+  n = nb({ code: 'import pandas as pd\ndf = pd.read_csv("sales.csv")\n# %%\ndf.groupby("region")["revenue"].sum()\n', files,
+    reference: 'import pandas as pd\npd.read_csv("sales.csv").groupby("region").revenue.sum()\n' });
+  assert.match(n.cells[1].show, /North\s+150/); assert.equal(n.finalMatch, true);
+  console.log('Notebook with pandas: OK');
+} else console.log('Notebook: OK (pandas not fetched: node scripts/fetch-pandas.mjs)');
 
 console.log('Python check: OK');
 process.exit(0);

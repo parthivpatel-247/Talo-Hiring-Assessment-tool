@@ -520,3 +520,13 @@ button.ghost { color: var(--accent-text); }
 /* Accessibility: headings that look like the small section titles; text only screen readers read. */
 .as-h3 { font-size: 0.95rem; margin: 0 0 6px; font-weight: 600; color: var(--ink); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Data questions (notebook style): the files, and each cell's output. */
+.datafiles { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.datafiles-h { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+.datafiles summary { cursor: pointer; font-size: 13px; padding: 2px 0; }
+pre.datafile, .nbcell pre { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: var(--line-soft); color: var(--ink); border: 1px solid var(--line); font-family: var(--mono); font-size: 12.5px; line-height: 1.45; overflow: auto; max-height: 320px; white-space: pre; }
+.nbcell { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
+.nbcell-n { font: 12px ui-monospace, monospace; color: var(--muted); min-width: 34px; padding-top: 8px; }
+.nbcell-body { flex: 1; min-width: 0; }
+.nbcell pre.nberr { color: var(--danger); white-space: pre-wrap; }

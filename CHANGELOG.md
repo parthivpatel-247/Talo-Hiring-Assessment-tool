@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.13.0 · Dec 2026
+
+- **Data questions (pandas, notebook style).** A Python question with data files: candidates
+  see the files and run their pandas code in the browser, split into cells with `# %%`,
+  seeing each cell's output. Staff run the candidate's notebook and the reference side by
+  side. `docs/QUESTION-AUTHORING.md`, "Data analysis". Once only: `node scripts/fetch-pandas.mjs`,
+  then commit `public/vendor/pyodide/*.whl`.
+
 ## v1.12.10 · Dec 2026 · security audit run 3
 
 `docs/security-audit/run-3/REPORT.md`. Fixes, each with a test (`test/audit-run3.test.ts`):

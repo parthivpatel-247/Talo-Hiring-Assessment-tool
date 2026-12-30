@@ -140,7 +140,7 @@ let runnerLoading = null;
 function loadRunner() {
   if (window.TaloPyCheck) return Promise.resolve();
   if (!runnerLoading) runnerLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=5';
+    const s = document.createElement('script'); s.src = '/pycheck/run.js?v=6';
     s.onload = () => resolve(); s.onerror = () => { runnerLoading = null; reject(new Error('Could not load the runner. Check your connection and try again.')); };
     document.head.appendChild(s);
   });
@@ -325,6 +325,14 @@ function renderRich(md) {
 
 // Back-compat: the example box uses the same rich renderer.
 function renderSample(md) { return renderRich(md); }
+/** A data question's files: name, size and the first lines of each (the whole file is used by Run). */
+function dataFilesHtml(q) {
+  if (!q.dataFiles || !q.dataFiles.length) return '';
+  return `<div class="datafiles"><div class="datafiles-h">Data files</div>${q.dataFiles.map((f) => {
+    const lines = f.text.split('\n').filter((l) => l !== '');
+    return `<details${f === q.dataFiles[0] ? ' open' : ''}><summary><code>${escapeHtml(f.name)}</code> <span class="muted">${lines.length} line${lines.length === 1 ? '' : 's'}</span></summary><pre class="datafile">${escapeHtml(lines.slice(0, 12).join('\n'))}${lines.length > 12 ? '\n…' : ''}</pre></details>`;
+  }).join('')}</div>`;
+}
 
 // --- Login ---
 $('login-btn').addEventListener('click', () => doLogin());
@@ -568,6 +576,7 @@ function makePart(part) {
       promptHtml(q) +
       code +
       (q.sampleData ? `<div class="sampledata">${renderSample(q.sampleData)}</div>` : '') +
+      dataFilesHtml(q) +
       (q.hint ? `<details class="hintbox"><summary>💡 Show a hint</summary><div class="hinttext">${escapeHtml(q.hint)}</div></details>` : '');
     // Retrigger a quick fade so moving between questions reads as a smooth swap.
     qpanel.classList.remove('q-enter'); void qpanel.offsetWidth; qpanel.classList.add('q-enter');
@@ -610,12 +619,39 @@ function makePart(part) {
   function addRunBoxes(q) {
     apanel.querySelectorAll('.runbox').forEach((b) => b.remove());
     if (IS_DOCS || part !== 'part1') return;
+    // Data questions (notebook style): Run shows each cell's output on the question's files.
+    if (q.dataFiles && q.dataFiles.length) { addNotebookRun(q); return; }
     const lang = codeLang(q);
     // Program examples (stdin → output) run on the code-running server, in any language it has.
     if (q.ioExamples && q.ioExamples.length && lang && RUN_SERVER.has(lang)) { addServerRun(q, lang); return; }
     // Examples run in Python only; another language gets the plain Run (if on) and a note.
     if (q.runExamples && (!lang || lang === 'python')) { addRunBox(q); return; }
     if (lang && (RUN_CODE || q.runExamples)) addPlainRun(q, lang, !!q.runExamples);
+  }
+
+  // Data question (src/lib/notebook.ts): the candidate's notebook runs in this browser with
+  // pandas, on the question's files. Cells are split by "# %%" lines. Saves nothing.
+  function addNotebookRun(q) {
+    const box = document.createElement('div');
+    box.className = 'runbox';
+    box.innerHTML = `<div class="runhead"><button type="button" class="secondary runbtn">▶ Run the notebook</button>
+      <span class="runnote">Python with pandas, in this browser. The data files are in the current folder (<code>pd.read_csv("${escapeHtml(q.dataFiles[0].name)}")</code>). Start a new cell with a line <code># %%</code>; each cell shows what it prints and its last line's value. Running doesn't change your marks.</span></div>
+      <div class="runout nbcells" aria-live="polite"></div>`;
+    answerHost().insertAdjacentElement('afterend', box);
+    const btn = box.querySelector('.runbtn'), out = box.querySelector('.runout');
+    btn.addEventListener('click', async () => {
+      if (!answer.value.trim()) { out.innerHTML = '<p class="runmsg">Write your code above first.</p>'; return; }
+      btn.disabled = true;
+      out.innerHTML = '<p class="runmsg">Loading Python and pandas in your browser (about 22 MB, only the first time)…</p>';
+      try {
+        await loadRunner();
+        const r = await window.TaloPyCheck.notebook({ code: answer.value, files: q.dataFiles }, (stage) => {
+          if (stage === 'running') out.innerHTML = '<p class="runmsg">Running…</p>';
+        });
+        out.innerHTML = window.TaloPyCheck.renderNotebook(r, false);
+      } catch (err) { out.innerHTML = `<p class="runmsg bad">${escapeHtml((err && err.message) || 'Could not run your code.')}</p>`; }
+      finally { btn.disabled = false; btn.textContent = '▶ Run again'; }
+    });
   }
 
   // Run on the examples (Python and DSA questions with examples): the candidate's own code

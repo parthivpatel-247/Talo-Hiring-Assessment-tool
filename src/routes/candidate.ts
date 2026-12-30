@@ -1,4 +1,5 @@
 import { cleanCodeLang, ensureCodeLangCol } from '../lib/code-langs';
+import { parseDataFiles } from '../lib/notebook';
 import { runnerOn, runnerLang, runProgram, sameOutput, parseIoTests, ensureIoCols, takeCandidateRun, IO_LIMITS, RUNNER_LANGS } from '../lib/coderunner';
 import { workspaceBrand } from '../lib/workspace-settings';
 import { ensureRunExamplesCol, PYCHECK_CATEGORIES } from '../lib/pycheck';
@@ -200,20 +201,22 @@ export async function handleCandidateRoute(
     await ensureCodeLangCol(env);
     await ensureIoCols(env);
     const rows = await env.DB.prepare(
-      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, qb.run_examples, qb.io_examples, pa2.answer_text AS answer, pa2.code_lang AS lang
+      `SELECT qb.id, qb.category, qb.prompt, qb.sample_data, qb.hint, qb.word_limit, qb.options_json, qb.run_examples, qb.io_examples, qb.data_files, pa2.answer_text AS answer, pa2.code_lang AS lang
        FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
        LEFT JOIN part1_answers pa2 ON pa2.candidate_id = pa.candidate_id AND pa2.question_id = qb.id
        WHERE pa.candidate_id = ? ORDER BY pa.position`
     )
       .bind(candidate.id)
-      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; run_examples: string | null; io_examples: string | null; answer: string | null; lang: string | null }>();
+      .all<{ id: string; category: string; prompt: string; sample_data: string | null; hint: string | null; word_limit: number | null; options_json: string | null; run_examples: string | null; io_examples: string | null; data_files: string | null; answer: string | null; lang: string | null }>();
     // Multiple choice sends the options, never which one is right (correct_option is not selected).
     // Python/DSA: the examples the candidate may run (never the staff-only test inputs).
     return (rows.results ?? []).map((q) => ({ id: q.id, category: q.category, prompt: q.prompt, sampleData: q.sample_data, hint: q.hint, wordLimit: wordLimitOf(q.word_limit), answer: q.answer ?? '', ...(q.category === 'dsa' && q.lang ? { lang: q.lang } : {}),
       ...(q.category === MCQ ? { options: parseOptions(q.options_json) } : {}),
       ...(q.run_examples && PYCHECK_CATEGORIES.has(q.category) ? { runExamples: q.run_examples } : {}),
       // Program examples (stdin → expected output), any language; never the hidden io_tests.
-      ...(q.io_examples && PYCHECK_CATEGORIES.has(q.category) ? { ioExamples: parseIoTests(q.io_examples).slice(0, IO_LIMITS.maxExamples) } : {}) }));
+      ...(q.io_examples && PYCHECK_CATEGORIES.has(q.category) ? { ioExamples: parseIoTests(q.io_examples).slice(0, IO_LIMITS.maxExamples) } : {}),
+      // Data questions (lib/notebook.ts): the files are part of the question.
+      ...(q.data_files && q.category === 'python' ? { dataFiles: parseDataFiles(q.data_files) } : {}) }));
   };
   // Part 2 (open book): the candidate's copies, with the sample data and hint of the
   // bank question each came from. Never the reference answer, rubric or marks.

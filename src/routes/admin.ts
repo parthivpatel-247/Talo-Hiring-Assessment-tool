@@ -26,6 +26,7 @@ import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
 import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
 import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
 import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
+import { cleanDataFiles } from '../lib/notebook';
 import { handleQuestionDrafts } from '../lib/question-drafts';
 import { handlePadAdmin } from '../lib/pad';
 import { handleSiteCheck } from '../lib/site-check';
@@ -1541,7 +1542,7 @@ export async function handleAdminRoute(
   // Edit a question's fields.
   const editMatch = path.match(/^\/api\/admin\/questions\/([^/]+)$/);
   if (editMatch && request.method === 'PUT') {
-    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown; io_examples: unknown; io_tests: unknown; tags: unknown }>>().catch(() => ({} as any));
+    const b = await request.json<Partial<{ prompt: string; reference_answer: string; sample_data: string; rubric: string; marks: number; difficulty: string; active: number; required: boolean; part: unknown; wordLimit: unknown; options: unknown; correct: unknown; test_inputs: unknown; run_examples: unknown; io_examples: unknown; io_tests: unknown; data_files: unknown; tags: unknown }>>().catch(() => ({} as any));
     const q = (await env.DB.prepare('SELECT * FROM question_bank WHERE id = ?').bind(editMatch[1]).first()) as QuestionBankRow | null;
     if (!q) return json({ error: 'Not found' }, { status: 404 });
     for (const k of ['prompt', 'reference_answer', 'sample_data', 'rubric'] as const) {
@@ -1588,6 +1589,14 @@ export async function handleAdminRoute(
       if (!t.ok) return json({ error: t.error }, { status: 400 });
       ioEdit[k] = t.value;
     }
+    // Data files (lib/notebook.ts): a Python question becomes a notebook-style data question.
+    let dataEdit: string | null | undefined;
+    if (b.data_files !== undefined) {
+      if (q.category !== 'python') return json({ error: 'Data files are for Python questions.' }, { status: 400 });
+      const t = cleanDataFiles(b.data_files);
+      if (!t.ok) return json({ error: t.error }, { status: 400 });
+      dataEdit = t.value;
+    }
     let mcqEdit: { options: string[]; correct: number } | null = null;
     if (q.category === MCQ) {
       if (newPart === 2) return json({ error: 'Multiple-choice questions are for Part 1 (closed book) only.' }, { status: 400 });
@@ -1627,11 +1636,12 @@ export async function handleAdminRoute(
       await ensureIoCols(env);
       for (const [k, v] of Object.entries(ioEdit)) await env.DB.prepare(`UPDATE question_bank SET ${k === 'io_tests' ? 'io_tests' : 'io_examples'} = ? WHERE id = ?`).bind(v, q.id).run();
     }
+    if (dataEdit !== undefined) { await ensureIoCols(env); await env.DB.prepare('UPDATE question_bank SET data_files = ? WHERE id = ?').bind(dataEdit, q.id).run(); }
     if (runExamplesEdit !== undefined) { await ensureRunExamplesCol(env); await env.DB.prepare('UPDATE question_bank SET run_examples = ? WHERE id = ?').bind(runExamplesEdit, q.id).run(); }
     if (tagsEdit !== undefined) { await ensureTagsCol(env); await env.DB.prepare('UPDATE question_bank SET tags = ? WHERE id = ?').bind(tagsEdit, q.id).run(); }
     if (testInputsEdit !== undefined) { await ensureTestInputsCol(env); await env.DB.prepare('UPDATE question_bank SET test_inputs = ? WHERE id = ?').bind(testInputsEdit, q.id).run(); }
     if (mcqEdit) await env.DB.prepare('UPDATE question_bank SET options_json = ?, correct_option = ? WHERE id = ?').bind(JSON.stringify(mcqEdit.options), mcqEdit.correct, q.id).run();
-    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples', 'io_examples', 'io_tests', 'tags'] as const).filter((k) => b[k] != null);
+    const changed = (['prompt', 'reference_answer', 'sample_data', 'rubric', 'marks', 'difficulty', 'active', 'required', 'part', 'wordLimit', 'options', 'correct', 'test_inputs', 'run_examples', 'io_examples', 'io_tests', 'data_files', 'tags'] as const).filter((k) => b[k] != null);
     await audit(env, 'edit_question', null, `${q.id}${changed.length ? ` · ${changed.join(', ')}` : ''}${b.marks != null ? ` · marks ${q.marks} → ${marksValue(b.marks)}` : ''}`);
     return json({ ok: true });
   }
@@ -1847,9 +1857,10 @@ export async function handleAdminRoute(
     await ensureCodeLangCol(env);
     await ensureCodeChecks(env);
     await ensureReplayCol(env);
+    await ensureIoCols(env); // data_files (lib/notebook.ts)
     const attempt = await env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first();
     const part1Raw = await env.DB.prepare(
-      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, a.answer_text, a.code_lang, a.updated_at AS answer_version, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at,
+      `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.reference_answer, qb.word_limit, qb.marks AS question_marks, qb.options_json, qb.correct_option, qb.sample_data, qb.expected_output, qb.test_inputs, qb.data_files, a.answer_text, a.code_lang, a.updated_at AS answer_version, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at,
               cc.passed AS tests_passed, cc.total AS tests_total, cc.quality AS code_quality, cc.quality_notes AS code_quality_notes,
               length(a.replay) AS replay_size
        FROM part1_assignments pa

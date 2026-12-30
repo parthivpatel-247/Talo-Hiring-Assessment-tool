@@ -7,6 +7,7 @@
 (function () {
   'use strict';
   const RUN_LIMIT_MS = 5000;
+  const NOTEBOOK_LIMIT_MS = 15000; // a data question runs the candidate's notebook and the reference
   const LOAD_LIMIT_MS = 90000;
 
   /** Test inputs text → [{ args, expect }]. One test per line; "args -> expected" gives the
@@ -20,7 +21,8 @@
 
   function run(job, onStage) {
     return new Promise((resolve) => {
-      const w = new Worker('/pycheck/worker.js?v=4', { type: 'module' });
+      const w = new Worker('/pycheck/worker.js?v=6', { type: 'module' });
+      const limit = job.mode === 'notebook' ? NOTEBOOK_LIMIT_MS : RUN_LIMIT_MS;
       const nonce = (crypto.randomUUID && crypto.randomUUID()) || String(Math.random()).slice(2);
       const t0 = performance.now();
       let timer = setTimeout(() => done({ error: 'Python did not load in time. Try again.' }), LOAD_LIMIT_MS);
@@ -31,7 +33,7 @@
         if (m.type === 'ready') {
           clearTimeout(timer);
           if (onStage) onStage('running', Math.round(performance.now() - t0));
-          timer = setTimeout(() => done({ error: `Stopped after ${RUN_LIMIT_MS / 1000} seconds: the answer ran too long (an endless loop?).`, timeout: true }), RUN_LIMIT_MS);
+          timer = setTimeout(() => done({ error: `Stopped after ${limit / 1000} seconds: the answer ran too long (an endless loop?).`, timeout: true }), limit);
         } else if (m.type === 'result') {
           try { done({ result: JSON.parse(m.result) }); } catch { done({ error: 'The check returned something unreadable.' }); }
         } else if (m.type === 'error') done({ error: m.message });
@@ -99,5 +101,35 @@
     return r;
   }
 
-  window.TaloPyCheck = { parseTests, run, render, check, qualityHtml };
+  /* ---------- data questions (notebook style; src/lib/notebook.ts) ---------- */
+  /** One notebook's cells, as the candidate sees them: each cell's printed output and value. */
+  function cellsHtml(cells) {
+    return (cells || []).map((c, i) => `<div class="nbcell"><div class="nbcell-n">[${i + 1}]</div><div class="nbcell-body">${
+      c.out ? `<pre class="nbout">${esc(c.out)}</pre>` : ''}${c.show != null ? `<pre class="nbshow">${esc(c.show)}</pre>` : ''}${
+      c.error ? `<pre class="nberr">${esc(c.error)}</pre>` : ''}${!c.out && c.show == null && !c.error ? '<span class="muted">(no output)</span>' : ''}</div></div>`).join('');
+  }
+  /** Runs a notebook (and the reference, for staff) on the question's data files. */
+  function notebook({ code, reference, files }, onStage) {
+    return run({ mode: 'notebook', code, reference: reference || '', files: files || [] }, onStage);
+  }
+  function renderNotebook(r, staff) {
+    if (r.error) return `<div class="notice warn">${esc(r.error)}</div>`;
+    const x = r.result || {};
+    if (!staff) return cellsHtml(x.cells);
+    const verdict = x.finalMatch === true ? '<span class="pystat ok">Last output matches the reference</span>'
+      : x.finalMatch === false ? '<span class="pystat bad">Last output differs from the reference</span>' : '';
+    return `${verdict ? `<p style="margin:4px 0 8px">${verdict}</p>` : ''}<div class="nbpair"><div><h4>Candidate</h4>${cellsHtml(x.cells)}</div>${
+      x.refCells ? `<div><h4>Reference</h4>${cellsHtml(x.refCells)}</div>` : ''}</div>`;
+  }
+  /** Staff: the answer page's "Run the notebook". */
+  async function checkNotebook(box, { code, reference, files }) {
+    box.innerHTML = '<p class="muted" style="font-size:12.5px;margin:6px 0">Loading Python and pandas in this browser (about 22 MB the first time)…</p>';
+    const r = await notebook({ code, reference, files }, (stage) => {
+      if (stage === 'running') box.innerHTML = '<p class="muted" style="font-size:12.5px;margin:6px 0">Running both notebooks…</p>';
+    });
+    box.innerHTML = renderNotebook(r, true) + '<p class="muted" style="font-size:11.5px;margin:6px 0 0">Ran in this browser, with no network. A hint for marking, not a mark.</p>';
+    return r;
+  }
+
+  window.TaloPyCheck = { parseTests, run, render, check, qualityHtml, notebook, renderNotebook, checkNotebook };
 })();

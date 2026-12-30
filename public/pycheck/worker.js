@@ -24,18 +24,27 @@ function lockdown() {
 }
 
 const ready = (async () => {
-  const harness = await (await fetch('/pycheck/harness.py?v=4')).text();
+  const harness = await (await fetch('/pycheck/harness.py?v=5')).text();
   const py = await loadPyodide({ indexURL: '/vendor/pyodide/', stdout: () => {}, stderr: () => {} });
   py.runPython(harness);
-  return py.globals.get('talo_run');
+  return py;
 })();
 
 self.onmessage = async (e) => {
   if (nonce) return; // one run per worker
   nonce = String(e.data && e.data.nonce);
-  const job = JSON.stringify((e.data && e.data.job) || {});
+  const jobObj = (e.data && e.data.job) || {};
+  const job = JSON.stringify(jobObj);
   let run;
-  try { run = await ready; } catch (err) { post({ nonce, type: 'error', message: 'Python did not load: ' + (err && err.message || err) }); return; }
+  try {
+    const py = await ready;
+    // Data questions (notebook style) need pandas: loaded from this site, before the lockdown.
+    if (jobObj.mode === 'notebook' && /\b(pandas|numpy)\b/.test(`${jobObj.code || ''}\n${jobObj.reference || ''}`)) {
+      try { await py.loadPackage(['pandas'], { messageCallback: () => {}, errorCallback: () => {} }); py.runPython('import pandas'); } // imported now: it takes seconds
+      catch { post({ nonce, type: 'error', message: 'pandas is not set up on this site yet, so this can\u2019t run. Please tell the coordinator. (Staff: node scripts/fetch-pandas.mjs, then deploy.)' }); return; }
+    }
+    run = py.globals.get(jobObj.mode === 'notebook' ? 'talo_notebook' : 'talo_run');
+  } catch (err) { post({ nonce, type: 'error', message: 'Python did not load: ' + (err && err.message || err) }); return; }
   lockdown();
   post({ nonce, type: 'ready' });
   try {

@@ -1,6 +1,6 @@
 {
   "name": "campus-hiring-assessment",
-  "version": "1.12.10",
+  "version": "1.13.0",
   "private": true,
   "scripts": {
     "dev": "wrangler dev",

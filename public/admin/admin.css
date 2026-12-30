@@ -944,3 +944,13 @@ tr.pf-sub td { padding-top: 0; border-top: 0; }
 .qd-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .qd-opt { display: flex; gap: 8px; align-items: center; }
 .qd-opt input[type=text] { flex: 1; }
+
+/* Data questions: the candidate's notebook next to the reference (public/pycheck/run.js). */
+.nbpair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.nbpair h4 { margin: 0 0 4px; font-size: 12.5px; }
+@media (max-width: 900px) { .nbpair { grid-template-columns: 1fr; } }
+.nbcell { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; }
+.nbcell-n { font: 12px ui-monospace, monospace; color: var(--muted); min-width: 30px; padding-top: 8px; }
+.nbcell-body { flex: 1; min-width: 0; }
+.nbcell pre { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--line, #dde2ec); font-size: 12px; overflow: auto; max-height: 260px; }
+.nbcell pre.nberr { color: var(--danger, #b42318); white-space: pre-wrap; }
