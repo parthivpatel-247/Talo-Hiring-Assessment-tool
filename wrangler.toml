@@ -195,13 +195,13 @@ name = "talo-staging"
 [[env.staging.d1_databases]]
 binding = "DB"
 database_name = "talo-staging-db"
-database_id = "00000000-0000-0000-0000-000000000001"  # replace: npx wrangler d1 create talo-staging-db
+database_id = "b952bc87-135b-41b8-bce9-cf08b701150e"
 migrations_dir = "migrations"
 
 [[env.staging.d1_databases]]
 binding = "DB_WRITERS"
 database_name = "talo-staging-writers-db"
-database_id = "00000000-0000-0000-0000-000000000002"  # replace: npx wrangler d1 create talo-staging-writers-db
+database_id = "cf12a10c-e6b2-49ff-9e13-cb6140083d3c"
 migrations_dir = "migrations-docs"
 
 # Its own counters (namespace ids 2001-2003), so testing never pauses the live site.
