@@ -26,6 +26,7 @@ import { handleReplayAdmin, ensureReplayCol } from '../lib/replay';
 import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
 import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
 import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
+import { handleQuestionDrafts } from '../lib/question-drafts';
 import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
@@ -829,6 +830,13 @@ export async function handleAdminRoute(
   if (twoStepRes) return twoStepRes;
 
   // API keys and webhooks (both teams, managers). See lib/webhooks.ts.
+  // AI question drafts (Support, managers): reviewed before they reach the bank. See lib/question-drafts.ts.
+  const draftsRes = await handleQuestionDrafts(request, env, path, role, () => adminWho(mainEnv, request),
+    (body) => handleAdminRoute(new Request(new URL('/api/admin/questions', request.url), {
+      method: 'POST', headers: { Cookie: request.headers.get('Cookie') || '', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }), mainEnv, _ctx, '/api/admin/questions'), audit);
+  if (draftsRes) return draftsRes;
+
   const integrationsRes = await handleIntegrationsAdmin(request, env, path, role, () => adminWho(mainEnv, request), audit);
   if (integrationsRes) return integrationsRes;
 

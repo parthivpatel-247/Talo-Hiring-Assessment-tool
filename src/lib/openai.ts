@@ -174,6 +174,53 @@ ${referenceAnswer || '(none provided)'}`;
   return chatJson<EnrichedQuestion>(env, system, user, 0, 7);
 }
 
+// ---- Drafting new questions (a manager reviews every draft before it can be used) ----
+export interface DraftedQuestion { prompt: string; reference_answer: string; tags: string[]; options?: string[]; correct?: number }
+
+export async function draftQuestions(
+  env: Env,
+  category: 'sql' | 'python' | 'dsa' | 'scenario' | 'mcq',
+  topic: string,
+  difficulty: 'easy' | 'medium' | 'hard',
+  count: number,
+  avoid: string[]
+): Promise<DraftedQuestion[]> {
+  const kind = {
+    sql: 'SQL query questions. Name every table and its columns in the question text (e.g. "Table orders(id, customer_id, amount, created_at)"). The reference answer is one correct query (standard SQL that also runs on SQLite). A question may ask for an INSERT, UPDATE or DELETE when the topic is about changing data.',
+    python: 'Python coding questions answered with one function. State the function name and its arguments. The reference answer is a correct, readable Python function.',
+    dsa: 'data-structures-and-algorithms questions that a candidate can answer in any programming language. State the input and the expected output clearly, with one small example. The reference answer is a correct Python solution plus one line on its time and space complexity.',
+    scenario: 'short real-world scenarios for a customer support engineer at a data-pipeline (ETL/ELT) company: something broke or behaves oddly, and the candidate explains how they would investigate and what they would tell the customer. The reference answer lists the key steps and points a strong answer covers.',
+    mcq: 'multiple-choice questions with exactly 4 options and one correct option (0-based index in "correct"). Wrong options must be plausible. The reference answer is one sentence saying why the correct option is right.',
+  }[category];
+  const system = `You draft ORIGINAL screening questions for campus hiring at Hevo Data (a data-pipeline company), for a hiring manager to review.
+Write ${count} ${difficulty} ${kind}
+Rules:
+- Each question is self-contained, unambiguous, answerable in 5-15 minutes, and fair for final-year students.
+- Original wording: do not copy well-known puzzles or textbook/LeetCode problems word for word.
+- No trick questions, no personal data, nothing about protected characteristics.
+- Do not repeat or closely paraphrase any of the existing questions listed by the user.
+- "tags": 1 to 3 short lowercase topic tags (e.g. "joins", "window functions", "hash map").
+Return ONLY JSON: {"questions": [{"prompt": string, "reference_answer": string, "tags": string[]${category === 'mcq' ? ', "options": string[4], "correct": number' : ''}}]}`;
+  const user = `Topic: ${topic || '(any topic that suits the question type)'}
+Difficulty: ${difficulty}
+Number of questions: ${count}
+
+Existing questions to avoid (first lines):
+${avoid.length ? avoid.map((p) => `- ${p}`).join('\n') : '(none)'}`;
+  const out = await chatJson<{ questions?: unknown }>(env, system, user, 0.7);
+  const list = Array.isArray(out.questions) ? out.questions : [];
+  return list.slice(0, count).map((q) => {
+    const o = (q && typeof q === 'object' ? q : {}) as Record<string, unknown>;
+    const options = Array.isArray(o.options) ? o.options.filter((x) => typeof x === 'string').map((x) => String(x).slice(0, 500)) : undefined;
+    return {
+      prompt: String(o.prompt ?? '').trim().slice(0, 5000),
+      reference_answer: String(o.reference_answer ?? '').trim().slice(0, 5000),
+      tags: Array.isArray(o.tags) ? o.tags.filter((x) => typeof x === 'string').map((x) => String(x).toLowerCase().trim().slice(0, 40)).filter(Boolean).slice(0, 3) : [],
+      ...(category === 'mcq' ? { options, correct: Number.isInteger(o.correct) ? Number(o.correct) : -1 } : {}),
+    };
+  }).filter((q) => q.prompt.length >= 20 && (category !== 'mcq' || (q.options?.length === 4 && (q.correct ?? -1) >= 0 && (q.correct ?? -1) < 4)));
+}
+
 // ---- Grading a written answer with partial credit ----
 export async function gradeWrittenAnswer(
   env: Env,

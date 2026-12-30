@@ -629,7 +629,7 @@ function makePart(part) {
   function loadSqlRunner() {
     if (window.TaloSqlCheck) return Promise.resolve();
     if (!sqlLoading) sqlLoading = new Promise((resolve, reject) => {
-      const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=2';
+      const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=3';
       s.onload = () => resolve(); s.onerror = () => { sqlLoading = null; reject(new Error('Could not load the SQL runner. Check your connection and try again.')); };
       document.head.appendChild(s);
     });
@@ -674,7 +674,9 @@ function makePart(part) {
           const T = window.TaloSqlCheck;
           const tables = T.parseTables(q.sampleData || '');
           if (!tables.length) { out.innerHTML = '<p class="runmsg">This question has no sample tables to run on.</p>'; return; }
-          const r = await T.run(T.setupSql(tables), answer.value);
+          const dml = T.isDml && T.isDml(answer.value);
+          const r = await T.run(T.setupSql(tables), answer.value, dml ? { snapshot: tables.map((t) => t.name) } : {});
+          if (dml && !r.error) { out.innerHTML = `<p class="runmsg">Your statements ran. The tables now:</p>${r.tables.map((t) => `<p class="runmsg"><b>${escapeHtml(t.name)}</b></p>${T.grid(t)}`).join('')}`; return; }
           out.innerHTML = r.error ? `<p class="runmsg bad">${escapeHtml(r.error)}</p>`
             : `${r.note ? `<p class="runmsg">${escapeHtml(r.note)}</p>` : `<p class="runmsg">${r.rows.length + (r.more || 0)} row${r.rows.length + (r.more || 0) === 1 ? '' : 's'}${r.more ? ` (first ${r.rows.length} shown)` : ''}.</p>`}${r.cols.length ? T.grid(r) : ''}`;
         } else if (lang === 'javascript') {

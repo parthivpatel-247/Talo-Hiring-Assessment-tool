@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 const code = readFileSync(new URL('../public/admin/sqlcheck.js', import.meta.url), 'utf8');
 const ctx = { window: {} };
 vm.runInNewContext(code, ctx);
-const { parseTables, setupSql, compare } = ctx.window.TaloSqlCheck;
+const { parseTables, setupSql, compare, isDml } = ctx.window.TaloSqlCheck;
 // Values come from another realm (vm), so compare them as JSON.
 const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
 
@@ -40,4 +40,10 @@ assert.equal(compare({ cols: ['c', 't'], rows: [[10, 300], [12, 400]] }, exp, tr
 assert.equal(compare({ cols: ['c'], rows: [[10]] }, exp, false).same, false);
 assert.equal(compare({ cols: ['c', 't'], rows: [[12, 400]] }, exp, false).same, false);
 assert.equal(compare({ cols: ['c', 't'], rows: [] }, null, false), null);
+// Questions that change data are checked by the tables they leave.
+assert.equal(isDml("UPDATE orders SET amount = 0 WHERE amount IS NULL;"), true);
+assert.equal(isDml("DELETE FROM t; INSERT INTO t VALUES (1)"), true);
+assert.equal(isDml("UPDATE t SET a = 1; SELECT * FROM t"), false); // ends with a SELECT: its result counts
+assert.equal(isDml("SELECT 'update me' FROM t -- delete"), false);
+assert.equal(isDml("WITH x AS (SELECT 1) SELECT * FROM x"), false);
 console.log('SQL check helpers OK.');

@@ -6,7 +6,11 @@
  * network, and a query that runs longer than 3 seconds is stopped. The sample tables
  * come from the question's sample data (Markdown tables, each under its table name).
  * SQLite is close to, but not the same as, the dialect a candidate may write (MySQL,
- * PostgreSQL), so a difference is a hint for the reviewer, never a mark. */
+ * PostgreSQL), so a difference is a hint for the reviewer, never a mark.
+ *
+ * Questions that change data (INSERT, UPDATE, DELETE): run() with `snapshot` (the table
+ * names) returns the tables as they are after the statements, as one result with a row
+ * per table row, so compare() checks the end state against the model answer's. */
 (function () {
   const TIMEOUT_MS = 3000;
   const MAX_ROWS = 200;
@@ -53,8 +57,17 @@
     }).join('\n');
   }
 
-  /** Runs the setup then the answer; resolves to the last result set (or an error). */
-  function run(setup, sql) {
+  /** True for an answer that changes data (no final SELECT): checked by the tables it leaves. */
+  function isDml(sql) {
+    const s = String(sql || '').replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/'(?:[^']|'')*'/g, "''");
+    const stmts = s.split(';').map((x) => x.trim()).filter(Boolean);
+    return stmts.length > 0 && stmts.some((x) => /^(insert|update|delete|replace)\b/i.test(x)) && !/^(select|with)\b/i.test(stmts[stmts.length - 1]);
+  }
+  const rowText = (r) => r.map((v) => (v === null ? 'NULL' : String(v))).join(' | ');
+
+  /** Runs the setup then the answer; resolves to the last result set (or an error).
+   *  opts.snapshot: table names to read back after the answer (questions that change data). */
+  function run(setup, sql, opts = {}) {
     return new Promise((resolve) => {
       let worker;
       try { worker = new Worker('/vendor/sqljs/worker.sql-wasm.js'); }
@@ -67,7 +80,16 @@
         if (d.error) { done({ error: String(d.error) }); return; }
         if (d.id === 'open') worker.postMessage({ id: 'setup', action: 'exec', sql: setup });
         else if (d.id === 'setup') worker.postMessage({ id: 'answer', action: 'exec', sql });
-        else if (d.id === 'answer') {
+        else if (d.id === 'answer' && opts.snapshot && opts.snapshot.length) {
+          worker.postMessage({ id: 'snap', action: 'exec', sql: opts.snapshot.map((n) => `SELECT * FROM ${ident(n)};`).join('\n') });
+        } else if (d.id === 'snap') {
+          // One result per table; an empty table gives no result set, so match them by column list.
+          const sets = d.results || [];
+          const tables = opts.snapshot.map((name, i) => ({ name, cols: (sets[i] && sets[i].columns) || [], rows: (sets[i] && sets[i].values) || [] }));
+          const rows = [];
+          for (const t of tables) for (const r of t.rows) rows.push([t.name, rowText(r)]);
+          done({ cols: ['table', 'row'], rows: rows.slice(0, MAX_ROWS), more: Math.max(0, rows.length - MAX_ROWS), tables });
+        } else if (d.id === 'answer') {
           const sets = d.results || [];
           const last = sets[sets.length - 1];
           done(last ? { cols: last.columns, rows: last.values.slice(0, MAX_ROWS), more: Math.max(0, last.values.length - MAX_ROWS) } : { cols: [], rows: [], note: 'The query ran but returned no rows or columns.' });
@@ -110,7 +132,12 @@
     if (!tables.length) { box.innerHTML = '<p class="muted">This question has no sample tables to run against (Enrich with AI builds them).</p>'; return; }
     if (!String(sql || '').trim()) { box.innerHTML = '<p class="muted">No answer to run.</p>'; return; }
     box.innerHTML = '<p class="muted">Running…</p>';
-    const r = await run(setupSql(tables), sql);
+    const dml = isDml(sql);
+    const r = await run(setupSql(tables), sql, dml ? { snapshot: tables.map((t) => t.name) } : {});
+    if (dml && !r.error) {
+      box.innerHTML = `<p class="muted" style="margin:0 0 6px;font-size:12.5px">The answer changes data: these are the tables after it ran, in your browser on SQLite. <strong>Check code on hidden tests</strong> compares them with the model answer's.</p>${r.tables.map((t) => `<b>${esc(t.name)}</b>${grid(t)}`).join('')}`;
+      return;
+    }
     const exp = parseTables(expectedOutput)[0] || null;
     const parts = [`<p class="muted" style="margin:0 0 6px;font-size:12.5px">Run in your browser on SQLite with the sample tables (${tables.map((t) => esc(t.name)).join(', ')}). A hint for the reviewer, not a mark: SQLite differs a little from MySQL and PostgreSQL.</p>`];
     if (r.error) parts.push(`<div class="notice warn">The query failed: ${esc(r.error)}</div>`);
@@ -122,5 +149,5 @@
     box.innerHTML = parts.join('');
   }
 
-  window.TaloSqlCheck = { check, parseTables, setupSql, compare, run, grid };
+  window.TaloSqlCheck = { check, parseTables, setupSql, compare, run, grid, isDml };
 })();

@@ -4,6 +4,15 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.2 · Dec 2026
+
+- **Draft questions with AI** (Question bank, Support managers): original questions with a
+  model answer and tags, for any type including multiple choice. Drafts never reach a
+  candidate until a manager approves them.
+- **SQL questions that change data** (`INSERT`, `UPDATE`, `DELETE`): candidates' Run shows
+  the tables afterwards, and the hidden-test check compares the end state of every table
+  with the model answer's.
+
 ## v1.12.1 · Dec 2026
 
 - **Interview tool receiving end** (`integrations/interview-tool-receiver/`): ready-to-add

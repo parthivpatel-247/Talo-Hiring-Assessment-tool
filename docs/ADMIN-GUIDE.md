@@ -26,6 +26,17 @@ Button and card names below are as they appear on the page.
    For Python questions, **Examples candidates can run** (one `args -> expected` per
    line) gives students a **Run on the examples** button during the test. Keep the
    harder cases in **Test inputs**, which only staff see.
+   **Draft questions with AI** (Question bank, Support): pick a type, a topic and a level,
+   and AI writes up to 5 original questions with a model answer. They wait as drafts:
+   read each one, fix it, then **Approve** (it joins the bank like any new question) or
+   **Discard**. No candidate ever gets an unapproved draft.
+   **SQL questions that change data:** a question can ask for an `INSERT`, `UPDATE` or
+   `DELETE`. Write the model answer as those statements; the hidden-test check then
+   compares the tables after the candidate's statements with the tables after yours.
+   **Program tests (any language):** with Hevo's code-running server set up
+   (`docs/CODE-RUNNER.md`), a DSA question can have examples and hidden tests written as
+   input and expected output. Candidates writing Java, C++, Go and the rest can then run
+   their program, and staff check it on the hidden tests after the test.
 3. **Assessment length and settings** (on the **Resumes** page). Set the questions and
    minutes. On Support, **Assessment settings** has the optional second part (open
    book), "Chosen questions last" and **Candidates can run their code** (a Run

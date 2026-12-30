@@ -58,18 +58,21 @@
     const S = window.TaloSqlCheck;
     const sets = [{ label: 'sample tables', md: sampleData }, ...datasets(testInputs).map((md, i) => ({ label: `hidden dataset ${i + 1}`, md }))];
     const refSql = String(reference || '').trim();
-    const ordered = /\border\s+by\b/i.test(refSql || sql);
+    // A question that changes data: compare the tables after each statement, not a result set.
+    const dml = S.isDml(refSql || sql);
+    const ordered = !dml && /\border\s+by\b/i.test(refSql || sql);
     const res = { kind: 'sql', fn: 'query', refFn: refSql ? 'query' : null, tests: [] };
     for (const [i, d] of sets.entries()) {
       const tables = S.parseTables(d.md);
       if (!tables.length) { res.tests.push({ args: d.label, status: 'badtest', error: 'No tables found in this dataset.' }); continue; }
       const setup = S.setupSql(tables);
-      const got = await S.run(setup, sql);
+      const snap = dml ? { snapshot: tables.map((t) => t.name) } : {};
+      const got = await S.run(setup, sql, snap);
       let exp = null;
       if (refSql) {
-        exp = await S.run(setup, refSql);
+        exp = await S.run(setup, refSql, snap);
         if (exp.error) { res.tests.push({ args: d.label, status: 'noexpected', refError: exp.error, got: rowsText(got) }); continue; }
-      } else if (i === 0) exp = S.parseTables(expectedOutput)[0] || null;
+      } else if (i === 0 && !dml) exp = S.parseTables(expectedOutput)[0] || null;
       if (got.error) { res.tests.push({ args: d.label, status: 'error', error: got.error, expected: exp ? rowsText(exp) : null }); continue; }
       if (!exp) { res.tests.push({ args: d.label, status: 'noexpected', got: rowsText(got) }); continue; }
       const v = S.compare(got, exp, ordered);

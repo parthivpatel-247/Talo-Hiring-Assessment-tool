@@ -184,7 +184,7 @@ function showView(name) {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('hidden', v.id !== `view-${name}`));
   if (name === 'access' && IS_MANAGER) loadMembers();
   if (switching && name === 'activity') { refreshFlags().catch(() => {}); refreshAudit().catch(() => {}); }
-  if (switching && name === 'questions') { refreshQuestions().catch(() => {}); refreshInsights().catch(() => {}); }
+  if (switching && name === 'questions') { refreshQuestions().catch(() => {}); refreshInsights().catch(() => {}); loadDrafts().catch(() => {}); }
   if (switching && name === 'overview') refreshCandidates().catch(() => {});
   if (switching && name === 'funnel') refreshFunnel().catch((e) => { $('funnel-body').innerHTML = `<div class="notice warn">${escapeHtml(e.message)}</div>`; });
   if (switching && name === 'live' && window.TaloLive) window.TaloLive.load();
@@ -1787,7 +1787,7 @@ let sqlCheckLoading = null;
 function loadSqlCheck() {
   if (window.TaloSqlCheck) return Promise.resolve();
   if (!sqlCheckLoading) sqlCheckLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=2';
+    const s = document.createElement('script'); s.src = '/admin/sqlcheck.js?v=3';
     s.onload = () => resolve(); s.onerror = () => { sqlCheckLoading = null; reject(new Error('Could not load the SQL check.')); };
     document.head.appendChild(s);
   });
@@ -1799,7 +1799,7 @@ function loadHiddenTests(kind) {
   const need = kind === 'sql' ? loadSqlCheck() : loadPyCheck();
   if (window.TaloHiddenTests) return need;
   if (!hiddenTestsLoading) hiddenTestsLoading = new Promise((resolve, reject) => {
-    const s = document.createElement('script'); s.src = '/admin/hiddentests.js?v=1';
+    const s = document.createElement('script'); s.src = '/admin/hiddentests.js?v=2';
     s.onload = () => resolve(); s.onerror = () => { hiddenTestsLoading = null; reject(new Error('Could not load the hidden-test check.')); };
     document.head.appendChild(s);
   });
@@ -2028,6 +2028,49 @@ document.addEventListener('click', async (e) => {
   try { await api(`/api/admin/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ run_examples: $(`re-${id}`).value }) }); if (st) st.textContent = 'Saved. Candidates who load the question from now on get the Run button.'; }
   catch (err) { if (st) st.textContent = err.message; }
   finally { b.disabled = false; }
+});
+// AI question drafts (Question bank, managers; src/lib/question-drafts.ts).
+async function loadDrafts() {
+  const box = $('qd-list'); if (!box || IS_DOCS || !IS_MANAGER) return;
+  const r = await api('/api/admin/question-drafts').catch(() => null);
+  if (!r) return;
+  const TYPE = { sql: 'SQL', python: 'Python', dsa: 'DSA', scenario: 'Scenario', mcq: 'Multiple choice' };
+  box.innerHTML = !r.drafts.length ? '' : `<h3 class="int-h" style="margin-top:14px">Drafts waiting (${r.drafts.length})</h3>${r.drafts.map((d) => `<div class="qd-item" data-draft="${escapeHtml(d.id)}">
+      <div class="qd-meta"><span class="pill">${escapeHtml(TYPE[d.category] || d.category)}</span> <span class="pill">${escapeHtml(d.difficulty)}</span>${d.tags.map((t) => ` <span class="pill">${escapeHtml(t)}</span>`).join('')} <span class="muted" style="font-size:12px">${escapeHtml(d.created_by || '')} · ${escapeHtml(shortWhen(d.created_at))}</span></div>
+      <label class="field">Question</label><textarea rows="4" data-qd="prompt">${escapeHtml(d.prompt)}</textarea>
+      ${d.options ? `<label class="field">Options (the correct one is ticked)</label>${d.options.map((o, i) => `<label class="check-inline qd-opt"><input type="radio" name="qd-ok-${escapeHtml(d.id)}" value="${i}"${i === d.correct_option ? ' checked' : ''} /> <input type="text" data-qd-opt="${i}" value="${escapeHtml(o)}" /></label>`).join('')}` : ''}
+      <label class="field">Model answer (staff only)</label><textarea rows="${d.category === 'scenario' ? 4 : 5}" class="mono" data-qd="ref">${escapeHtml(d.reference_answer || '')}</textarea>
+      <div class="btn-row"><button class="primary sm" type="button" data-qd-approve="${escapeHtml(d.id)}">Approve and add to the bank</button><button class="secondary sm" type="button" data-qd-discard="${escapeHtml(d.id)}">Discard</button></div>
+    </div>`).join('')}`;
+}
+if ($('qd-go')) $('qd-go').addEventListener('click', async () => {
+  const btn = $('qd-go');
+  btn.disabled = true; setNotice('qd-status', 'Drafting… this takes up to a minute.', '');
+  try {
+    const r = await api('/api/admin/question-drafts', { method: 'POST', body: JSON.stringify({ category: $('qd-cat').value, topic: $('qd-topic').value, difficulty: $('qd-level').value, count: Number($('qd-count').value) }) });
+    setNotice('qd-status', `${r.added} draft${r.added === 1 ? '' : 's'} added below. Read each one before approving it.`, 'ok');
+    await loadDrafts();
+  } catch (e) { setNotice('qd-status', e.message, 'warn'); }
+  finally { btn.disabled = false; }
+});
+document.addEventListener('click', async (e) => {
+  const ap = e.target.closest('[data-qd-approve]'), di = e.target.closest('[data-qd-discard]');
+  if (!ap && !di) return;
+  const item = (ap || di).closest('[data-draft]');
+  const id = item.dataset.draft;
+  try {
+    if (di) { await api(`/api/admin/question-drafts/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
+    else {
+      ap.disabled = true;
+      const body = { prompt: item.querySelector('[data-qd="prompt"]').value, referenceAnswer: item.querySelector('[data-qd="ref"]').value };
+      const opts = [...item.querySelectorAll('[data-qd-opt]')];
+      if (opts.length) { body.options = opts.map((o) => o.value); const c = item.querySelector('input[type=radio]:checked'); body.correct = c ? Number(c.value) : -1; }
+      const r = await api(`/api/admin/question-drafts/${encodeURIComponent(id)}/approve`, { method: 'POST', body: JSON.stringify(body) });
+      setNotice('qd-status', r.enrichError ? `Added to the bank, but AI enrichment failed (${r.enrichError}). Use Enrich with AI on the question.` : 'Added to the bank.', r.enrichError ? 'warn' : 'ok');
+      refreshQuestions().catch(() => {});
+    }
+    await loadDrafts();
+  } catch (err) { setNotice('qd-status', err.message, 'warn'); if (ap) ap.disabled = false; }
 });
 // Program tests (any language) on a Python/DSA question (Question bank, managers).
 document.addEventListener('click', async (e) => {
@@ -2374,7 +2417,7 @@ function questionDetailHtml(q) {
         ? `<textarea id="ti-${q.id}" rows="7" class="mono" spellcheck="false" placeholder="orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|&#10;| 1  | 7           | 0      |&#10;===&#10;orders&#10;| id | customer_id | amount |&#10;|----|-------------|--------|">${escapeHtml(q.test_inputs || '')}</textarea>
           <div style="display:flex;gap:10px;align-items:center;margin-top:6px"><button class="secondary sm" type="button" data-tisave="${q.id}">Save datasets</button><span class="muted" id="ti-status-${q.id}" style="font-size:12.5px"></span></div>`
         : `<pre class="softpre">${escapeHtml(q.test_inputs || '(none)')}</pre>`}
-      <p class="muted" style="margin:6px 0 0;font-size:12.5px">Other versions of the sample tables, written the same way (each table under its name), one dataset after another with a line <code>===</code> between them. Use them for the cases a query can get wrong: empty tables, ties, NULLs, duplicates. The candidate's query must give the same result as the model answer on the sample tables and on each dataset. Candidates never see these.</p></div>` : ''}
+      <p class="muted" style="margin:6px 0 0;font-size:12.5px">Other versions of the sample tables, written the same way (each table under its name), one dataset after another with a line <code>===</code> between them. Use them for the cases a query can get wrong: empty tables, ties, NULLs, duplicates. The candidate's query must give the same result as the model answer on the sample tables and on each dataset. For a question that changes data (INSERT, UPDATE, DELETE), the tables after the candidate's statements must match the tables after the model answer's. Candidates never see these.</p></div>` : ''}
     ${IS_MANAGER && !q.deleted_at ? `<div class="detail-block qedit"><h3>Change marks, word limit or part</h3>
       <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
         <div><label class="field" for="qe-marks-${q.id}">Marks</label><input type="number" id="qe-marks-${q.id}" min="1" max="100" step="1" value="${num(q.marks)}" style="width:110px" /></div>

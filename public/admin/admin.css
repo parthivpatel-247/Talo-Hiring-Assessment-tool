@@ -939,3 +939,8 @@ body.signin-2step #twostep-block { display: block !important; }
 tr.pf-sub td { padding-top: 0; border-top: 0; }
 .pf-slug-in { width: 120px; padding: 4px 8px; font-size: 13px; }
 .pf-use { white-space: nowrap; }
+.qd-item { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-top: 10px; display: grid; gap: 6px; }
+.qd-item textarea { width: 100%; }
+.qd-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.qd-opt { display: flex; gap: 8px; align-items: center; }
+.qd-opt input[type=text] { flex: 1; }
