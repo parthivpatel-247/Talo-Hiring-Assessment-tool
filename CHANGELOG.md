@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.4 · Dec 2026
+
+- **Files in Amazon S3** (`FILE_STORE = "s3"`, `docs/STORAGE.md`): new resumes go to an S3
+  bucket instead of D1; older files keep working and can be moved over; deletes and the
+  15-day clean-up clear the bucket too.
+- **Video clips** (with S3 and the photo check on): a 10-second camera clip, no sound, at
+  each photo moment; staff watch them on the candidate's page.
+
 ## v1.12.3 · Dec 2026
 
 - **Live coding pad** (Support live interviews): the interviewer opens a pad for a live

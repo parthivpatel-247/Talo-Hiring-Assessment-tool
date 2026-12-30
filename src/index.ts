@@ -4,6 +4,7 @@ import { handleFeedbackPublic, ensureFeedback } from './lib/feedback';
 import { handleRatingPublic, ensureRatings } from './lib/rating';
 import { handleApiV1, webhooksPending, flushPending, dailyWebhooks } from './lib/webhooks';
 import { handlePadPublic } from './lib/pad';
+import { deleteVideosOlderThan } from './lib/videos';
 import { ensureCodeChecks } from './routes/admin-codecheck';
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
@@ -20,7 +21,7 @@ import { purgeExpiredDocs } from './routes/admin-docs';
 import { requestGuard, purgeRateLimits } from './lib/ratelimit';
 import { purgeSigninLeftovers } from './lib/signin';
 import { isMultiTeam, teamEnv } from './lib/teams';
-import { ensureFileTable } from './lib/files';
+import { ensureFileTable, deleteFilesInBucket } from './lib/files';
 import { newId } from './lib/db';
 import { ensureMailSchema } from './routes/admin-mail';
 import { purgeExpiredLive } from './lib/live-retention';
@@ -179,7 +180,9 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
     if (keys.length) {
       await ensureFileTable(env);
       await env.DB.prepare("DELETE FROM resume_files WHERE key IN (SELECT resume_r2_key FROM candidates WHERE created_at < datetime('now', ?))").bind(age).run();
+      await deleteFilesInBucket(env, keys); // S3, when files are kept there (lib/files.ts)
     }
+    await deleteVideosOlderThan(env, age); // video clips (lib/videos.ts), in S3
   } catch (err) {
     console.error('Retention purge postponed: resume files could not be deleted', err);
     await purgeAudit(env, 'retention_purge_postponed', `${expired.length} candidate(s) older than ${days} days kept until tomorrow: their resume files could not be deleted`);
@@ -191,7 +194,7 @@ export async function purgeExpiredCandidates(env: Env): Promise<void> {
   // Only tables that exist (one look-up, instead of creating each table first): keeps
   // the purge well inside the Free plan's 50 statements per run.
   const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-  const tables = (['code_runs', 'webhook_outbox', 'answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
+  const tables = (['candidate_videos', 'code_runs', 'webhook_outbox', 'answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     // Answer fingerprints (copy check against past drives): the link to the candidate goes; the fingerprint stays for PRINT_DAYS.

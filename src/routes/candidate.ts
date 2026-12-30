@@ -4,6 +4,7 @@ import { workspaceBrand } from '../lib/workspace-settings';
 import { ensureRunExamplesCol, PYCHECK_CATEGORIES } from '../lib/pycheck';
 import type { Env, Candidate } from '../types';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
+import { handleCandidateVideo, videoOn } from '../lib/videos';
 import { MCQ, ensureMcqCols, parseOptions, validChoice } from '../lib/mcq';
 import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
@@ -130,6 +131,7 @@ export async function handleCandidateRoute(
       runCode: f.runCode,
       ...(runnerOn(env) ? { runServer: Object.keys(RUNNER_LANGS) } : {}),
       photo: await photoCheckOn(env),
+      video: await videoOn(env),
       ...((await workspaceBrand(env)) ? { brand: await workspaceBrand(env) } : {}),
       ...(f.twoPart ? { parts: { part1: { questions: p1q, minutes: p1min }, part2: { questions: f.part2Questions, minutes: f.part2Minutes } } } : {}),
     });
@@ -166,6 +168,11 @@ export async function handleCandidateRoute(
   if (path === '/api/candidate/photo' && request.method === 'POST') {
     const p2running = attemptTwoPart(env, at, features) && !!at?.part2_started_at && !at?.part2_submitted_at;
     return handleCandidatePhoto(request, env, candidate.id, (started && !closed) || p2running);
+  }
+  // Video clips (off unless a manager turned them on, and only with S3): src/lib/videos.ts.
+  if (path === '/api/candidate/video' && request.method === 'POST') {
+    const p2running = attemptTwoPart(env, at, features) && !!at?.part2_started_at && !at?.part2_submitted_at;
+    return handleCandidateVideo(request, env, candidate.id, (started && !closed) || p2running);
   }
   // The whole test is over: both parts closed, the candidate ready for grading.
   // Guarded so a late or duplicate close can't revert an admin-set status.

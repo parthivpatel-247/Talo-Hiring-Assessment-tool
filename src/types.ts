@@ -25,6 +25,14 @@ export interface Env {
   // Hevo's code-running server for any language (src/lib/coderunner.ts, docs/CODE-RUNNER.md): secrets.
   CODE_RUNNER_URL?: string;
   CODE_RUNNER_KEY?: string;
+  // Files in Amazon S3 instead of D1 (src/lib/s3.ts, docs/STORAGE.md): FILE_STORE = "s3" and these secrets.
+  FILE_STORE?: string;
+  S3_BUCKET?: string;
+  S3_REGION?: string;
+  S3_ACCESS_KEY_ID?: string;
+  S3_SECRET_ACCESS_KEY?: string;
+  S3_ENDPOINT?: string;
+  S3_PREFIX?: string;
   ADMIN_EMAIL?: string; // email the manager signs in with (paired with ADMIN_PASSWORD)
   ADMIN_PASSWORD: string; // manager (full access)
   PANEL_EMAIL?: string; // email the panel bootstrap signs in with (paired with PANEL_PASSWORD)

@@ -588,7 +588,12 @@
             <div class="card-body">
               <label class="check-inline"><input type="checkbox" id="photo-check-chk" /> <span>Ask candidates for their camera: one photo when they begin and up to two more at random times</span></label>
               <p class="muted" style="margin:8px 0 0;font-size:12.5px">Candidates are told before they begin, and can still take the test without a camera (the panel then sees "no photo"). Photos are small, shown only to this team on the candidate's page, and deleted with the candidate (after 15 days). No face matching or AI.</p>
+              <label class="check-inline" style="margin-top:10px"><input type="checkbox" id="video-check-chk" disabled /> <span>Also record a 10-second video clip (no sound) at each photo moment</span></label>
+              <p class="muted" id="video-check-note" style="margin:6px 0 0;font-size:12.5px">Needs files in Amazon S3 (docs/STORAGE.md).</p>
               <div id="photo-check-status" class="notice hidden"></div>
+              <h3 class="int-h">File storage</h3>
+              <p class="muted" id="storage-note" style="margin:0;font-size:12.5px">Loading…</p>
+              <button class="secondary sm hidden" type="button" id="storage-move" style="margin-top:6px">Move older files to S3</button>
             </div>
           </section>
           </section>
@@ -882,7 +887,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=104"></script>
+  <script src="/admin/admin.js?v=105"></script>
   <script src="/admin/live.js?v=7"></script>
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>

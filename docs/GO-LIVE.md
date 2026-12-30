@@ -120,6 +120,10 @@ safer.
 **Check (either way):** in Access, invite yourself at another address: the email arrives. In
 Overview → Emails to candidates, the "Email isn't set up" note is gone.
 
+### Optional: files in Amazon S3 (and video clips)
+
+To keep resumes in S3 instead of D1, and to allow video clips: `docs/STORAGE.md`.
+
 ### Optional: running code in any language
 
 For Java, C++, Go and the other languages to run (candidates' Run, and hidden program

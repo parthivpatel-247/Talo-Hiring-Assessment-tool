@@ -92,6 +92,7 @@ function applyTwoPartUi() {
       .then((cfg) => {
         if (cfg && cfg.assessmentMinutes) setAll('js-min', cfg.assessmentMinutes);
         if (cfg && cfg.photo) Photo.enable();
+        if (cfg && cfg.photo && cfg.video) { Photo.video = true; const n = $('photo-note'); if (n) n.textContent = 'This test uses your camera: one photo and a 10-second video clip (no sound) when you begin, and up to two more of each at random times. Only the hiring team sees them, and they are deleted after 15 days. If you don\'t allow the camera, you can still take the test.'; }
         if (cfg && cfg.runCode) RUN_CODE = true;
         if (cfg && Array.isArray(cfg.runServer)) RUN_SERVER = new Set(cfg.runServer);
         if (cfg && cfg.brand) applyBrand(cfg.brand);
@@ -406,7 +407,7 @@ $('begin-part1-btn').addEventListener('click', async () => {
 // JPEG), sent only to Talo. No camera, or not allowed: the test goes on, and the
 // panel sees "no photo".
 const Photo = {
-  on: false, start: null, timers: [],
+  on: false, video: false, start: null, timers: [],
   enable() {
     if (this.on) return;
     this.on = true;
@@ -434,6 +435,26 @@ const Photo = {
     finally { if (stream) stream.getTracks().forEach((t) => t.stop()); }
   },
   async takeStart() { if (!this.start) this.start = (await this.snap()) || 'none'; },
+  /** Video clips (when the hiring team turned them on; src/lib/videos.ts): 10 s, no sound, small WebM. */
+  async clip(kind) {
+    if (!this.video || !window.MediaRecorder || !navigator.mediaDevices) return;
+    const type = ['video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    if (!type) return; // e.g. Safari records MP4 only: photos are enough there
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { width: 320, height: 240, facingMode: 'user', frameRate: 12 }, audio: false });
+      const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 150000 });
+      const parts = [];
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) parts.push(e.data); };
+      const done = new Promise((r) => { rec.onstop = r; });
+      rec.start(); setTimeout(() => rec.stop(), 10000); await done;
+      const blob = new Blob(parts, { type: 'video/webm' });
+      if (blob.size > 1000 && blob.size < 1500000) {
+        await fetch(apiUrl(`/api/candidate/video?kind=${kind}`), { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'video/webm' }, body: blob }).catch(() => {});
+      }
+    } catch { /* no camera or not allowed: photos already say so */ }
+    finally { if (stream) stream.getTracks().forEach((t) => t.stop()); }
+  },
   send(kind, image) {
     return api('/api/candidate/photo', { method: 'POST', noRetry: true, body: JSON.stringify(image && image !== 'none' ? { kind, image } : { kind: 'none' }) }).catch(() => {});
   },
@@ -442,10 +463,11 @@ const Photo = {
     if (!this.on || this.timers.length) return;
     this.send('start', this.start);
     if (!this.start || this.start === 'none') return; // no camera: nothing more to take
+    this.clip('start');
     const span = Math.max(60, Number(seconds) || 0) * 1000;
     for (let k = 0; k < 2; k++) {
       const at = span * (0.2 + Math.random() * 0.65);
-      this.timers.push(setTimeout(async () => { const img = await this.snap(); if (img) this.send('random', img); }, at));
+      this.timers.push(setTimeout(async () => { const img = await this.snap(); if (img) { this.send('random', img); this.clip('random'); } }, at));
     }
   },
 };

@@ -1722,6 +1722,9 @@ async function loadDetailPhotos(id) {
   box.innerHTML = '<h3 style="margin:14px 0 6px">Photos</h3><div class="photo-row">' + r.photos.map((p) => p.kind === 'none'
     ? `<div class="photo none"><span>No photo</span><small>camera not allowed or missing · ${escapeHtml(when(p.taken_at))}</small></div>`
     : `<a class="photo" href="/api/admin/candidates/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}" target="_blank" rel="noopener"><img src="/api/admin/candidates/${encodeURIComponent(id)}/photos/${encodeURIComponent(p.id)}" alt="${p.kind === 'start' ? 'At the start' : 'During the test'}" loading="lazy" /><small>${p.kind === 'start' ? 'Start' : 'During'} · ${escapeHtml(when(p.taken_at))}</small></a>`).join('') + '</div><p class="muted" style="font-size:12px;margin:6px 0 0">Deleted with the candidate. For checking who took the test, nothing else.</p>';
+  // Video clips, if any (src/lib/videos.ts).
+  const v = await api(`/api/admin/candidates/${encodeURIComponent(id)}/videos`).catch(() => null);
+  if (v && v.videos.length) box.insertAdjacentHTML('beforeend', `<h3 style="margin:14px 0 6px">Video clips</h3><div class="photo-row">${v.videos.map((x) => `<figure class="photo"><video controls preload="none" width="240" src="/api/admin/candidates/${encodeURIComponent(id)}/videos/${encodeURIComponent(x.id)}"></video><small>${x.kind === 'start' ? 'Start' : 'During'} · ${escapeHtml(when(x.taken_at))}</small></figure>`).join('')}</div>`);
 }
 // Company workspace (src/lib/workspace-settings.ts): its name and logo, and its settings card.
 let WORKSPACE = null;
@@ -1773,7 +1776,38 @@ async function loadPhotoCheck() {
   const chk = $('photo-check-chk'); if (!chk) return;
   try { chk.checked = !!(await api('/api/admin/photo-check')).on; } catch { /* keep */ }
   chk.disabled = !IS_MANAGER;
+  // Video clips and file storage (src/lib/videos.ts, src/lib/files.ts).
+  try {
+    const v = await api('/api/admin/video-check');
+    $('video-check-chk').checked = v.on;
+    $('video-check-chk').disabled = !IS_MANAGER || !v.available;
+    $('video-check-note').textContent = v.available ? 'Clips are small (about 200 KB), kept in your S3 bucket, shown only to this team, and deleted with the candidate.' : 'Needs files in Amazon S3 first (docs/STORAGE.md).';
+    const s = await api('/api/admin/storage');
+    $('storage-note').textContent = s.store === 's3'
+      ? `New files go to Amazon S3 (bucket ${s.bucket}).${s.inD1.files ? ` ${s.inD1.files} older file${s.inD1.files === 1 ? ' is' : 's are'} still in D1 and work as before.` : ''}`
+      : `Files are kept in this team's D1 database: ${s.inD1.files} file${s.inD1.files === 1 ? '' : 's'}, ${(s.inD1.bytes / 1048576).toFixed(1)} MB of the 500 MB a database can hold.`;
+    $('storage-move').classList.toggle('hidden', !(s.store === 's3' && s.inD1.files && IS_MANAGER));
+  } catch { /* older server */ }
 }
+if ($('video-check-chk')) $('video-check-chk').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  if (on && !confirm('Turn on video clips? Candidates who start from now on also get three 10-second camera clips (no sound). Use it only once Hevo has agreed it may be used (docs/PRIVACY.md).')) { e.target.checked = false; return; }
+  try { await api('/api/admin/video-check', { method: 'PUT', body: JSON.stringify({ on }) }); setNotice('photo-check-status', on ? 'Video clips are on.' : 'Video clips are off.', 'ok'); }
+  catch (err) { e.target.checked = !on; setNotice('photo-check-status', err.message, 'warn'); }
+});
+if ($('storage-move')) $('storage-move').addEventListener('click', async () => {
+  const b = $('storage-move'); b.disabled = true;
+  try {
+    let left = 1;
+    for (let i = 0; i < 400 && left; i++) {
+      const r = await api('/api/admin/storage/move', { method: 'POST', body: '{}' });
+      left = r.left; $('storage-note').textContent = `Moving files to S3… ${left} left.`;
+      if (!r.moved) break;
+    }
+    await loadPhotoCheck();
+  } catch (err) { setNotice('photo-check-status', err.message, 'warn'); }
+  finally { b.disabled = false; }
+});
 if ($('photo-check-chk')) $('photo-check-chk').addEventListener('change', async (e) => {
   const on = e.target.checked;
   if (on && !confirm('Turn on the photo check? Candidates who start from now on are asked for their camera: one photo at the start and up to two more during the test. Use it only once Hevo has agreed it may be used (docs/PRIVACY.md).')) { e.target.checked = false; return; }

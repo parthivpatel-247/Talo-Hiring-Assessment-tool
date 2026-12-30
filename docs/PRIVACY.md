@@ -101,6 +101,11 @@ and clears old counters nightly.
   PDF, skills and Talo marks. It sends back the interview's status, score, verdict and a
   link to its report, kept with the candidate in Talo. The tool keeps its own copy under
   its own rules (`docs/INTERVIEW-TOOL-API.md`).
+- **Video clips** (off by default; only with files in Amazon S3 and the photo check on):
+  up to three 10-second camera clips per candidate, no sound, kept in Hevo's S3 bucket,
+  shown only to the team, and deleted with the candidate (after 15 days). No AI looks at them.
+- **Files in Amazon S3** (when `FILE_STORE = "s3"`): resumes and clips sit in Hevo's own
+  private, encrypted bucket instead of D1, under the same deletion rules.
 - **Coding pads** (live interviews): the code typed in a pad, its snapshots (every 15
   seconds) and the last output are kept with the live candidate and deleted with them
   (Delete, or the live retention period).

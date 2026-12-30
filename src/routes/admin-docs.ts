@@ -17,7 +17,8 @@ import { getDocsConfig, docsPoolCounts, defaultWordLimit, DOCS_LIMITS, partLabel
 import { ensureDocsAttemptCols, docsStartOpen, REOPEN_SECONDS } from './candidate-docs';
 import { pinnedLimitError } from '../lib/pinned';
 import { getFeatures, ensureFeatureCols } from '../lib/features';
-import { ensureFileTable } from '../lib/files';
+import { ensureFileTable, deleteFilesInBucket } from '../lib/files';
+import { deleteVideosOlderThan } from '../lib/videos';
 
 /**
  * ADMIN API overrides for the writers site (TEAM = "docs").
@@ -636,7 +637,9 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
     if (keys.length) {
       await ensureFileTable(env);
       await env.DB.prepare("DELETE FROM resume_files WHERE key IN (SELECT resume_r2_key FROM candidates WHERE created_at < datetime('now', ?))").bind(age).run();
+      await deleteFilesInBucket(env, keys); // S3, when files are kept there (lib/files.ts)
     }
+    await deleteVideosOlderThan(env, age); // video clips (lib/videos.ts), in S3
   } catch (err) {
     console.error('Retention purge postponed: resume files could not be deleted', err);
     return;
@@ -645,7 +648,7 @@ export async function purgeExpiredDocs(env: Env): Promise<void> {
   // Only tables that exist (one look-up, instead of creating each table first): keeps
   // the purge well inside the Free plan's 50 statements per run.
   const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-  const tables = (['code_runs', 'webhook_outbox', 'answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
+  const tables = (['candidate_videos', 'code_runs', 'webhook_outbox', 'answer_replays', 'candidate_ratings', 'candidate_feedback', 'interview_slots', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'part1_seen', 'attempts'] as string[]).filter((tb) => have.has(tb));
   await env.DB.batch([
     ...tables.map((t) => env.DB.prepare(`DELETE FROM ${t} WHERE candidate_id IN (${sub})`).bind(age)),
     // Answer fingerprints (copy check against past drives): the link to the candidate goes; the fingerprint stays for PRINT_DAYS.

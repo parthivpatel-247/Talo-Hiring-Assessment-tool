@@ -2,6 +2,7 @@ import type { Env, Candidate } from '../types';
 import { rateToken } from '../lib/rating';
 import { parseWindow, windowKey, windowState, extraPctOf, notOpenMessage, type TestWindow } from '../lib/schedule';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
+import { handleCandidateVideo, videoOn } from '../lib/videos';
 import { candidateCodeStep } from '../lib/candidate-code';
 import { createCandidateSession, getCandidateSession, json, withCookie, clearCandidateSessionCookie, type CandidateSession } from '../lib/auth';
 import { candidateSigninPaused, candidateUnknownEmail } from '../lib/ratelimit';
@@ -322,6 +323,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
       assessmentMinutes: cfg.part1.minutes + cfg.part2.minutes,
       open: await docsStartOpen(env),
       photo: await photoCheckOn(env),
+      video: await videoOn(env),
     });
   }
 
@@ -342,6 +344,10 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
   if (path === '/api/candidate/photo' && request.method === 'POST') {
     const running = (!!at?.part1_started_at && !at?.part1_submitted_at) || (!!at?.part2_started_at && !at?.part2_submitted_at);
     return handleCandidatePhoto(request, env, candidate.id, running);
+  }
+  if (path === '/api/candidate/video' && request.method === 'POST') { // video clips: src/lib/videos.ts
+    const running = (!!at?.part1_started_at && !at?.part1_submitted_at) || (!!at?.part2_started_at && !at?.part2_submitted_at);
+    return handleCandidateVideo(request, env, candidate.id, running);
   }
 
   // Loaded once per request, and only by the routes that need them.

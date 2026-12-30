@@ -28,6 +28,7 @@ import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
 import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
 import { handleQuestionDrafts } from '../lib/question-drafts';
 import { handlePadAdmin } from '../lib/pad';
+import { handleAdminVideoRoute, deleteVideosFor } from '../lib/videos';
 import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
@@ -54,7 +55,7 @@ import { handleDocsAdminRoute, docsAdminConfig, gradeDocsCandidate, closeTimedOu
 import { ensureDocsAttemptCols, testIsOpen, testWindow, openSetting } from './candidate-docs';
 import { windowKey } from '../lib/schedule';
 import { adminSigninBegin, adminSigninFailed, adminSigninSucceeded, unlockAdminAccount, liftAllPauses, activePauses } from '../lib/ratelimit';
-import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
+import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile, fileStore, fileUsage, moveFilesToS3 } from '../lib/files';
 
 const PROCESS_BATCH_LIMIT = 20;
 
@@ -791,6 +792,23 @@ export async function handleAdminRoute(
   }
   const photoRes = await handleAdminPhotoRoute(request, env, path);
   if (photoRes) return photoRes;
+  const videoRes = await handleAdminVideoRoute(request, env, path, role, audit); // video clips (S3 only): lib/videos.ts
+  if (videoRes) return videoRes;
+  // Where files are kept (D1, or Amazon S3) and moving older files to S3. See lib/files.ts.
+  if (path === '/api/admin/storage' && request.method === 'GET') {
+    const s3 = fileStore(env);
+    const u = await fileUsage(env);
+    return json({ store: s3 ? 's3' : 'd1', bucket: s3 ? s3.bucket : null, inD1: u });
+  }
+  if (path === '/api/admin/storage/move' && request.method === 'POST') {
+    if (role !== 'manager') return json({ error: MANAGER_ONLY_MESSAGE }, { status: 403 });
+    if (!fileStore(env)) return json({ error: 'Files are not set to go to S3 (docs/STORAGE.md).' }, { status: 409 });
+    try {
+      const r = await moveFilesToS3(env, 5);
+      if (r.moved) await audit(env, 'files_moved_to_s3', null, `${r.moved} file(s) moved; ${r.left} left in D1`);
+      return json({ ok: true, ...r });
+    } catch (err) { return json({ error: `Could not move files: ${err instanceof Error ? err.message : String(err)}` }, { status: 502 }); }
+  }
 
   // Question insights and results by college (both teams, every staff role). See admin-insights.ts.
   const insightsRes = await handleInsightsRoute(request, env, path);
@@ -1784,11 +1802,13 @@ export async function handleAdminRoute(
       try { await deleteFiles(env, c.resume_r2_key); }
       catch { return json({ error: 'Could not delete the resume file just now. Nothing was deleted; please try again.' }, { status: 502 }); }
     }
+    try { await deleteVideosFor(env, [id]); } // video clips in S3 (lib/videos.ts)
+    catch { return json({ error: 'Could not delete the video clips just now. Please try again.' }, { status: 502 }); }
     // Every table that holds something about this candidate. Only tables that exist are
     // touched (one look-up instead of creating each table first), which keeps a delete
     // well inside the Free plan's 50 statements per request.
     const have = new Set(((await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all<{ name: string }>()).results ?? []).map((r) => r.name));
-    const byCandidate = ['code_runs', 'webhook_outbox', 'answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
+    const byCandidate = ['candidate_videos', 'code_runs', 'webhook_outbox', 'answer_prints', 'candidate_ratings', 'candidate_feedback', 'code_checks', 'interview_handoffs', 'candidate_stage_log', 'candidate_photos', 'candidate_mail', 'candidate_codes',
       'answer_replays', 'attempt_events', 'interview_questions', 'part3_answers', 'part2_answers', 'part1_answers', 'part3_assignments', 'part2_questions', 'part1_assignments', 'attempts'];
     await env.DB.batch([
       ...(have.has('interview_slots') ? [env.DB.prepare('UPDATE interview_slots SET candidate_id = NULL, booked_at = NULL WHERE candidate_id = ?').bind(id)] : []), // the slot stays, free again
