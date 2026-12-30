@@ -6,6 +6,7 @@ import {
 } from '../lib/auth';
 import { googleAuthUrl, googleConfigured, googleExchange, GoogleSignInError, randomToken } from '../lib/google';
 import { relayState } from '../lib/google-relay';
+import { ssoConfig, ssoAuthUrl, ssoExchange, SsoError, SSO_CALLBACK_PATH } from '../lib/sso';
 import { emailConfigured, htmlEscape, sendEmail } from '../lib/email';
 import {
   checkEmailCode, CODE_MINUTES, createInvite, emailDomain, ensureSigninSchema, getSigninSettings, INVITE_DAYS, issueEmailCode,
@@ -86,6 +87,11 @@ export const SIGNIN_ERRORS: Record<string, string> = {
   code_wrong: 'That code is wrong or has expired. Use the code in the latest email, or send a new one.',
   reset_invalid: 'This reset link has expired, been used or been replaced. Ask a manager for a new one.',
   use_google: 'This account signs in with Google. Use "Continue with Google" to accept the invite.',
+  sso_failed: 'Single sign-on did not complete. Please try again.',
+  sso_cancelled: 'Single sign-on was cancelled.',
+  sso_no_email: 'Your sign-in provider did not send an email address. Ask your IT team to include the email claim.',
+  sso_domain: 'Your email is not in a domain this site\u2019s single sign-on is set up for.',
+  sso_off: 'Single sign-on is not set up on this site.',
 };
 
 // Invite and reset links, per network: wrong or dead links opened in 15 minutes
@@ -158,7 +164,7 @@ export interface SigninIdentity {
   sub: string | null;      // Google's id (null for methods without one)
   name: string;
   hd: string | null;       // Google Workspace domain, if any
-  method: 'google' | 'email';
+  method: 'google' | 'email' | 'sso'; // sso: the company's own provider, the authority for its domains (lib/sso.ts)
 }
 type Outcome = { ok: true; role: AdminRole; userId: string; team?: TeamId } | { ok: false; code: string };
 type UserRow = { id: string; username: string; email: string | null; role: string; active: number; google_sub: string | null };
@@ -372,7 +378,8 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
   }
 
   if (path === '/api/admin/auth/options' && request.method === 'GET') {
-    return json({ google: googleConfigured(env), emailCode: await emailCodeAvailable(env), siteName: isMultiTeam(env) ? 'Talo' : siteName(env) });
+    const sso = await ssoConfig(env).catch(() => null);
+    return json({ google: googleConfigured(env), emailCode: await emailCodeAvailable(env), sso: sso ? sso.label : null, siteName: isMultiTeam(env) ? 'Talo' : siteName(env) });
   }
 
   if (path === '/api/admin/auth/email/start' && request.method === 'POST') {
@@ -575,6 +582,36 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
     const out = await finishSignIn(env, deps, { ...ident, method: 'google' }, trip.invite);
     if (!out.ok) return signinErrorRedirect(out.code);
     const cookie = await startSession(env, request, deps, out, 'google', ident.email);
+    return redirect('/admin/', [clearOAuthCookie(), cookie]);
+  }
+
+  // Single sign-on with the company's own provider (lib/sso.ts). Like Google: the provider
+  // runs its own two-step, and the email must be in a domain it is set up for.
+  if (path === '/api/admin/auth/sso/start' && request.method === 'POST') {
+    const cfg = await ssoConfig(env);
+    if (!cfg) return json({ error: SIGNIN_ERRORS.sso_off, code: 'sso_off' }, { status: 404 });
+    const trip = { state: randomToken(32), nonce: randomToken(32), verifier: randomToken(48), invite: null };
+    const url = await ssoAuthUrl(cfg, { redirectUri: new URL(request.url).origin + SSO_CALLBACK_PATH, state: trip.state, nonce: trip.nonce, verifier: trip.verifier });
+    return withCookie(json({ url }), await createOAuthCookie(env, trip));
+  }
+  if (path === SSO_CALLBACK_PATH && request.method === 'GET') {
+    const cfg = await ssoConfig(env);
+    if (!cfg) return signinErrorRedirect('sso_off');
+    const u = new URL(request.url);
+    const trip = await readOAuthCookie(env, request);
+    const state = u.searchParams.get('state') || '';
+    if (!trip || !state || !timingSafeEqual(state, trip.state)) return signinErrorRedirect('expired_attempt');
+    const pErr = u.searchParams.get('error');
+    if (pErr) return signinErrorRedirect(pErr === 'access_denied' ? 'sso_cancelled' : 'sso_failed');
+    const code = u.searchParams.get('code');
+    if (!code || code.length > 4096) return signinErrorRedirect('sso_failed');
+    let ident;
+    try { ident = await ssoExchange(cfg, { code, verifier: trip.verifier, redirectUri: u.origin + SSO_CALLBACK_PATH, nonce: trip.nonce }); }
+    catch (err) { return signinErrorRedirect(err instanceof SsoError ? err.code : 'sso_failed'); }
+    // The account is found by email (as with an emailed code); the provider's id isn't stored.
+    const out = await finishSignIn(env, deps, { email: ident.email, sub: null, name: ident.name, hd: null, method: 'sso' }, null);
+    if (!out.ok) return signinErrorRedirect(out.code);
+    const cookie = await startSession(env, request, deps, out, 'sso', ident.email);
     return redirect('/admin/', [clearOAuthCookie(), cookie]);
   }
 

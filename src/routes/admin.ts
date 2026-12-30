@@ -31,6 +31,7 @@ import { cleanDataFiles } from '../lib/notebook';
 import { handleQuestionDrafts } from '../lib/question-drafts';
 import { handlePadAdmin } from '../lib/pad';
 import { handleSiteCheck } from '../lib/site-check';
+import { handleSsoSettings } from '../lib/sso';
 import { handleAdminVideoRoute, deleteVideosFor } from '../lib/videos';
 import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
@@ -852,6 +853,9 @@ export async function handleAdminRoute(
 
   // Two-step sign-in: your own setup, the managers' rule, and turning it off for someone. See lib/twostep.ts.
   const twoStepRes = await handleTwoStepAdmin(request, mainEnv, path, actx, () => adminWho(mainEnv, request), (a, d) => audit(env, a, null, d));
+  // Single sign-on with the company's own provider (owners; lib/sso.ts).
+  const ssoRes = await handleSsoSettings(request, mainEnv, path, actx.owner, (a, d) => audit(env, a, null, d));
+  if (ssoRes) return ssoRes;
   if (twoStepRes) return twoStepRes;
 
   // API keys and webhooks (both teams, managers). See lib/webhooks.ts.

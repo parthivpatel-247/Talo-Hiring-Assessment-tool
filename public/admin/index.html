@@ -23,6 +23,10 @@
       <div style="text-align:left;margin-top:22px">
         <!-- Google sign-in, emailed codes and invite links: each shown only when the site has it set up. -->
         <div id="invite-banner" class="notice hidden" style="margin:0 0 14px"></div>
+        <div id="sso-block" class="hidden">
+          <button id="sso-btn" class="primary block" type="button">Continue with your company</button>
+          <div class="or-sep"><span>or</span></div>
+        </div>
         <div id="google-block" class="hidden">
           <button id="google-btn" class="secondary block google-btn" type="button">Continue with Google</button>
           <div class="or-sep" id="or-sep"><span>or</span></div>
@@ -696,6 +700,23 @@
             </div>
           </section>
 
+          <section class="card mgr-only" id="sso-card">
+            <div class="card-head"><div><h2>Single sign-on</h2>
+              <p class="muted" style="margin:4px 0 0;font-size:13px">Staff sign in with your company's identity provider (Microsoft Entra ID, Okta, OneLogin, JumpCloud, Google Workspace…), using OpenID Connect. docs/SSO.md.</p></div></div>
+            <div class="card-body">
+              <div id="sso-summary"><p class="muted" style="margin:0">Loading…</p></div>
+              <div id="sso-form" class="hidden" style="margin-top:10px">
+                <label class="field" for="sso-label">Button name</label><input type="text" id="sso-label" maxlength="40" placeholder="Acme (Okta)" />
+                <label class="field" for="sso-issuer">Issuer</label><input type="url" id="sso-issuer" maxlength="500" placeholder="https://login.microsoftonline.com/<tenant id>/v2.0" />
+                <label class="field" for="sso-client">Client id</label><input type="text" id="sso-client" maxlength="300" />
+                <label class="field" for="sso-secret">Client secret</label><input type="password" id="sso-secret" maxlength="1000" autocomplete="new-password" placeholder="(unchanged if empty)" />
+                <label class="field" for="sso-domains">Email domains it signs in</label><input type="text" id="sso-domains" maxlength="1000" placeholder="acme.com, acme.in" />
+                <div class="btn-row"><button class="primary sm" type="button" id="sso-save">Check and save</button><button class="secondary sm hidden" type="button" id="sso-off">Turn off</button></div>
+              </div>
+              <div id="sso-out" class="notice hidden" role="status"></div>
+            </div>
+          </section>
+
           <section class="card mgr-only" id="site-check-card">
             <div class="card-head"><div><h2>Site check</h2>
               <p class="muted" style="margin:4px 0 0;font-size:13px">What this site is set up with, and two live tests. Run it after each deploy (docs/GO-LIVE.md).</p></div></div>
@@ -905,7 +926,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=108"></script>
+  <script src="/admin/admin.js?v=109"></script>
   <script src="/admin/live.js?v=7"></script>
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>

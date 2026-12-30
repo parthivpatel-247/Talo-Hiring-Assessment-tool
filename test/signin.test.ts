@@ -118,7 +118,7 @@ beforeEach(async () => { await migrate(); tokenCalls = []; sentEmails = []; rese
 describe('Google sign-in: the round trip', () => {
   it('is offered only when the Google client is set up, on both sites', async () => {
     expect((await (await req('/api/admin/auth/options')).json<any>()).google).toBe(false);
-    expect(await (await greq('/api/admin/auth/options')).json()).toEqual({ google: true, emailCode: false, siteName: 'Talo' });
+    expect(await (await greq('/api/admin/auth/options')).json()).toEqual({ google: true, emailCode: false, sso: null, siteName: 'Talo' });
     expect((await (await greq('/api/admin/auth/options', {}, DOCS_GENV)).json<any>()).siteName).toBe('Writers hiring');
     expect((await req('/api/admin/auth/google/start', jpost())).status).toBe(404);
   });

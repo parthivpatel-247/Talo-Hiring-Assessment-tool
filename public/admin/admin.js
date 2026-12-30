@@ -765,6 +765,7 @@ async function loadMembers() {
   loadSigninSettings();
   if (IS_MANAGER) loadIntegrations().catch(() => {});
   if (IS_MANAGER) loadSiteCheck().catch(() => {});
+  if (IS_MANAGER) loadSso().catch(() => {});
   try {
     const { members } = await api('/api/admin/members');
     PEOPLE = members || [];
@@ -780,6 +781,33 @@ function shortWhen(iso) {
 }
 
 /* ---- Sign-in options (manager) ---- */
+// Single sign-on (Access; owners set it up; src/lib/sso.ts).
+async function loadSso() {
+  const box = $('sso-summary'); if (!box) return;
+  const r = await api('/api/admin/sso').catch(() => null);
+  if (!r) { box.innerHTML = ''; return; }
+  box.innerHTML = `${r.on ? `<p style="margin:0"><span class="pill ok">On</span> <b>${escapeHtml(r.label)}</b> · ${escapeHtml(r.issuer)} · ${r.domains.map(escapeHtml).join(', ')}</p>` : '<p class="muted" style="margin:0">Off.</p>'}
+    <p class="muted" style="margin:6px 0 0;font-size:12.5px">In your provider, register a web app with this redirect address: <code>${escapeHtml(r.redirectUri)}</code>${r.canEdit ? '' : '. Only an owner can change these settings.'}</p>`;
+  $('sso-form').classList.toggle('hidden', !r.canEdit);
+  $('sso-off').classList.toggle('hidden', !r.on);
+  if (r.on) { $('sso-label').value = r.label; $('sso-issuer').value = r.issuer; $('sso-client').value = r.clientId; $('sso-domains').value = r.domains.join(', '); }
+}
+if ($('sso-save')) $('sso-save').addEventListener('click', async () => {
+  const btn = $('sso-save'); btn.disabled = true;
+  try {
+    await api('/api/admin/sso', { method: 'PUT', body: JSON.stringify({ label: $('sso-label').value, issuer: $('sso-issuer').value, clientId: $('sso-client').value, clientSecret: $('sso-secret').value, domains: $('sso-domains').value }) });
+    $('sso-secret').value = '';
+    setNotice('sso-out', 'Saved. Try it in a private window before telling staff.', 'ok');
+    await loadSso();
+  } catch (e) { setNotice('sso-out', e.message, 'warn'); }
+  finally { btn.disabled = false; }
+});
+if ($('sso-off')) $('sso-off').addEventListener('click', async () => {
+  if (!confirm('Turn off single sign-on? Staff then sign in with a password, Google or an emailed code.')) return;
+  try { await api('/api/admin/sso', { method: 'DELETE' }); setNotice('sso-out', 'Single sign-on is off.', 'ok'); await loadSso(); }
+  catch (e) { setNotice('sso-out', e.message, 'warn'); }
+});
+
 // Site check (Access, managers; src/lib/site-check.ts).
 async function loadSiteCheck() {
   const box = $('sc-summary'); if (!box) return;
@@ -1191,6 +1219,11 @@ const SIGNIN_ERRORS = {
   code_wrong: 'That code is wrong or has expired. Use the code in the latest email, or send a new one.',
   reset_invalid: 'This reset link has expired, been used or been replaced. Ask a manager for a new one.',
   use_google: 'This account signs in with Google. Use "Continue with Google" to accept the invite.',
+  sso_failed: 'Single sign-on did not complete. Please try again.',
+  sso_cancelled: 'Single sign-on was cancelled.',
+  sso_no_email: 'Your sign-in provider did not send an email address. Ask your IT team to include the email claim.',
+  sso_domain: 'Your email is not in a domain this site\u2019s single sign-on is set up for.',
+  sso_off: 'Single sign-on is not set up on this site.',
 };
 let INVITE_TOKEN = '';
 let RESET_TOKEN = '';
@@ -1225,6 +1258,11 @@ async function setupSignin() {
   try { opts = await api('/api/admin/auth/options'); } catch (e) {}
   SIGNIN_OPTS = opts;
   $('google-block').classList.toggle('hidden', !opts.google);
+  // Single sign-on (lib/sso.ts): for signing in, not for accepting an invite.
+  if ($('sso-block')) {
+    $('sso-block').classList.toggle('hidden', !opts.sso || !!readInviteFromUrl());
+    if (opts.sso) $('sso-btn').textContent = `Continue with ${opts.sso}`;
+  }
   $('mode-toggle').classList.toggle('hidden', !opts.emailCode);
   RESET_TOKEN = INVITE_TOKEN ? '' : readResetFromUrl();
   if (RESET_TOKEN) return setupReset();
@@ -1396,6 +1434,12 @@ async function startGoogle() {
     location.assign(url);
   } catch (e) { $('login-error').textContent = e.message; btn.disabled = false; }
 }
+if ($('sso-btn')) $('sso-btn').addEventListener('click', async () => {
+  const btn = $('sso-btn');
+  btn.disabled = true; $('login-error').textContent = '';
+  try { const { url } = await api('/api/admin/auth/sso/start', { method: 'POST', body: '{}' }); location.assign(url); }
+  catch (e) { $('login-error').textContent = e.message; btn.disabled = false; }
+});
 if ($('google-btn')) {
   $('google-btn').insertAdjacentHTML('afterbegin', svg('users', 17));
   $('google-btn').addEventListener('click', startGoogle);

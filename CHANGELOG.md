@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.13.2 · Dec 2026
+
+- **Single sign-on with a company's own provider** (Access → Single sign-on, owners):
+  Microsoft Entra ID, Okta, OneLogin, JumpCloud and others, over OpenID Connect. Staff
+  click "Continue with <name>". Only the listed email domains are accepted.
+  `docs/SSO.md` (it also says why this is OIDC and not SAML).
+
 ## v1.13.1 · Dec 2026
 
 - **Bills for company workspaces** (Platform → Bills). Each company has a plan (fee,
