@@ -44,6 +44,11 @@ export interface Env {
   // with `wrangler secret put`; with either missing, the Google button is not shown.
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  // Google sign-in on company hosts (src/lib/google-relay.ts): WORKSPACE_GOOGLE = "true" and Hevo's host as GOOGLE_RELAY_HOST.
+  WORKSPACE_GOOGLE?: string;
+  GOOGLE_RELAY_HOST?: string;
+  GOOGLE_REDIRECT_URI?: string; // set by Talo on a company's requests
+  GOOGLE_RELAY_SECRET?: string; // likewise
   // Email for invites and one-time sign-in codes (optional): "resend" or "sendgrid",
   // a sender on a domain verified with that provider, and its API key (secret).
   EMAIL_PROVIDER?: string;

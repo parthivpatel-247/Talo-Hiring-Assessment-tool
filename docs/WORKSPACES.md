@@ -165,8 +165,8 @@ Source: [D1 limits](https://developers.cloudflare.com/d1/platform/limits/).
 2. **Fully automatic sign-up.** Sign-up requests and a pool of ready databases are
    built (v1.11.9); a person still approves each company. Creating databases on the fly
    needs the Paid plan and Cloudflare's API.
-3. **Several teams per company,** and Google sign-in per company host (Google needs
-   each redirect URL registered).
+3. **Several teams per company.** (Google sign-in on company hosts is built, v1.12.7;
+   see below.)
 4. **Billing.** Usage and limits are built (v1.11.9); charging for them isn't.
 
 ## A company's own settings (`src/lib/workspace-settings.ts`)
@@ -188,3 +188,24 @@ on a company host):
 - **Timing:** changes apply within a minute (each server instance caches them for 60
   seconds).
 - **Colleges:** each company already has its own list, in its database.
+
+## Google sign-in for companies (optional)
+
+Company staff sign in with invite links, email codes and passwords, like Hevo's. To
+offer **Continue with Google** on company hosts too:
+
+1. Google sign-in must already work on Hevo's own Talo (`GOOGLE_CLIENT_ID`,
+   `GOOGLE_CLIENT_SECRET`).
+2. In Google Cloud console → the same OAuth client → **Authorized redirect URIs**, add one
+   line: `https://<Hevo's Talo host>/api/admin/auth/google/relay`. Google can't take a
+   wildcard for every company, so every company host uses this one address.
+3. In `wrangler.toml` `[vars]`: `WORKSPACE_GOOGLE = "true"` and
+   `GOOGLE_RELAY_HOST = "<Hevo's Talo host>"`, then `node scripts/staging-config.mjs` and
+   deploy.
+
+How it stays safe (`src/lib/google-relay.ts`): the company host signs the state with a key
+only Talo has, so Hevo's host forwards Google's answer only to the company that started
+it, and only to an active one. The company host then finishes on its own: its own
+state cookie and PKCE verifier (a code that leaks on the way can't be used), and its own
+staff accounts and sign-in rules. A Google account matches only an account or invite
+in that company's database.

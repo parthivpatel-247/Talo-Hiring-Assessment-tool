@@ -5,6 +5,7 @@ import {
   revokeUserSessions, timingSafeEqual, verifyPassword, withCookie, adminWho, type AdminRole,
 } from '../lib/auth';
 import { googleAuthUrl, googleConfigured, googleExchange, GoogleSignInError, randomToken } from '../lib/google';
+import { relayState } from '../lib/google-relay';
 import { emailConfigured, htmlEscape, sendEmail } from '../lib/email';
 import {
   checkEmailCode, CODE_MINUTES, createInvite, emailDomain, ensureSigninSchema, getSigninSettings, INVITE_DAYS, issueEmailCode,
@@ -544,7 +545,12 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
       loginHint = inv.email;
     }
     const trip = { state: randomToken(32), nonce: randomToken(32), verifier: randomToken(48), invite };
-    const url = await googleAuthUrl(env, { redirectUri: new URL(request.url).origin + CALLBACK_PATH, state: trip.state, nonce: trip.nonce, verifier: trip.verifier, loginHint });
+    // A company host goes through Hevo's registered address (lib/google-relay.ts).
+    const viaRelay = !!(env.WORKSPACE_SLUG && env.GOOGLE_REDIRECT_URI && env.GOOGLE_RELAY_SECRET);
+    const url = await googleAuthUrl(env, {
+      redirectUri: viaRelay ? String(env.GOOGLE_REDIRECT_URI) : new URL(request.url).origin + CALLBACK_PATH,
+      state: viaRelay ? await relayState(env, trip.state) : trip.state, nonce: trip.nonce, verifier: trip.verifier, loginHint,
+    });
     return withCookie(json({ url }), await createOAuthCookie(env, trip));
   }
 
@@ -561,7 +567,8 @@ export async function handleAdminAuthRoute(request: Request, env: Env, path: str
     if (!code || code.length > 2048) return signinErrorRedirect('google_failed');
     let ident;
     try {
-      ident = await googleExchange(env, { code, verifier: trip.verifier, redirectUri: u.origin + CALLBACK_PATH, nonce: trip.nonce });
+      const viaRelay = !!(env.WORKSPACE_SLUG && env.GOOGLE_REDIRECT_URI && env.GOOGLE_RELAY_SECRET);
+      ident = await googleExchange(env, { code, verifier: trip.verifier, redirectUri: viaRelay ? String(env.GOOGLE_REDIRECT_URI) : u.origin + CALLBACK_PATH, nonce: trip.nonce });
     } catch (err) {
       return signinErrorRedirect(err instanceof GoogleSignInError ? err.code : 'google_failed');
     }

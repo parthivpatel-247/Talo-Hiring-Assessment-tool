@@ -4,6 +4,13 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.7 · Dec 2026
+
+- **Google sign-in on company hosts:** company staff can use Continue with Google through
+  one address registered in Google (Hevo's host forwards the answer to the right company,
+  signed). Off until `WORKSPACE_GOOGLE` and `GOOGLE_RELAY_HOST` are set
+  (`docs/WORKSPACES.md`).
+
 ## v1.12.6 · Dec 2026
 
 Fixes from a review of v1.11.1–v1.12.5:

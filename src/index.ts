@@ -9,7 +9,7 @@ import { ensureCodeChecks } from './routes/admin-codecheck';
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
 import { ensurePipeline } from './lib/pipeline';
-import { resolveWorkspace, handlePlatformRoute, activeWorkspaceEnvs, handleSignupPublic, purgeSignupRequests } from './lib/workspaces';
+import { resolveWorkspace, handlePlatformRoute, activeWorkspaceEnvs, handleSignupPublic, purgeSignupRequests, handleWorkspaceGoogleRelay } from './lib/workspaces';
 import { ensureCandidateCodeTable } from './lib/candidate-code';
 import type { Env } from './types';
 import { handleAdminRoute } from './routes/admin';
@@ -62,6 +62,10 @@ export default {
         if (ws instanceof Response) return ws;
         if (ws) env = ws;
         else if (path.startsWith('/api/platform/')) return await handlePlatformRoute(request, env, path);
+      }
+      // Google's answer for a company host, on Hevo's own host (lib/google-relay.ts).
+      if (path === '/api/admin/auth/google/relay' && !env.WORKSPACE_SLUG) {
+        return await handleWorkspaceGoogleRelay(request, env);
       }
       if (path.startsWith('/api/admin/')) {
         const res = await handleAdminRoute(request, env, ctx, path);

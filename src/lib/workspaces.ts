@@ -3,6 +3,7 @@ import { json } from './auth';
 import { addColumnTo, ensureOnce } from './db';
 import { cleanLimits, parseLimits, workspaceUsage, workspaceUsageQuick, ensureUsage, type WorkspaceLimits } from './workspace-limits';
 import { sendEmail, emailConfigured, htmlEscape } from './email';
+import { relaySettings, handleGoogleRelay } from './google-relay';
 const asHtml = (text: string) => text.split('\n\n').map((para) => `<p>${htmlEscape(para).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`).join('');
 import { createInvite, ensureSigninSchema } from './signin';
 import { applyWorkspaceSettings } from './workspace-settings';
@@ -97,6 +98,8 @@ export function workspaceEnv(env: Env, ws: WorkspaceRow): Env | null {
   out.WORKSPACE_SLUG = ws.slug;
   out.WORKSPACE_NAME = ws.name;
   out.WORKSPACE_LIMITS = JSON.stringify(parseLimits(ws.limits));
+  // Google sign-in through Hevo's host, when switched on (lib/google-relay.ts).
+  Object.assign(out, relaySettings(env));
   // Sessions and candidate tokens signed for one company are worthless on another.
   out.SESSION_SECRET = `${env.SESSION_SECRET}::workspace::${ws.slug}`;
   return out as unknown as Env;
@@ -377,4 +380,14 @@ async function sameSecret(a: string, b: string): Promise<boolean> {
   let d = 0;
   for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
   return d === 0;
+}
+
+/** Hevo's host: forwards Google's answer to a company's own callback (lib/google-relay.ts). */
+export async function handleWorkspaceGoogleRelay(request: Request, env: Env): Promise<Response> {
+  if (!workspacesOn(env) || !Object.keys(relaySettings(env)).length) return json({ error: 'Not found' }, { status: 404 });
+  return handleGoogleRelay(request, env, async (slug) => {
+    if (!SLUG_RE.test(slug) || RESERVED_SLUGS.has(slug)) return null;
+    const ws = await lookup(env, slug);
+    return ws && ws.status === 'active' ? `${slug}.${baseDomain(env)}` : null;
+  });
 }
