@@ -308,7 +308,7 @@ runs the same small inline theme script, so `public/_headers` allows one script 
 - **Data:** Cloudflare D1 (SQLite), resume PDFs included (no R2).
 - **Frontend:** plain HTML, CSS and JavaScript served as Worker static assets; no
   framework or bundler.
-- **AI:** OpenAI Chat Completions (default model `gpt-4o-mini`, set in `wrangler.toml`),
+- **AI:** OpenAI Chat Completions (model `gpt-6-luna`, with `gpt-4o-mini` as a fallback until OpenAI retires it on 14 Jan 2027; both set in `wrangler.toml`),
   called only from the Worker. PDF text extraction with `unpdf`.
 - **Tooling:** Wrangler 4, TypeScript 5, Vitest 3 with `@cloudflare/vitest-pool-workers`
   (tests run in the real Workers runtime), Playwright for browser checks.
@@ -683,6 +683,9 @@ Some columns are added at runtime by the Worker (never in a migration); see
 - `docs/GO-LIVE.md`: backups and undo, email setup, trying changes on staging, moving to Hevo's accounts.
 - `docs/WORKSPACES.md`: company workspaces for outside companies: the design, Cloudflare limits, adding a company.
 - `docs/API.md`: the read-only API (API keys) and webhooks, for connecting an ATS.
+- `docs/TESTING.md`: what to run before a release, the accessibility scan, and the hand checks on staging.
+- `docs/QUESTION-AUTHORING.md`: how to write each question type, test inputs, program tests, bulk import.
+- `docs/COSTS.md`: Cloudflare, OpenAI and optional extras, with the Free-plan daily limits.
 - `docs/STORAGE.md`: keeping files in Amazon S3 instead of D1, and video clips.
 - `docs/CODE-RUNNER.md`: Hevo's free code-running server (Piston) for Java, C++, Go and other languages: setup, secrets, program tests. Server kit in `runner/`.
 - `integrations/interview-tool-receiver/`: the interview tool's side of the handoff, ready to add to `hevoio/hire-interview-tool` (README inside).

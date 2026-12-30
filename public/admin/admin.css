@@ -364,7 +364,7 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; padding
 .feat-row .check-inline { white-space: normal; min-height: 0; }
 .feat-help { margin: 4px 0 0 26px; font-size: 12.5px; }
 .feat-sub { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; margin: 10px 0 0 26px; }
-.feat-dim { opacity: .5; }
+.feat-dim :is(input, select) { opacity: .55; } /* only the controls fade: the text stays readable */
 
 /* Staff sign-in: Google button, divider, invite link row */
 .google-btn { gap: 10px; font-weight: 600; }

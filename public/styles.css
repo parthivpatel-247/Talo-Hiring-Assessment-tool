@@ -517,3 +517,6 @@ button.ghost { color: var(--accent-text); }
 .runstdin textarea { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12.5px; min-height: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg, transparent); color: inherit; resize: vertical; }
 .runhead .runbtn + .runbtn { margin-left: 6px; }
 .runpre.bad { color: var(--danger); }
+/* Accessibility: headings that look like the small section titles; text only screen readers read. */
+.as-h3 { font-size: 0.95rem; margin: 0 0 6px; font-weight: 600; color: var(--ink); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

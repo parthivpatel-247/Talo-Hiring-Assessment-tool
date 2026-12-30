@@ -4,6 +4,18 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.5 · Dec 2026
+
+- **AI model:** `gpt-6-luna`, OpenAI's replacement for `gpt-4o-mini` (shut down on
+  14 Jan 2027), with `gpt-4o-mini` as a fallback until then. Talo also retries without
+  a temperature or seed a model refuses.
+- **Accessibility:** the candidate pages and main admin screens pass an axe-core scan
+  (WCAG 2.1 AA): a main landmark, zoom allowed on phones, heading order, labels on admin
+  controls, readable dimmed settings.
+- **Typing replay on Writers,** both parts.
+- **Gmail as a company's own sender** (Workspace settings).
+- **Guides:** `docs/TESTING.md`, `docs/QUESTION-AUTHORING.md`, `docs/COSTS.md`.
+
 ## v1.12.4 · Dec 2026
 
 - **Files in Amazon S3** (`FILE_STORE = "s3"`, `docs/STORAGE.md`): new resumes go to an S3

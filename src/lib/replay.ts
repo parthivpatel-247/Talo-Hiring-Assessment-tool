@@ -1,9 +1,10 @@
 import type { Env } from '../types';
 import { json } from './auth';
 import { addColumnTo, ensureOnce } from './db';
+import { isDocs } from './team';
 
 /**
- * Typing replay (Support, Part 1): how an answer was written, for staff. The test page
+ * Typing replay (Support Part 1, and both Writers parts): how an answer was written, for staff. The test page
  * samples the answer every 2 seconds and, when it changed, records one edit: the
  * characters replaced at one place. Edits ride along with the usual autosave (no extra
  * requests) and are appended to the answer's row (part1_answers.replay), so they are
@@ -22,6 +23,7 @@ export const REPLAY_LIMITS = { maxPerSave: 32_000, maxPerAnswer: 200_000, maxEdi
 export async function ensureReplayCol(env: Env): Promise<void> {
   await ensureOnce(env.DB, 'answers.replay', async () => {
     await addColumnTo(env.DB, 'ALTER TABLE part1_answers ADD COLUMN replay TEXT');
+    if (isDocs(env)) await addColumnTo(env.DB, 'ALTER TABLE part2_answers ADD COLUMN replay TEXT'); // Writers Part 2 (open book)
   });
 }
 
@@ -52,8 +54,10 @@ export async function handleReplayAdmin(request: Request, env: Env, path: string
   if (!m) return null;
   if (request.method !== 'GET') return json({ error: 'Method not allowed' }, { status: 405 });
   await ensureReplayCol(env);
-  const q = new URL(request.url).searchParams.get('q') || '';
-  const row = await env.DB.prepare('SELECT replay, answer_text FROM part1_answers WHERE candidate_id = ? AND question_id = ?')
+  const url = new URL(request.url);
+  const q = url.searchParams.get('q') || '';
+  const table = isDocs(env) && url.searchParams.get('part') === '2' ? 'part2_answers' : 'part1_answers';
+  const row = await env.DB.prepare(`SELECT replay, answer_text FROM ${table} WHERE candidate_id = ? AND question_id = ?`)
     .bind(decodeURIComponent(m[1]), q).first<{ replay: string | null; answer_text: string | null }>();
   if (!row) return json({ error: 'Not found' }, { status: 404 });
   return json({ replay: row.replay || '', answer: row.answer_text || '' });

@@ -18,7 +18,7 @@ import { ensureOnce } from './db';
  */
 const CACHE_MS = 60_000;
 const LOGO_MAX_BYTES = 80_000;
-const PROVIDERS = new Set(['resend', 'sendgrid']);
+const PROVIDERS = new Set(['resend', 'sendgrid', 'gmail']);
 
 interface Stored { openai?: string; email?: { provider: string; from: string; key: string }; logo?: string }
 interface Plain { openaiKey: string | null; email: { provider: string; from: string; key: string } | null; logo: string | null }
@@ -139,13 +139,23 @@ export async function handleWorkspaceSettingsRoute(
       const e = b.email as { provider?: unknown; from?: unknown; key?: unknown };
       const provider = String(e.provider || '').toLowerCase();
       const from = typeof e.from === 'string' ? e.from.trim() : '';
-      if (!PROVIDERS.has(provider)) return json({ error: 'Email provider must be resend or sendgrid.' }, { status: 400 });
+      if (!PROVIDERS.has(provider)) return json({ error: 'Email provider must be resend, sendgrid or gmail.' }, { status: 400 });
       if (!/^([^<>\r\n]{0,80}<)?[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>?$/.test(from) || from.length > 200) return json({ error: 'Sender must be an address, e.g. Hiring <hiring@acme.com>.' }, { status: 400 });
       let sealedKey = s.email?.key;
       if (typeof e.key === 'string' && e.key.trim()) {
-        if (e.key.trim().length < 10 || e.key.trim().length > 300) return json({ error: 'That email API key looks wrong.' }, { status: 400 });
-        sealedKey = await seal(env, e.key.trim());
+        const key = e.key.trim();
+        if (provider === 'gmail') {
+          // Gmail: the JSON of a refresh token ({client_id, client_secret, refresh_token}) or of a service account key (docs/GO-LIVE.md).
+          let k: Record<string, unknown> | null = null;
+          try { k = key.length <= 6000 ? JSON.parse(key) : null; } catch { k = null; }
+          const ok = !!k && ((typeof k.client_id === 'string' && typeof k.client_secret === 'string' && typeof k.refresh_token === 'string')
+            || (typeof k.client_email === 'string' && typeof k.private_key === 'string'));
+          if (!ok) return json({ error: 'For Gmail, paste the JSON with client_id, client_secret and refresh_token (or a service account key).' }, { status: 400 });
+        } else if (key.length < 10 || key.length > 300) return json({ error: 'That email API key looks wrong.' }, { status: 400 });
+        sealedKey = await seal(env, key);
       }
+      // A key saved for another provider can't be reused for this one.
+      if (sealedKey && s.email && s.email.provider !== provider && !(typeof e.key === 'string' && e.key.trim())) sealedKey = undefined;
       if (!sealedKey) return json({ error: 'Add the email provider\'s API key.' }, { status: 400 });
       s.email = { provider, from, key: sealedKey };
       changed.push(`email sender ${from}`);

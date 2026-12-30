@@ -1,6 +1,6 @@
 import type { Env } from '../types';
 import { adminWho, json, type AdminContext } from '../lib/auth';
-import { generateLivePrecheck } from '../lib/openai';
+import { generateLivePrecheck, aiModel } from '../lib/openai';
 import {
   combineScores, DECISIONS, DISAGREE_POINTS, normalizePrecheck, ONCALL, renderPrompt, scoreTest, settleTest, VERDICTS,
   type CaseSnapshot, type Criterion, type LiveTestRow, type Probe, type ScoreCaseInput,
@@ -314,7 +314,7 @@ export async function handleLiveMarkingRoute(
       strong: s.strong_md, red_flags: s.red_flags_md, response: answer.trim() || '(The candidate wrote nothing for this case.)',
     });
     const who = await adminWho(staffEnv, request);
-    const model = env.OPENAI_MODEL || 'gpt-4o-mini';
+    const model = aiModel(env);
     const logRun = (output: unknown, error: string | null, usedModel = model) =>
       env.DB.prepare('INSERT INTO live_ai_runs (kind, candidate_id, model, prompt_chars, output_json, error, run_by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind('precheck', cand.id, usedModel, prompt.length, output == null ? null : JSON.stringify(output).slice(0, 60_000), error, who, new Date().toISOString());

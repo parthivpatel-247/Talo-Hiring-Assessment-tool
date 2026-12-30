@@ -21,6 +21,7 @@ export interface Env {
 
   OPENAI_API_KEY: string;
   OPENAI_MODEL?: string;
+  OPENAI_FALLBACK_MODEL?: string; // tried when OpenAI refuses OPENAI_MODEL (src/lib/openai.ts)
   OPENAI_BASE_URL?: string; // local testing only (a stand-in for api.openai.com)
   // Hevo's code-running server for any language (src/lib/coderunner.ts, docs/CODE-RUNNER.md): secrets.
   CODE_RUNNER_URL?: string;

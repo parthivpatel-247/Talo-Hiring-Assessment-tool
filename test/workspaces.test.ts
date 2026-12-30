@@ -106,6 +106,11 @@ describe('Company workspaces', () => {
     expect((await put({ email: { provider: 'resend', from: 'Acme Hiring <hiring@acme.com>' } })).status).toBe(400); // no key yet
     expect((await put({ email: { provider: 'resend', from: 'Acme Hiring <hiring@acme.com>', key: 're_' + 'x'.repeat(20) } })).status).toBe(200);
     expect((await get()).email).toMatchObject({ provider: 'resend', from: 'Acme Hiring <hiring@acme.com>', keyLast4: '…xxxx' });
+    // Gmail: the refresh-token JSON; switching provider needs its own key.
+    expect((await put({ email: { provider: 'gmail', from: 'hiring@acme.com' } })).status).toBe(400);
+    expect((await put({ email: { provider: 'gmail', from: 'hiring@acme.com', key: '{"nope":1}' } })).status).toBe(400);
+    expect((await put({ email: { provider: 'gmail', from: 'hiring@acme.com', key: JSON.stringify({ client_id: 'id.apps.googleusercontent.com', client_secret: 'cs', refresh_token: '1//rt' }) } })).status).toBe(200);
+    expect((await get()).email).toMatchObject({ provider: 'gmail', from: 'hiring@acme.com' });
     const png = new Uint8Array(64); png.set([0x89, 0x50, 0x4e, 0x47]);
     const logo = 'data:image/png;base64,' + btoa(String.fromCharCode(...png));
     expect((await put({ logo: 'data:image/svg+xml;base64,PHN2Zz4=' })).status).toBe(400);

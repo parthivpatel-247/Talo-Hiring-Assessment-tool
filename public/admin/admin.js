@@ -414,11 +414,11 @@ function renderFeatures(preserveEdits) {
       : `<span class="pool-low">${have} Part 2 question${have === 1 ? '' : 's'} active · needs at least ${need}${f.twoPart ? ' — candidates can\'t start Part 2 until the bank has enough' : ''}</span>`;
   }
   const p2Rows = document.querySelectorAll('.feat-p2-only');
-  p2Rows.forEach((r) => r.classList.toggle('feat-dim', !f.twoPart));
+  p2Rows.forEach((r) => { r.classList.toggle('feat-dim', !f.twoPart); r.querySelectorAll('input, select').forEach((i) => { i.disabled = !f.twoPart || !IS_MANAGER; }); });
   const btn = $('features-save-btn'); if (btn) btn.disabled = !IS_MANAGER;
 }
 if ($('feat-two-part')) $('feat-two-part').addEventListener('change', () => {
-  document.querySelectorAll('.feat-p2-only').forEach((r) => r.classList.toggle('feat-dim', !$('feat-two-part').checked));
+  document.querySelectorAll('.feat-p2-only').forEach((r) => { const off = !$('feat-two-part').checked; r.classList.toggle('feat-dim', off); r.querySelectorAll('input, select').forEach((i) => { i.disabled = off || !IS_MANAGER; }); });
 });
 if ($('features-save-btn')) $('features-save-btn').addEventListener('click', async () => {
   const body = { aiLikelihoodAll: $('feat-ai-all').checked, interviewGuide: $('feat-interview').checked };
@@ -2551,7 +2551,7 @@ function collegeCell(c) {
     const opts = [`<option value="">Unassigned</option>`]
       .concat(COLLEGES.map((x) => `<option value="${escapeHtml(x)}" ${c.college === x ? 'selected' : ''}>${escapeHtml(x)}</option>`))
       .join('');
-    return `<select class="col-select" data-college-for="${c.id}">${opts}</select>`;
+    return `<select class="col-select" data-college-for="${c.id}" aria-label="College for ${escapeHtml(c.name || c.email || 'this candidate')}">${opts}</select>`;
   }
   return `<span class="col-text">${escapeHtml(c.college || '—')}</span>`;
 }
@@ -3170,12 +3170,13 @@ function replaySteps(text, answer) {
 }
 document.addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-replay]'); if (!b || !CURRENT_DETAIL) return;
-  const a = (CURRENT_DETAIL.part1Answers || [])[Number(b.dataset.replay)]; const out = $(`replay-${b.dataset.replay}`);
+  const [rpart, ri] = b.dataset.replay.split(':');
+  const a = (CURRENT_DETAIL[rpart === 'part2' ? 'part2Answers' : 'part1Answers'] || [])[Number(ri)]; const out = $(`replay-${rpart}-${ri}`);
   if (!a || !out) return;
   if (out.dataset.open) { out.innerHTML = ''; delete out.dataset.open; b.textContent = 'Typing replay'; return; }
   b.disabled = true;
   try {
-    const r = await api(`/api/admin/candidates/${encodeURIComponent(CURRENT_DETAIL.candidate.id)}/replay?q=${encodeURIComponent(a.question_id)}`);
+    const r = await api(`/api/admin/candidates/${encodeURIComponent(CURRENT_DETAIL.candidate.id)}/replay?q=${encodeURIComponent(a.question_id)}${rpart === 'part2' ? '&part=2' : ''}`);
     const R = replaySteps(r.replay, r.answer);
     const last = R.steps.length - 1;
     const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -3426,7 +3427,7 @@ async function showDetail(id) {
       <div class="qprompt cand-preview">${renderRich(a.prompt)}</div>
       ${answerPre(a, part)}
       ${!IS_DOCS && part === 'part1' && a.category === 'sql' && a.sample_data && (a.answer_text || '').trim() ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-sqlrun="${i}">Run against the sample tables</button><div class="sqlcheck-out" id="sqlout-${i}"></div></div>` : ''}
-      ${!IS_DOCS && part === 'part1' && Number(a.replay_size) > 0 ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-replay="${i}">Typing replay</button><div class="sqlcheck-out" id="replay-${i}"></div></div>` : ''}
+      ${(IS_DOCS || part === 'part1') && Number(a.replay_size) > 0 ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-replay="${part}:${i}">Typing replay</button><div class="sqlcheck-out" id="replay-${part}-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && jsCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-jsrun="${i}">Run the tests (JavaScript)</button><div class="sqlcheck-out" id="jsout-${i}"></div></div>` : ''}
       ${!IS_DOCS && part === 'part1' && pyCheckable(a) ? `<div class="sqlcheck"><button class="secondary sm" type="button" data-pyrun="${i}">${a.test_inputs ? 'Run the tests (Python)' : 'Run the Python'}</button><div class="sqlcheck-out" id="pyout-${i}"></div></div>` : ''}
       ${a.ai_content_pct != null ? `<p class="muted" style="margin:8px 0 0"><strong>AI-likelihood (estimate):</strong> <span class="pill ${a.ai_content_pct >= 70 ? 'danger' : a.ai_content_pct >= 40 ? 'warn' : 'ok'}">${Math.round(a.ai_content_pct)}%</span> <span style="font-size:11px">how AI-generated the answer looks — a guide, not proof</span></p>` : ''}

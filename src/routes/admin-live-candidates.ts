@@ -4,7 +4,7 @@ import { adminWho, json, type AdminContext } from '../lib/auth';
 import { authDb, newId } from '../lib/db';
 import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
 import { extractResumeText } from '../lib/resume';
-import { generateLiveProbes } from '../lib/openai';
+import { generateLiveProbes, aiModel } from '../lib/openai';
 import { isMultiTeam } from '../lib/teams';
 import { liveBoard } from './admin-live-marking';
 import { deadlineOf, LIVE_GRACE_MS, normalizeProbes, PROBE_RESUME_CHARS, renderPrompt, RESUME_TEXT_MAX, settleTest, validateCandidate, type LiveTestRow, type Probe } from '../lib/live';
@@ -210,7 +210,7 @@ export async function handleLiveCandidateRoute(
     const profile = (await env.DB.prepare('SELECT profile_md FROM live_templates WHERE slug = ?').bind(row.template_slug).first<{ profile_md: string }>())?.profile_md ?? '';
     const prompt = renderPrompt(tpl, { profile, focus_note: row.focus_note || 'None given.', resume: resume.slice(0, PROBE_RESUME_CHARS), cases: NO_CASES });
     const who = await adminWho(staffEnv, request);
-    const model = env.OPENAI_MODEL || 'gpt-4o-mini';
+    const model = aiModel(env);
     const logRun = (output: unknown, error: string | null, usedModel = model) =>
       env.DB.prepare('INSERT INTO live_ai_runs (kind, candidate_id, model, prompt_chars, output_json, error, run_by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind('probes', row.id, usedModel, prompt.length, output == null ? null : JSON.stringify(output).slice(0, 60_000), error, who, new Date().toISOString());

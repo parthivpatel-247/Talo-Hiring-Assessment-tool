@@ -1,4 +1,5 @@
 import type { Env, Candidate } from '../types';
+import { ensureReplayCol, cleanReplay, APPEND_REPLAY } from '../lib/replay';
 import { rateToken } from '../lib/rating';
 import { parseWindow, windowKey, windowState, extraPctOf, notOpenMessage, type TestWindow } from '../lib/schedule';
 import { handleCandidatePhoto, photoCheckOn } from '../lib/photos';
@@ -359,15 +360,16 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
    * submitted and before its deadline. The condition is part of the INSERT itself,
    * so a request that was already in flight when the part closed can't slip in.
    */
-  const saveAnswer = (part: 'part1' | 'part2', questionId: string, text: string) =>
+  // ?1: this save's typing-replay edits (lib/replay.ts), appended to the answer's.
+  const saveAnswer = (part: 'part1' | 'part2', questionId: string, text: string, replay = '') =>
     env.DB.prepare(
-      `INSERT INTO ${part}_answers (candidate_id, question_id, answer_text)
-       SELECT ?, ?, ? WHERE EXISTS (
-         SELECT 1 FROM attempts WHERE candidate_id = ? AND ${part}_started_at IS NOT NULL AND ${part}_submitted_at IS NULL
-           AND (${part}_deadline_at IS NULL OR ${part}_deadline_at > ?))
+      `INSERT INTO ${part}_answers (candidate_id, question_id, answer_text, replay)
+       SELECT ?2, ?3, ?4, NULLIF(?1, '') WHERE EXISTS (
+         SELECT 1 FROM attempts WHERE candidate_id = ?2 AND ${part}_started_at IS NOT NULL AND ${part}_submitted_at IS NULL
+           AND (${part}_deadline_at IS NULL OR ${part}_deadline_at > ?5))
        ON CONFLICT (candidate_id, question_id) DO UPDATE SET answer_text = excluded.answer_text, updated_at = datetime('now'),
-         ai_score = NULL, ai_reasoning = NULL, deductions = NULL, scored_at = NULL`
-    ).bind(candidate.id, questionId, text, candidate.id, nowIso());
+         ai_score = NULL, ai_reasoning = NULL, deductions = NULL, scored_at = NULL, ${APPEND_REPLAY}`
+    ).bind(replay, candidate.id, questionId, text, nowIso());
 
   /** The question's word limit if it belongs to this candidate's part, else null. */
   const ownedQuestion = (part: 'part1' | 'part2', questionId: string) =>
@@ -383,7 +385,8 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
    * saving can't freeze the timer. Gaps longer than the cap count as a disconnect,
    * up to the part's wall-clock deadline.
    */
-  const syncAndSave = async (part: 'part1' | 'part2', body: { questionId?: unknown; answerText?: unknown }): Promise<Response> => {
+  const syncAndSave = async (part: 'part1' | 'part2', body: { questionId?: unknown; answerText?: unknown; replay?: unknown }): Promise<Response> => {
+    await ensureReplayCol(env);
     if (!at || !at[`${part}_started_at`] || at[`${part}_submitted_at`]) return json({ remainingSeconds: 0, closed: true, saved: false });
     if (pastDeadline(at, part)) {
       await closePart(env, candidate.id, part);
@@ -401,7 +404,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
     if (typeof body.questionId === 'string' && body.questionId && typeof body.answerText === 'string' && remaining > 0) {
       const owned = await ownedQuestion(part, body.questionId);
       if (owned) {
-        stmts.unshift(saveAnswer(part, body.questionId, body.answerText.slice(0, answerCap(owned.word_limit || defaultWordLimit(await config(), part)))));
+        stmts.unshift(saveAnswer(part, body.questionId, body.answerText.slice(0, answerCap(owned.word_limit || defaultWordLimit(await config(), part))), cleanReplay(body.replay)));
         wantSave = true;
       }
     }
@@ -428,6 +431,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
   }
 
   if (path === '/api/candidate/part1/start' && request.method === 'POST') {
+    await ensureReplayCol(env); // the replay column before the first save (keeps each clock sync at 3 rows written)
     if (at?.part1_submitted_at) return json({ error: 'Part 1 is closed.', closed: true }, { status: 409 });
     // Closing the test stops NEW starters only. A candidate a manager has given a
     // Resume or Retake of Part 1 may start it while closed, within 3 hours of that.
@@ -451,10 +455,10 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
 
   if ((path === '/api/candidate/part1/answer' || path === '/api/candidate/part2/answer') && request.method === 'POST') {
     const part = path.includes('/part1/') ? 'part1' : 'part2';
-    const body = await request.json<{ questionId?: unknown; answerText?: unknown }>().catch(() => ({} as { questionId?: unknown; answerText?: unknown }));
+    const body = await request.json<{ questionId?: unknown; answerText?: unknown; replay?: unknown }>().catch(() => ({} as { questionId?: unknown; answerText?: unknown; replay?: unknown }));
     if (typeof body.questionId !== 'string' || !body.questionId) return json({ error: 'questionId required' }, { status: 400 });
     if (!(await ownedQuestion(part, body.questionId))) return json({ error: 'This question is not part of your assessment.' }, { status: 403 });
-    const res = await (await syncAndSave(part, { questionId: body.questionId, answerText: String(body.answerText ?? '') })).json<{ saved: boolean; remainingSeconds: number }>();
+    const res = await (await syncAndSave(part, { questionId: body.questionId, answerText: String(body.answerText ?? ''), replay: body.replay })).json<{ saved: boolean; remainingSeconds: number }>();
     if (!res.saved) return json({ error: `${part === 'part1' ? 'Part 1' : 'Part 2'} is closed. Your saved answers were kept.`, closed: true }, { status: 409 });
     return json({ ok: true, remainingSeconds: res.remainingSeconds });
   }
@@ -490,6 +494,7 @@ export async function handleDocsCandidateRoute(request: Request, env: Env, _ctx:
   }
 
   if (path === '/api/candidate/part2/start' && request.method === 'POST') {
+    await ensureReplayCol(env); // the replay column before the first save (keeps each clock sync at 3 rows written)
     const blocked = part2Gate(); if (blocked) return blocked;
     try { await assignDocsPart2(env, candidate.id); } catch (err) { return notReady(err); }
     if (!(await bindSitting(env, candidate.id, 'part2', session.sid))) return sittingRefused('other');

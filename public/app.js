@@ -812,7 +812,7 @@ function makePart(part) {
   // Typing replay (Support Part 1; src/lib/replay.ts): every 2 s, if the answer changed,
   // record one edit (where, how much was replaced, the new text). Unsent edits go with
   // the next autosave of that question; nothing is sent on its own.
-  const REPLAY_ON = !IS_DOCS && part === 'part1';
+  const REPLAY_ON = IS_DOCS || part === 'part1'; // Support Part 1, and both Writers parts
   const replayPage = Math.random().toString(36).slice(2, 8) || 'p';
   const replay = {}; // questionId -> { last, seq, pending: [edit lines] }
   let replayT0 = 0;

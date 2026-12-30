@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
-  <link rel="stylesheet" href="/admin/admin.css?v=52" />
+  <link rel="stylesheet" href="/admin/admin.css?v=53" />
 </head>
 <body>
   <!-- Login -->
@@ -225,7 +225,7 @@
               <div class="fgroup"><span class="flabel">College</span><div class="chips-row" id="filter-college"></div></div>
               <div class="fgroup"><span class="flabel">Status</span><div class="chips-row" id="filter-status"></div></div>
               <div class="fgroup"><span class="flabel">Sort</span>
-                <select id="sort-by" class="sm-select">
+                <select id="sort-by" class="sm-select" aria-label="Sort candidates">
                   <option value="total">Total score (high→low)</option>
                   <option value="name">Name (A→Z)</option>
                   <option value="status">Status</option>
@@ -415,7 +415,7 @@
               </div>
               <div class="r"><button id="insights-refresh" class="secondary sm" type="button">Refresh</button></div>
             </div>
-            <div class="chips-row" id="insights-filter" style="padding:0 20px 12px" role="tablist" aria-label="Show"></div>
+            <div class="chips-row" id="insights-filter" style="padding:0 20px 12px" role="group" aria-label="Show"></div>
             <div class="table-wrap">
               <table id="insights-table">
                 <thead><tr><th>Type</th><th>Question</th><th class="tnum" title="Candidates who have had it, ever / in the current cohort">Given to</th><th class="tnum">Graded</th><th class="tnum">Average</th><th class="tnum" title="Answers left blank">Blank</th><th class="tnum" title="Correlation with the rest of the test: 0.3 or more separates well; under 0.1 hardly at all">Separates</th><th>Note</th></tr></thead>
@@ -560,7 +560,7 @@
               <p class="muted docs-only" style="margin:0 0 14px">Upload up to 100 PDF resumes. Emails are extracted automatically and become the assessment allowlist. Every student takes the two-part writing assessment, with questions drawn at random from the Part 1 and Part 2 banks.</p>
               <label class="field" for="upload-college">College for this batch <span class="muted" style="font-weight:400">(optional)</span></label>
               <select id="upload-college" style="max-width:320px;margin-bottom:12px"></select>
-              <input type="file" id="resume-files" multiple accept="application/pdf" />
+              <input type="file" id="resume-files" multiple accept="application/pdf" aria-label="Resume PDFs to upload" />
               <div class="btn-row">
                 <button id="upload-btn" class="primary">Upload resumes</button>
                 <button id="process-btn" class="secondary">Parse resumes (next 20)</button>
@@ -573,9 +573,9 @@
             <div class="card-body">
               <div class="ws-grid">
                 <div><label class="field" for="ws-ai">OpenAI API key</label><input type="password" id="ws-ai" autocomplete="off" placeholder="sk-…" /><p class="muted ws-note" id="ws-ai-state"></p></div>
-                <div><label class="field" for="ws-mail-provider">Email provider</label><select id="ws-mail-provider"><option value="">None</option><option value="resend">Resend</option><option value="sendgrid">SendGrid</option></select></div>
+                <div><label class="field" for="ws-mail-provider">Email provider</label><select id="ws-mail-provider"><option value="">None</option><option value="gmail">Gmail (Google Workspace)</option><option value="resend">Resend</option><option value="sendgrid">SendGrid</option></select></div>
                 <div><label class="field" for="ws-mail-from">Sender</label><input type="text" id="ws-mail-from" placeholder="Hiring &lt;hiring@yourcompany.com&gt;" /></div>
-                <div><label class="field" for="ws-mail-key">Email API key</label><input type="password" id="ws-mail-key" autocomplete="off" placeholder="leave empty to keep" /><p class="muted ws-note" id="ws-mail-state"></p></div>
+                <div><label class="field" for="ws-mail-key">Email API key</label><input type="password" id="ws-mail-key" autocomplete="off" placeholder="API key, or the Gmail JSON; empty keeps it" /><p class="muted ws-note" id="ws-mail-state"></p></div>
                 <div><label class="field" for="ws-logo">Logo (PNG, JPEG or WebP, under 80 KB)</label><input type="file" id="ws-logo" accept="image/png,image/jpeg,image/webp" /><div id="ws-logo-preview"></div></div>
               </div>
               <div class="btn-row" style="margin-top:10px"><button class="primary sm" id="ws-save" type="button">Save</button><button class="secondary sm" id="ws-clear-ai" type="button">Remove AI key</button><button class="secondary sm" id="ws-clear-logo" type="button">Remove logo</button></div>
@@ -887,7 +887,7 @@
   </div>
 
   <script src="/editor/code-editor.js?v=2"></script>
-  <script src="/admin/admin.js?v=105"></script>
+  <script src="/admin/admin.js?v=106"></script>
   <script src="/admin/live.js?v=7"></script>
   <script src="/admin/room.js?v=2"></script>
   <script src="/vendor/qrcode/qrcode.js?v=1"></script>

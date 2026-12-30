@@ -86,6 +86,29 @@ describe('writers site — two-part flow', () => {
     expect(cfg.assessmentMinutes).toBe(75);
   });
 
+  it('records typing replay in both parts; staff read it back per part', async () => {
+    const { cookie } = await candidateLogin('w1@x.com');
+    await dreq('/api/candidate/part1/prepare', jsonPost(cookie));
+    const p1 = (await (await dreq('/api/candidate/part1/start', jsonPost(cookie))).json<any>()).questions;
+    const ed = (seq: number, s: number, ins: string) => JSON.stringify(['pg1', seq, seq * 2, s, 0, ins]);
+    expect((await dreq('/api/candidate/part1/answer', jsonPost(cookie, { questionId: p1[0].id, answerText: 'Hello', replay: ed(1, 0, 'Hello') }))).status).toBe(200);
+    expect((await dreq('/api/candidate/part1/answer', jsonPost(cookie, { questionId: p1[0].id, answerText: 'Hello there', replay: ed(2, 5, ' there') }))).status).toBe(200);
+    await dreq('/api/candidate/part1/submit', jsonPost(cookie));
+    await dreq('/api/candidate/part2/prepare', jsonPost(cookie));
+    const p2 = (await (await dreq('/api/candidate/part2/start', jsonPost(cookie))).json<any>()).questions;
+    expect((await dreq('/api/candidate/part2/answer', jsonPost(cookie, { questionId: p2[0].id, answerText: 'Guide', replay: ed(1, 0, 'Guide') }))).status).toBe(200);
+    const admin = await adminLogin();
+    const detail = await (await dreq('/api/admin/candidates/w1', { headers: { Cookie: admin } })).json<any>();
+    expect(detail.part1Answers.find((a: any) => a.question_id === p1[0].id).replay_size).toBeGreaterThan(10);
+    expect(detail.part2Answers.find((a: any) => a.question_id === p2[0].id).replay_size).toBeGreaterThan(10);
+    const r1 = await (await dreq(`/api/admin/candidates/w1/replay?q=${p1[0].id}`, { headers: { Cookie: admin } })).json<any>();
+    expect(r1.replay.trim().split('\n')).toHaveLength(2);
+    expect(r1.answer).toBe('Hello there');
+    const r2 = await (await dreq(`/api/admin/candidates/w1/replay?q=${p2[0].id}&part=2`, { headers: { Cookie: admin } })).json<any>();
+    expect(r2.answer).toBe('Guide');
+    expect(JSON.parse(r2.replay.trim())).toEqual(['pg1', 1, 2, 0, 0, 'Guide']);
+  });
+
   it('runs Part 1, locks it, then runs Part 2 from the Part 2 bank', async () => {
     const { cookie } = await candidateLogin('w1@x.com');
 

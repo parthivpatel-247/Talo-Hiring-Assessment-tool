@@ -1,4 +1,5 @@
 import { ensureSlots } from '../lib/booking';
+import { ensureReplayCol } from '../lib/replay';
 import { PRINT_DAYS } from './admin-similar';
 import { ensureFeedback } from '../lib/feedback';
 import { ensureRatings } from '../lib/rating';
@@ -353,18 +354,19 @@ export async function handleDocsAdminRoute(request: Request, env: Env, path: str
   if (detailMatch && request.method === 'GET') {
     const id = detailMatch[1];
     await ensureFeatureCols(env); // part1_answers.ai_content_pct
+    await ensureReplayCol(env); // typing replay (lib/replay.ts)
     const candidate = await env.DB.prepare('SELECT * FROM candidates WHERE id = ?').bind(id).first<Candidate>();
     if (!candidate) return json({ error: 'Not found' }, { status: 404 });
     const [attempt, p1, p2, ev, iq] = await Promise.all([
       env.DB.prepare('SELECT * FROM attempts WHERE candidate_id = ?').bind(id).first(),
       env.DB.prepare(
-        `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.word_limit, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+        `SELECT pa.question_id AS question_id, qb.prompt, qb.category, qb.word_limit, qb.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at, length(a.replay) AS replay_size
          FROM part1_assignments pa JOIN question_bank qb ON qb.id = pa.question_id
          LEFT JOIN part1_answers a ON a.question_id = pa.question_id AND a.candidate_id = pa.candidate_id
          WHERE pa.candidate_id = ? ORDER BY pa.position`
       ).bind(id).all(),
       env.DB.prepare(
-        `SELECT pq.id AS question_id, pq.prompt, pq.word_limit, pq.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at
+        `SELECT pq.id AS question_id, pq.prompt, pq.word_limit, pq.marks AS question_marks, a.answer_text, a.ai_score, a.ai_reasoning, a.deductions, a.max_marks, a.ai_content_pct, a.manual_score, a.manual_reason, a.manual_by, a.manual_at, length(a.replay) AS replay_size
          FROM part2_questions pq LEFT JOIN part2_answers a ON a.question_id = pq.id AND a.candidate_id = pq.candidate_id
          WHERE pq.candidate_id = ? ORDER BY pq.position`
       ).bind(id).all(),
