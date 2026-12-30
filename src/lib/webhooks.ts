@@ -289,7 +289,12 @@ export async function handleApiV1(request: Request, env: Env, path: string): Pro
   if (path === '/api/v1/candidates') {
     const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
     const cursor = url.searchParams.get('cursor') || '';
-    const [cAt, cId] = cursor ? atob(cursor.replace(/-/g, '+').replace(/_/g, '/')).split('|') : ['', ''];
+    let cAt = '', cId = '';
+    if (cursor) {
+      try { [cAt, cId = ''] = atob(cursor.replace(/-/g, '+').replace(/_/g, '/')).split('|'); }
+      catch { return json({ error: 'That cursor is not valid. Start again without one.' }, { status: 400 }); }
+      if (!/^\d{4}-\d{2}-\d{2}/.test(cAt)) return json({ error: 'That cursor is not valid. Start again without one.' }, { status: 400 });
+    }
     const where: string[] = []; const binds: unknown[] = [];
     for (const [param, col] of [['status', 'c.status'], ['stage', 'c.stage'], ['college', 'c.college']] as const) {
       const v = url.searchParams.get(param);

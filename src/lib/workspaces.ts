@@ -1,7 +1,7 @@
 import type { Env } from '../types';
 import { json } from './auth';
 import { addColumnTo, ensureOnce } from './db';
-import { cleanLimits, parseLimits, workspaceUsage, type WorkspaceLimits } from './workspace-limits';
+import { cleanLimits, parseLimits, workspaceUsage, workspaceUsageQuick, ensureUsage, type WorkspaceLimits } from './workspace-limits';
 import { sendEmail, emailConfigured, htmlEscape } from './email';
 const asHtml = (text: string) => text.split('\n\n').map((para) => `<p>${htmlEscape(para).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`).join('');
 import { createInvite, ensureSigninSchema } from './signin';
@@ -174,10 +174,11 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
   if (sub === '/workspaces' && method === 'GET') {
     const rows = (await env.DB.prepare('SELECT slug, name, db_binding, status, limits, contact_email, created_at FROM workspaces ORDER BY created_at').all<WorkspaceRow & { contact_email: string | null; created_at: string }>()).results ?? [];
     const used = new Set(rows.map((r) => r.db_binding));
-    const workspaces = await Promise.all(rows.map(async (r) => {
+    const workspaces = await Promise.all(rows.map(async (r, i) => {
       const wenv = workspaceEnv(env, r);
       let usage = null;
-      if (wenv && (await hasTables(wenv.DB))) usage = await workspaceUsage(wenv).catch(() => null);
+      // One statement per company (the first 30), so the page stays inside the per-request limit.
+      if (wenv && i < 30) usage = (await workspaceUsageQuick(wenv)) ?? ((await hasTables(wenv.DB)) ? await workspaceUsage(wenv).catch(() => null) : null);
       return { slug: r.slug, name: r.name, db_binding: r.db_binding, status: r.status, contact_email: r.contact_email, created_at: r.created_at, bound: !!wenv, ready: !!usage, limits: parseLimits(r.limits), usage, url: base ? `https://${r.slug}.${base}/admin/` : null };
     }));
     const requests = (await env.DB.prepare("SELECT id, company, slug, contact_name, email, size, note, status, created_at, decided_at, decided_by FROM workspace_requests ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, created_at DESC LIMIT 50").all()).results ?? [];
@@ -205,6 +206,9 @@ async function platformAction(request: Request, env: Env, sub: string, actor: Ac
     if (!(await hasTables(wenv.DB))) return { error: `${binding} has no Talo tables yet. Run: npx wrangler d1 migrations apply <its database name> --remote`, status: 409 };
     const r = await env.DB.prepare('INSERT OR IGNORE INTO workspaces (slug, name, db_binding, limits, contact_email) VALUES (?, ?, ?, ?, ?)').bind(slug, name, binding, ws.limits, contact || null).run();
     if (!r.meta?.changes) return { error: 'That address name or database is already used by a company.', status: 409 };
+    // The tables the Platform page counts from, so its one-statement usage works from day one.
+    await ensureSigninSchema(wenv).catch(() => {});
+    await ensureUsage(wenv).catch(() => {});
     clearWorkspaceCache();
     return { ws };
   };

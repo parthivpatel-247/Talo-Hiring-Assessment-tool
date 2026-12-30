@@ -4,6 +4,19 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.6 · Dec 2026
+
+Fixes from a review of v1.11.1–v1.12.5:
+
+- A video clip sent without a size is read only up to its limit (it was read whole first).
+- The API refuses a broken `cursor` with 400 (it gave a server error).
+- The coding pad notes "the candidate is here" at most every 5 seconds, not on every
+  poll: about 2,500 fewer D1 writes per hour of interview.
+- The Platform page reads each company's usage in one query, so many companies stay
+  inside the per-request limit.
+- Docs: where page security headers live (README), and the up-to-date list of columns
+  and tables the Worker adds itself (`docs/VERSION-CONTROL.md`).
+
 ## v1.12.5 · Dec 2026
 
 - **AI model:** `gpt-6-luna`, OpenAI's replacement for `gpt-4o-mini` (shut down on

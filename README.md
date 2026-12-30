@@ -326,7 +326,7 @@ One Cloudflare Worker for both teams:
   database.
 
 ```
-src/index.ts                 entry: security headers, Origin guard, rate limits, routing, cron
+src/index.ts                 entry: Origin guard, rate limits, routing, cron (page security headers are in public/_headers)
 src/routes/admin.ts          /api/admin/* (both teams; the session says which team)
 src/routes/admin-docs.ts     writers-only admin routes (two-part test, grading, export)
 src/routes/candidate.ts      /api/candidate/* for the support test

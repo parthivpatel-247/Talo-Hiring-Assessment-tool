@@ -46,7 +46,8 @@ export async function handleCandidateVideo(request: Request, env: Env, candidate
   if (kind !== 'start' && kind !== 'random') return json({ error: 'Unknown clip.' }, { status: 400 });
   const len = Number(request.headers.get('Content-Length') || 0);
   if (len > VIDEO_LIMITS.maxBytes) return json({ error: 'The clip is too large.' }, { status: 413 });
-  const bytes = new Uint8Array(await request.arrayBuffer());
+  const bytes = await readCapped(request, VIDEO_LIMITS.maxBytes);
+  if (!bytes) return json({ error: 'The clip is too large.' }, { status: 413 });
   // A WebM file starts with the EBML header 1A 45 DF A3.
   if (bytes.length < 1000 || bytes.length > VIDEO_LIMITS.maxBytes || bytes[0] !== 0x1a || bytes[1] !== 0x45 || bytes[2] !== 0xdf || bytes[3] !== 0xa3) {
     return json({ error: 'The clip must be a WebM video under 1.5 MB.' }, { status: 400 });
@@ -61,6 +62,25 @@ export async function handleCandidateVideo(request: Request, env: Env, candidate
   await env.DB.prepare('INSERT INTO candidate_videos (id, candidate_id, kind, taken_at, bytes, s3_key) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(id, candidateId, kind, new Date().toISOString(), bytes.length, key).run();
   return json({ ok: true });
+}
+
+/** The request body, or null once it passes `max` bytes (read as it arrives, never whole). */
+async function readCapped(request: Request, max: number): Promise<Uint8Array | null> {
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { await reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.byteLength; }
+  return out;
 }
 
 /** Staff: the switch, the list for a candidate, and one clip (streamed from S3). */

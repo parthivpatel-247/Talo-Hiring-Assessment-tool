@@ -91,6 +91,9 @@ describe('Files in S3', () => {
     expect((await send(clip)).status).toBe(409); // the test hasn't started
     await call('/api/candidate/part1/start', post(cand));
     expect((await send(new Uint8Array(4000)).then((r) => r.status))).toBe(400); // not WebM
+    // Too big, even sent without a Content-Length (streamed): refused without reading it all.
+    const big = new ReadableStream({ start(c) { for (let i = 0; i < 4; i++) { const b = new Uint8Array(500_000); b.set([0x1a, 0x45, 0xdf, 0xa3]); c.enqueue(b); } c.close(); } });
+    expect((await call('/api/candidate/video?kind=start', { method: 'POST', headers: { Cookie: cand, 'Content-Type': 'video/webm' }, body: big, duplex: 'half' } as RequestInit)).status).toBe(413);
     for (const k of ['start', 'random', 'random']) expect((await send(clip, k)).status).toBe(200);
     expect((await send(clip, 'random')).status).toBe(409); // 3 at most
     expect([...objects.keys()].every((k) => /^\/support\/videos\/V1\/vid_[^/]+\.webm$/.test(k))).toBe(true);

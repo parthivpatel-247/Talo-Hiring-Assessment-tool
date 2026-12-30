@@ -36,16 +36,34 @@ Support `0017_assignment_position_unique.sql` adds a unique index: run the dupli
 check in its header first. Writers `0019_word_limit_10000.sql` is also applied by the
 Worker at runtime, so it is safe before or after a deploy.
 
-**Columns added at runtime** by the Worker (race-safe, once per instance). Never add
-these in a migration: the runtime may already have added them, and the migration would
-fail with "duplicate column".
+**Columns and tables added at runtime** by the Worker (race-safe, once per instance;
+`ensureOnce` and `addColumnTo` in `src/lib/db.ts`). Never add these in a migration: the
+runtime may already have added them, and the migration would fail with "duplicate
+column". (`hint`, `deleted_at` and `checkpoints` are in migrations 0012–0014 too; the
+runtime tolerates them being there.) List checked on 30 Dec 2026 (v1.12.6):
 
-- `attempts`: `part1/2_deadline_at`, `part1_reopen_until`, `resumed_at`, `part1_sid`, `part2_sid`, `sessions_valid_after`.
-- `admin_sessions.user_id`; `admin_users.email`.
-- `candidates`: `parse_claim`, `parse_claimed_at`, `parse_attempts`, `grading_claim`, `grading_claimed_at`,
-  `manual_total`, `manual_total_reason`, `manual_total_by`, `manual_total_at`, `status_before_revoke`.
-- `part1_answers`, `part2_answers`, `part3_answers`: `manual_score`, `manual_reason`, `manual_by`, `manual_at`.
-- `question_bank`: `hint`, `deleted_at`, `checkpoints`, `required`.
+- `admin_invites`: `kind`, `team`, `user_id`.
+- `admin_sessions`: `team`, `user_id`.
+- `admin_users`: `email`, `google_sub`, `is_owner`, `last_signin_at`, `last_signin_method`.
+- `attempts`: `part1_deadline_at`, `part1_reopen_until`, `part1_sid`, `part2_deadline_at`, `part2_sid`, `resumed_at`, `sessions_valid_after`, `two_part`.
+- `candidates`: `college`, `extra_time_pct`, `grading_claim`, `grading_claimed_at`, `parse_attempts`, `parse_claim`, `parse_claimed_at`, `stage`, `stage_at` (and the `manual_total…` columns).
+- `code_checks`: `quality`, `quality_notes`.
+- `interview_questions`: `model_answer`.
+- `live_candidates`: `keep`.
+- `part1_answers`: `ai_content_pct`, `code_lang`, `replay` (and the `manual_…` columns).
+- `part2_answers`: `ai_content_pct`, `replay` (Writers).
+- `part2_questions`: `marks`, `source_question_id`, `word_limit`.
+- `question_bank`: `correct_option`, `io_examples`, `io_tests`, `options_json`, `part`, `required`, `run_examples`, `tags`, `test_inputs`, `word_limit`.
+- `workspaces`: `contact_email`, `limits`.
+
+Whole tables made at runtime: the staff sign-in tables (`admin_email_codes`,
+`admin_invites`, `admin_totp`, `team_members`), candidate extras (`answer_prints`,
+`candidate_codes`, `candidate_feedback`, `candidate_mail`, `candidate_photos`,
+`candidate_ratings`, `candidate_stage_log`, `candidate_videos`, `code_checks`,
+`code_runs`, `interview_handoffs`, `interview_slots`), live interviews (`live_*`, including
+`live_pads`), integrations (`api_keys`, `webhooks`, `webhook_outbox`), workspaces
+(`workspaces`, `workspace_requests`, `workspace_usage`), `question_drafts`,
+`resume_files`, `rate_limits` and `settings`.
 
 ## Rolling back
 

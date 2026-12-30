@@ -112,9 +112,10 @@ async function applyEdit(env: Env, p: PadRow, by: string, b: Record<string, unkn
 async function padAction(request: Request, env: Env, p: PadRow, action: string, by: string): Promise<Response> {
   const url = new URL(request.url);
   if (action === 'state' && request.method === 'GET') {
-    if (by === 'candidate') await env.DB.prepare('UPDATE live_pads SET cand_seen_at = ? WHERE id = ?').bind(Date.now(), p.id).run();
+    // "The candidate is here": written at most every 5 s, not on every poll (D1 writes are counted per day).
+    if (by === 'candidate' && Date.now() - (p.cand_seen_at || 0) > 5000) await env.DB.prepare('UPDATE live_pads SET cand_seen_at = ? WHERE id = ?').bind(Date.now(), p.id).run();
     const v = view(p, by, Number(url.searchParams.get('v') ?? -1));
-    return json({ ...v, runServer: runnerOn(env), candidateHere: !!p.cand_seen_at && Date.now() - p.cand_seen_at < 10000 });
+    return json({ ...v, runServer: runnerOn(env), candidateHere: !!p.cand_seen_at && Date.now() - p.cand_seen_at < 12000 });
   }
   if (request.method !== 'POST') return json({ error: 'Not found' }, { status: 404 });
   const b = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));

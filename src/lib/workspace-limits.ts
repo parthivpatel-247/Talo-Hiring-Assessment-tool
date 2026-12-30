@@ -38,7 +38,7 @@ function monthStart(): { iso: string; sql: string; key: string } {
   return { iso: `${key}-01T00:00:00.000Z`, sql: `${key}-01 00:00:00`, key };
 }
 
-async function ensureUsage(env: Env): Promise<void> {
+export async function ensureUsage(env: Env): Promise<void> {
   await ensureOnce(env.DB, 'workspace_usage', async () => {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS workspace_usage (month TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (month, kind))').run();
   });
@@ -62,6 +62,24 @@ export async function workspaceUsage(env: Env): Promise<{ candidatesThisMonth: n
     staff = Number(s?.n) || 0;
   } catch { staff = 0; } // no staff tables yet: nobody has signed in
   return { candidatesThisMonth: Number(r?.c) || 0, staff, aiCallsThisMonth: Number(r?.a) || 0, month: m.key };
+}
+
+/**
+ * The same figures in ONE statement, for the Platform page (one per company keeps the page
+ * inside the 50-statements-per-request limit). Null if a table it reads doesn't exist yet;
+ * the caller then uses workspaceUsage.
+ */
+export async function workspaceUsageQuick(env: Env): Promise<{ candidatesThisMonth: number; staff: number; aiCallsThisMonth: number; month: string } | null> {
+  const m = monthStart();
+  try {
+    const r = await env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM candidates WHERE created_at >= ?1) AS c,
+              (SELECT COALESCE(SUM(n), 0) FROM workspace_usage WHERE month = ?2 AND kind = 'ai') AS a,
+              (SELECT COUNT(*) FROM admin_users WHERE COALESCE(active, 1) = 1)
+            + (SELECT COUNT(*) FROM admin_invites WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > ?3 AND COALESCE(kind, 'invite') = 'invite') AS s`
+    ).bind(m.sql, m.key, new Date().toISOString()).first<{ c: number; a: number; s: number }>();
+    return { candidatesThisMonth: Number(r?.c) || 0, staff: Number(r?.s) || 0, aiCallsThisMonth: Number(r?.a) || 0, month: m.key };
+  } catch { return null; }
 }
 
 /** How many more candidates this company may add this month (Infinity on Hevo's Talo). */

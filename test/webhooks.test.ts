@@ -37,6 +37,7 @@ describe('API and webhooks', () => {
     expect(p1.data).toHaveLength(2); expect(p1.next_cursor).toBeTruthy();
     const p2 = await (await req(`/api/v1/candidates?limit=2&cursor=${p1.next_cursor}`, auth)).json<any>();
     expect(p2.data).toHaveLength(1); expect(p2.next_cursor).toBeNull();
+    for (const bad of ['%%%', 'bm90LWEtZGF0ZQ']) expect((await req(`/api/v1/candidates?cursor=${bad}`, auth)).status).toBe(400); // garbage, or not a date
     expect([...p1.data, ...p2.data].map((c: any) => c.id).sort()).toEqual(['a1', 'a2', 'a3']);
     const shortlisted = await (await req('/api/v1/candidates?status=shortlisted', auth)).json<any>();
     expect(shortlisted.data.map((c: any) => c.id)).toEqual(['a2']);
