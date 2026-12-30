@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { deletePadsFor } from '../lib/pad';
 import { adminWho, json, type AdminContext } from '../lib/auth';
 import { authDb, newId } from '../lib/db';
 import { deleteFiles, getFile, MAX_RESUME_BYTES, putFile } from '../lib/files';
@@ -304,7 +305,8 @@ export async function handleLiveCandidateRoute(
 
   if (!sub && method === 'DELETE') {
     if (row.resume_key) await deleteFiles(env, row.resume_key).catch(() => {});
-    // Their tests go too: cases drawn, answers, the text over time and the timeline.
+    // Their tests go too: cases drawn, answers, the text over time and the timeline; and their coding pads.
+    await deletePadsFor(env, [row.id]);
     const own = '(SELECT id FROM live_tests WHERE candidate_id = ?)';
     await env.DB.batch([
       ...['live_test_cases', 'live_answers', 'live_answer_snapshots', 'live_events', 'live_marks', 'live_verdicts', 'live_ai_reviews'].map((tbl) => env.DB.prepare(`DELETE FROM ${tbl} WHERE test_id IN ${own}`).bind(row.id)),

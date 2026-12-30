@@ -3,6 +3,7 @@ import { PRINT_DAYS } from './routes/admin-similar';
 import { handleFeedbackPublic, ensureFeedback } from './lib/feedback';
 import { handleRatingPublic, ensureRatings } from './lib/rating';
 import { handleApiV1, webhooksPending, flushPending, dailyWebhooks } from './lib/webhooks';
+import { handlePadPublic } from './lib/pad';
 import { ensureCodeChecks } from './routes/admin-codecheck';
 import { ensurePhotoTable } from './lib/photos';
 import { ensureHandoffTable, handleInterviewToolWebhook } from './lib/interview-tool';
@@ -99,6 +100,10 @@ export default {
       }
       if (path.startsWith('/api/candidate/')) {
         return await handleCandidateRoute(request, isMultiTeam(env) ? teamEnv(env, 'support') : env, ctx, path);
+      }
+      // A live coding pad (Support live interviews): the candidate's page /pad/#<token>. See lib/pad.ts.
+      if (path.startsWith('/api/pad/')) {
+        return await handlePadPublic(request, isMultiTeam(env) ? teamEnv(env, 'support') : env, path);
       }
       // A live interview test (Support): the candidate's page /live/#<token> calls these.
       if (path.startsWith('/api/live/')) {

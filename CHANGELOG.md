@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.3 · Dec 2026
+
+- **Live coding pad** (Support live interviews): the interviewer opens a pad for a live
+  candidate and sends a link; both type in one editor, with a "pen" so they never
+  overwrite each other, and Run for Python and JavaScript (any language with the
+  code-running server). Works on the Workers Free plan (polling, no Durable Objects).
+  Kept and deleted with the live candidate.
+
 ## v1.12.2 · Dec 2026
 
 - **Draft questions with AI** (Question bank, Support managers): original questions with a

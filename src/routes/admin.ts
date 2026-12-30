@@ -27,6 +27,7 @@ import { handleIntegrationsAdmin, emitEvent } from '../lib/webhooks';
 import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
 import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
 import { handleQuestionDrafts } from '../lib/question-drafts';
+import { handlePadAdmin } from '../lib/pad';
 import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
 import { handleCodeCheckRoute, codeCheckEvidence, ensureCodeChecks } from './admin-codecheck';
@@ -770,6 +771,9 @@ export async function handleAdminRoute(
   await ensureManagerEditCols(env); // manual marks + revoke status (once per instance)
 
   // Live interviews (Support): hiring roles, the case bank, the AI prompts and the candidates. See admin-live*.ts.
+  // Live coding pads (Support live interviews). See lib/pad.ts.
+  const padRes = await handlePadAdmin(request, env, path, { role: actx.role, teamRole: actx.teamRole, userId: actx.userId, name: () => adminWho(mainEnv, request) }, audit);
+  if (padRes) return padRes;
   const liveRes = await handleLiveAdminRoute(request, env, mainEnv, path, actx, audit);
   if (liveRes) return liveRes;
 

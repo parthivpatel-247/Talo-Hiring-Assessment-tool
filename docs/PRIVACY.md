@@ -101,6 +101,9 @@ and clears old counters nightly.
   PDF, skills and Talo marks. It sends back the interview's status, score, verdict and a
   link to its report, kept with the candidate in Talo. The tool keeps its own copy under
   its own rules (`docs/INTERVIEW-TOOL-API.md`).
+- **Coding pads** (live interviews): the code typed in a pad, its snapshots (every 15
+  seconds) and the last output are kept with the live candidate and deleted with them
+  (Delete, or the live retention period).
 - **Code-running server** (`docs/CODE-RUNNER.md`, when set up): a candidate's code and the
   test input go to Hevo's own server to run, and only the output comes back. The server
   keeps nothing and never gets the candidate's name or email.

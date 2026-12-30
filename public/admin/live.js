@@ -364,6 +364,28 @@
     </div>`;
   }
 
+  // Coding pad (src/lib/pad.ts): a shared editor for the call. The candidate gets a link;
+  // the interviewer opens the same pad in a new tab.
+  async function renderPads(c) {
+    const box = $('lcc-pads'); if (!box) return;
+    const { pads } = await api(`/api/admin/live/pads?candidate=${encodeURIComponent(c.id)}`);
+    box.innerHTML = `<h4>Coding pad</h4>
+      <p class="muted" style="margin:0 0 8px;font-size:12.5px">A code editor you and the candidate share during the call (video stays on Meet or Zoom). Whoever types holds the pen for a few seconds, so you never overwrite each other. The code is kept with this candidate.</p>
+      <div class="btn-row" style="margin-top:0"><select id="lcc-pad-lang" aria-label="Language">${(window.TaloCodeEditor ? window.TaloCodeEditor.DSA_LANGS : ['python', 'javascript', 'java']).map((l) => `<option value="${l}">${esc(window.TaloCodeEditor ? window.TaloCodeEditor.label(l) : l)}</option>`).join('')}</select>
+        <button class="primary sm" type="button" id="lcc-pad-new">Open a new pad</button></div>
+      <div id="lcc-pad-link" class="notice ok hidden"></div>
+      ${pads.length ? `<ul class="live-pads">${pads.map((p) => `<li>${esc(fmtWhen(p.created_at))} · ${esc(p.lang)} · ${p.version} edit${p.version === 1 ? '' : 's'}${p.closed_at ? ' · ended' : ''} · <a href="/pad/?pad=${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Open</a></li>`).join('')}</ul>` : ''}`;
+    $('lcc-pad-new').addEventListener('click', async () => {
+      try {
+        const r = await api('/api/admin/live/pads', { method: 'POST', body: JSON.stringify({ candidateId: c.id, lang: $('lcc-pad-lang').value }) });
+        const el = $('lcc-pad-link');
+        el.innerHTML = `Send the candidate this link (it works for this pad only): <code>${esc(r.link)}</code> <button class="secondary sm" type="button" id="lcc-pad-copy">Copy</button> <a class="btn secondary sm" href="${esc(r.staffLink)}" target="_blank" rel="noopener">Open the pad</a>`;
+        el.classList.remove('hidden');
+        $('lcc-pad-copy').addEventListener('click', () => navigator.clipboard.writeText(r.link).then(() => { $('lcc-pad-copy').textContent = 'Copied'; }).catch(() => {}));
+      } catch (e) { alert(e.message); }
+    });
+  }
+
   async function openCand(id) {
     try {
       const { candidate: c, tests } = await api(`/api/admin/live/candidates/${encodeURIComponent(id)}`);
@@ -377,6 +399,7 @@
       $('live-c-body').innerHTML = `
         <div class="meta muted" style="font-size:12.5px">${esc(roleTitle(c.role))} · interviewer ${c.interviewer_name ? esc(c.interviewer_name) : 'not assigned'}${c.email ? ` · ${esc(c.email)}` : ''}${c.phone ? ` · ${esc(c.phone)}` : ''} · added ${esc(fmtDate(c.created_at))}${c.created_by ? ` by ${esc(c.created_by)}` : ''}</div>
         <div class="live-sec live-test" id="lcc-test"></div>
+        <div class="live-sec" id="lcc-pads"></div>
         <div class="live-sec" id="lcc-decision"></div>
         <div class="live-sec"><h4>Focus note</h4>${c.focus_note ? `<div class="live-md">${md(c.focus_note)}</div>` : '<p class="muted" style="margin:0">None.</p>'}</div>
         <div class="live-sec"><h4>Resume</h4>
@@ -406,6 +429,7 @@
       $('live-split').classList.add('has-detail');
       $('lcc-close').addEventListener('click', () => { stopWatch(); closeMarking(); $('live-c-card').classList.add('hidden'); $('live-split').classList.remove('has-detail'); S.cOpen = null; renderCands(); });
       initTests(c, tests || []);
+      renderPads(c).catch(() => {});
       renderDecision(c);
       renderKeep(c);
       $('lcc-probes').addEventListener('click', () => makeProbes(c));

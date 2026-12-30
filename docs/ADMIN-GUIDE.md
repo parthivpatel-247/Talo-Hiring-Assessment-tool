@@ -181,6 +181,14 @@ hours), watch it live, then mark it. The README's "Live interviews" section has 
 details. Live-interview data is deleted 180 days after the last activity on a
 candidate; tick **Keep** on a candidate to hold them longer.
 
+**Coding pad.** For a coding question on the call, open the candidate and use **Coding
+pad → Open a new pad**. Send them the link and open the pad yourself. Write the problem
+on the left; you both see the same code. Whoever is typing holds the pen for a few
+seconds, and the other side waits, so nobody's work is overwritten. **Run** works for
+Python and JavaScript (and every language once the code-running server is set up), and
+both of you see the output. **End the pad** when you're done; the code stays on the
+candidate's page.
+
 ## Where to look when you're unsure
 
 - **Activity log:** every admin action, who did it and when, and the nightly clean-up.

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Coding pad · Talo</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('talo-theme') || 'light'; }
+    catch (e) { document.documentElement.dataset.theme = 'light'; }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/styles.css?v=26" />
+  <link rel="stylesheet" href="/pad/pad.css?v=1" />
+</head>
+<body>
+  <a class="skip-link" href="#pad-code">Skip to the code</a>
+  <header class="pad-bar">
+    <span class="pad-brand">Talo · Coding pad</span>
+    <span class="pad-status" id="pad-status" role="status" aria-live="polite">Connecting…</span>
+    <span class="pad-who" id="pad-who"></span>
+  </header>
+  <main class="pad-main" id="pad-main">
+    <section class="pad-problem" aria-labelledby="pad-problem-h">
+      <h1 id="pad-problem-h">Problem</h1>
+      <div id="pad-problem-view" class="pad-problem-view"></div>
+      <textarea id="pad-problem-edit" class="hidden" rows="6" aria-label="Problem statement (shown to the candidate)" placeholder="Write the problem here. The candidate sees it above their editor."></textarea>
+    </section>
+    <section class="pad-editor" aria-label="Code">
+      <div class="pad-tools">
+        <button type="button" class="secondary" id="pad-run">▶ Run</button>
+        <button type="button" class="secondary hidden" id="pad-close">End the pad</button>
+        <span class="pad-pen" id="pad-pen" aria-live="polite"></span>
+      </div>
+      <textarea id="pad-code" class="answerbox" spellcheck="false" aria-label="Shared code editor"></textarea>
+      <label class="runstdin"><span>Input for Run (optional)</span><textarea id="pad-stdin" rows="2" spellcheck="false" aria-label="Program input"></textarea></label>
+      <div class="pad-out-head">Output <span class="muted" id="pad-out-by"></span></div>
+      <pre class="pad-out" id="pad-out" aria-live="polite"></pre>
+    </section>
+  </main>
+  <script src="/editor/code-editor.js?v=2"></script>
+  <script src="/pad/pad.js?v=1"></script>
+</body>
+</html>

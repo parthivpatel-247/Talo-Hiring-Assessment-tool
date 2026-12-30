@@ -1,4 +1,5 @@
 import type { Env } from '../types';
+import { deletePadsFor } from './pad';
 import { newId } from './db';
 import { deleteFiles } from './files';
 import { ensureLiveSchema } from './live';
@@ -55,6 +56,7 @@ export async function purgeExpiredLive(env: Env, now = Date.now()): Promise<numb
     await log(env, 'live_retention_postponed', `${expired.length} live candidate(s) past ${days} days kept until tomorrow: their resume files could not be deleted`);
     return 0;
   }
+  await deletePadsFor(env, expired.map((e) => e.id)); // coding pads (lib/pad.ts)
   const tests = `(SELECT id FROM live_tests WHERE candidate_id IN (SELECT value FROM json_each(?)))`;
   await env.DB.batch([
     ...['live_test_cases', 'live_answers', 'live_answer_snapshots', 'live_events', 'live_marks', 'live_verdicts', 'live_ai_reviews']

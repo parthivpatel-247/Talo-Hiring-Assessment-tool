@@ -365,6 +365,11 @@ export async function requestGuard(request: Request, env: Env): Promise<Response
   if (live && !(await allowed(env.RL_CANDIDATE, `l:${await plainHash(live[1])}`))) {
     return tooMany('Too many requests. Please wait a few seconds; your answers and time are safe.', 10, 'ceiling');
   }
+  // A coding pad's candidate has no cookie either: the pad token is the key (src/lib/pad.ts).
+  const pad = request.headers.get('X-Pad-Token');
+  if (pad && !(await allowed(env.RL_CANDIDATE, `p:${await plainHash(pad.slice(0, 100))}`))) {
+    return tooMany('Too many requests. Please wait a few seconds; your code is safe.', 10, 'ceiling');
+  }
   const adm = cookieValue(request, 'chs_admin');
   if (adm && !(await allowed(env.RL_ADMIN, `a:${await plainHash(adm)}`))) {
     return tooMany('Too many requests from this admin session. Please wait a few seconds and try again.', 10, 'ceiling');
