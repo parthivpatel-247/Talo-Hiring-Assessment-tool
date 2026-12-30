@@ -11,6 +11,9 @@ when the tag was made.
   and of the code-running server. `scripts/smoke-site.mjs` checks a deployed site from
   outside. `docs/GO-LIVE.md` has the after-deploy routine.
 - `package.json` carries the real version (it said 1.5.1).
+- **Code server in one command:** `runner/setup.sh` sets up a fresh Ubuntu VM (Docker,
+  swap, Piston, Caddy, the languages, a check of each) and prints the two secrets for
+  Talo. `docs/CODE-RUNNER.md` has the Google Cloud free-VM steps.
 
 ## v1.12.8 · Dec 2026
 

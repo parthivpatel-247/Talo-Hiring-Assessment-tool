@@ -65,7 +65,35 @@ keeps it in use.
 A drive of about 100 candidates is light work: runs come only when a candidate presses
 Run, and each takes well under a second for Python and a few seconds to compile Java.
 
-### Setting it up (about 30 minutes)
+### The quick way: Google Cloud's free VM and one script (about 20 minutes)
+
+1. **The VM.** https://console.cloud.google.com → Compute Engine → VM instances →
+   **Create instance**:
+   - Name `talo-runner`; region **us-central1**, **us-west1** or **us-east1** (the free
+     tier is only there); machine type **e2-micro**.
+   - Boot disk: **Ubuntu 24.04 LTS** (x86/64), **30 GB** standard persistent disk.
+   - Firewall: tick **Allow HTTP traffic** and **Allow HTTPS traffic**.
+   - Create. (Google asks for a card to verify the account; the e2-micro in those regions
+     is in the Always Free tier. Check the current terms on that page.)
+2. **The script.** Click **SSH** on the new VM. In the SSH window, the gear or the
+   **Upload file** button: upload `runner/setup.sh` from the Talo repo. Then run:
+
+   ```bash
+   bash setup.sh                    # address <VM IP>.sslip.io, no DNS needed
+   # or: bash setup.sh run.<your domain>   after pointing that name at the VM's IP
+   ```
+
+   It installs Docker, adds swap, starts Piston and Caddy, installs every language
+   (several minutes), checks each one over HTTPS, and prints two commands.
+3. **Talo.** On your computer, in the Talo repo, run the two printed commands
+   (`npx wrangler secret put CODE_RUNNER_URL` and `… CODE_RUNNER_KEY`), and the same with
+   `--env staging` for staging.
+4. **Check.** Talo admin → Access → **Site check → Test the code server**.
+
+`runner/setup.sh` is generated from the other files in `runner/`
+(`node scripts/runner-setup.mjs`; `npm test` checks it is up to date).
+
+### Setting it up by hand
 
 On the machine (Ubuntu 22.04 or later, which uses cgroup v2):
 
