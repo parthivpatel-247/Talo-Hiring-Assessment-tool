@@ -28,6 +28,7 @@ import { candidateRoom, staffLimitError } from '../lib/workspace-limits';
 import { resetCandidateRuns, cleanIoTests, ensureIoCols, IO_LIMITS } from '../lib/coderunner';
 import { handleQuestionDrafts } from '../lib/question-drafts';
 import { handlePadAdmin } from '../lib/pad';
+import { handleSiteCheck } from '../lib/site-check';
 import { handleAdminVideoRoute, deleteVideosFor } from '../lib/videos';
 import { handlePlatformAdmin, platformAllowed } from '../lib/workspaces';
 import { signinGate, makeTicket, handleTwoStepAdmin, turnOff, twoStepUsers } from '../lib/twostep';
@@ -852,6 +853,10 @@ export async function handleAdminRoute(
   if (twoStepRes) return twoStepRes;
 
   // API keys and webhooks (both teams, managers). See lib/webhooks.ts.
+  // Site check (managers): settings at a glance, and live AI and code-server tests. See lib/site-check.ts.
+  const siteRes = await handleSiteCheck(request, env, mainEnv, path, role);
+  if (siteRes) return siteRes;
+
   // AI question drafts (Support, managers): reviewed before they reach the bank. See lib/question-drafts.ts.
   const draftsRes = await handleQuestionDrafts(request, env, path, role, () => adminWho(mainEnv, request),
     (body) => handleAdminRoute(new Request(new URL('/api/admin/questions', request.url), {

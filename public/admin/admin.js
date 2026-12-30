@@ -764,6 +764,7 @@ async function loadMembers() {
   loadInvites();
   loadSigninSettings();
   if (IS_MANAGER) loadIntegrations().catch(() => {});
+  if (IS_MANAGER) loadSiteCheck().catch(() => {});
   try {
     const { members } = await api('/api/admin/members');
     PEOPLE = members || [];
@@ -779,6 +780,36 @@ function shortWhen(iso) {
 }
 
 /* ---- Sign-in options (manager) ---- */
+// Site check (Access, managers; src/lib/site-check.ts).
+async function loadSiteCheck() {
+  const box = $('sc-summary'); if (!box) return;
+  const r = await api('/api/admin/site-check').catch(() => null);
+  if (!r) { box.innerHTML = ''; return; }
+  const row = (k, v, ok) => `<tr><td>${escapeHtml(k)}</td><td>${ok === true ? '<span class="pill ok">✓</span> ' : ok === false ? '<span class="pill">–</span> ' : ''}${escapeHtml(v)}</td></tr>`;
+  box.innerHTML = `<table class="mini"><tbody>
+    ${row('Talo version', `v${r.version}`)}
+    ${row('AI', r.ai.key ? `${r.ai.model}${r.ai.fallback ? ` (fallback ${r.ai.fallback})` : ''}` : 'no OpenAI key', r.ai.key)}
+    ${row('Email', r.email || 'not set up (links are copied by hand)', !!r.email)}
+    ${row('Google sign-in', r.google ? 'on' : 'off', r.google)}
+    ${row('Code-running server', r.codeRunner ? 'set up' : 'not set up (Java, C++ and others are AI-marked)', r.codeRunner)}
+    ${row('Files', r.files)}
+    ${row('Interview tool', r.interviewTool ? 'connected' : 'not connected', r.interviewTool)}
+    ${r.company ? '' : row('Company workspaces', r.workspaces)}
+  </tbody></table>`;
+}
+async function siteTest(btn, path, label) {
+  btn.disabled = true; setNotice('sc-out', `${label}…`, '');
+  try {
+    const r = await api(path, { method: 'POST', body: '{}' });
+    if (!r.ok) setNotice('sc-out', `${label}: failed. ${r.error || ''}`, 'warn');
+    else if (r.model) setNotice('sc-out', `AI works: ${r.model} answered in ${(r.ms / 1000).toFixed(1)} s.${r.fallbackUsed ? ` Note: ${r.configured} was refused, so the fallback answered. Check the model name and the key's access before the fallback is retired.` : ''}`, r.fallbackUsed ? 'warn' : 'ok');
+    else setNotice('sc-out', `The code server works: it ran a test program in ${(r.ms / 1000).toFixed(1)} s.`, 'ok');
+  } catch (e) { setNotice('sc-out', e.message, 'warn'); }
+  finally { btn.disabled = false; }
+}
+if ($('sc-ai')) $('sc-ai').addEventListener('click', () => siteTest($('sc-ai'), '/api/admin/site-check/ai', 'Testing the AI'));
+if ($('sc-runner')) $('sc-runner').addEventListener('click', () => siteTest($('sc-runner'), '/api/admin/site-check/runner', 'Testing the code server'));
+
 // API keys and webhooks (Access, managers; src/lib/webhooks.ts).
 const EVENT_LABEL = { 'candidate.graded': 'Graded', 'candidate.decided': 'Shortlisted or rejected', 'candidate.stage_changed': 'Stage changed', 'interview.booked': 'Interview booked, changed or cancelled' };
 async function loadIntegrations() {

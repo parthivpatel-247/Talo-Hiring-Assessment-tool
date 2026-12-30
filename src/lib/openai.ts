@@ -11,6 +11,16 @@ import { takeSharedAiCall } from './workspace-limits';
 // if set, is tried when OpenAI says the first model doesn't exist or isn't allowed.
 const DEFAULT_MODEL = 'gpt-6-luna';
 export const aiModel = (env: Env): string => env.OPENAI_MODEL || DEFAULT_MODEL;
+let lastModel = '';
+
+/** The Site check (admin): one tiny call, and which model answered it. */
+export async function aiPing(env: Env): Promise<{ model: string; configured: string; fallbackUsed: boolean; ms: number }> {
+  const t0 = Date.now();
+  lastModel = '';
+  const r = await chatJson<{ ok?: unknown }>(env, 'Reply with JSON only.', 'Return {"ok": true}.', 0);
+  if (r.ok !== true) throw new Error('The model answered, but not with the expected JSON.');
+  return { model: lastModel || aiModel(env), configured: aiModel(env), fallbackUsed: !!lastModel && lastModel !== aiModel(env), ms: Date.now() - t0 };
+}
 
 const MAX_ATTEMPTS = 5;
 
@@ -103,7 +113,9 @@ async function chatJson<T>(env: Env, system: string, user: string, temperature =
       const content = data.choices?.[0]?.message?.content;
       if (!content) throw new Error('OpenAI response had no content');
       try {
-        return JSON.parse(content) as T;
+        const parsed = JSON.parse(content) as T;
+        lastModel = model; // which model actually answered (the fallback, if the first was refused)
+        return parsed;
       } catch {
         // A malformed JSON body is transient (model slip) — retry a couple of times.
         lastError = 'malformed JSON';

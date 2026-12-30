@@ -4,6 +4,14 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.9 · Dec 2026
+
+- **Site check** (Access, managers): the version and what the site is set up with, plus
+  live tests of the AI (it says which model answered, and warns when the fallback did)
+  and of the code-running server. `scripts/smoke-site.mjs` checks a deployed site from
+  outside. `docs/GO-LIVE.md` has the after-deploy routine.
+- `package.json` carries the real version (it said 1.5.1).
+
 ## v1.12.8 · Dec 2026
 
 - **A Writers team for a company:** Platform → **Add a Writers team** gives a company the

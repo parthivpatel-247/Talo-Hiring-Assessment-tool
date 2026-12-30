@@ -50,8 +50,27 @@ On `https://talo-staging.hevo-talo.workers.dev/admin/`:
 2. **Code at sign-in** (only once email is set up, step 3): turn it on in Overview →
    Emails to candidates, upload your own resume, and sign in at `/test/` with the code.
 3. **The new link.** Open `/`: the site's first button goes to `/test/`.
+4. **The checks after every deploy** (below).
 
 Only then do the same on production (step 1's bookmark first).
+
+### After every deploy (staging, then production)
+
+```bash
+node scripts/smoke-site.mjs https://talo-staging.hevo-talo.workers.dev   # pages, headers, sign-in walls
+```
+
+Then sign in as a manager: **Access → Site check**. It shows the version and what is set
+up, and has two live tests:
+
+- **Test the AI.** It must say `gpt-6-luna answered`. If it says the fallback answered,
+  the key can't use `gpt-6-luna` yet: check the model's access in the OpenAI dashboard.
+  **This must pass before 14 Jan 2027**, when OpenAI shuts down `gpt-4o-mini` and the
+  fallback stops working. Once it passes on production, remove `OPENAI_FALLBACK_MODEL`
+  from `wrangler.toml` (and run `node scripts/staging-config.mjs`).
+- **Test the code server** (once it is set up, `docs/CODE-RUNNER.md`).
+
+Then grade one test candidate end to end: the marks and reasons must look sensible.
 
 ## 3. Email (Gmail or Resend)
 
