@@ -4,6 +4,17 @@ What changed in each Talo release, newest first. Each version is a git tag on
 `main`; `docs/VERSION-CONTROL.md` explains tags, deploys and rolling back. Dates are
 when the tag was made.
 
+## v1.12.10 · Dec 2026 · security audit run 3
+
+`docs/security-audit/run-3/REPORT.md`. Fixes, each with a test (`test/audit-run3.test.ts`):
+
+- On a site with both teams, a manager resets two-step sign-in only for people in their own team.
+- The booking page shows the interviewer's name, never their email.
+- Coding-pad links stop working a day after the pad is opened; a closed pad takes no output.
+- Workspace sign-up requests: 3 a day per network.
+- Code server: 256 MB per program, 4 at a time (`runner/docker-compose.yml`). On a server that is
+  already running, copy the file over and run `docker compose up -d`.
+
 ## v1.12.9 · Dec 2026
 
 - **Site check** (Access, managers): the version and what the site is set up with, plus

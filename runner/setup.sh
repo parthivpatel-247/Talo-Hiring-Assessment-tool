@@ -58,7 +58,11 @@ services:
       - PISTON_RUN_TIMEOUT=3000
       - PISTON_COMPILE_TIMEOUT=10000
       - PISTON_OUTPUT_MAX_SIZE=65536
-      - PISTON_MAX_CONCURRENT_JOBS=8
+      - PISTON_MAX_CONCURRENT_JOBS=4 # a small free VM (1 GB + swap); raise on a bigger one
+      # Memory per program, so one answer can't take the whole machine (bytes). If a
+      # language fails the smoke test with a memory error, raise these.
+      - PISTON_RUN_MEMORY_LIMIT=268435456
+      - PISTON_COMPILE_MEMORY_LIMIT=1073741824
       - PISTON_DISABLE_NETWORKING=true # submitted code can't reach the internet
       - PISTON_MAX_PROCESS_COUNT=64
       - PISTON_MAX_FILE_SIZE=1000000

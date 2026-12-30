@@ -1,7 +1,7 @@
 import type { Env } from '../types';
 import { authDb, ensureOnce } from './db';
 import { isMultiTeam } from './teams';
-import { isOwner, membershipsOf } from './staff';
+import { isOwner, membershipsOf, roleIn } from './staff';
 import { json, type AdminContext } from './auth';
 
 /**
@@ -298,6 +298,8 @@ export async function handleTwoStepAdmin(
     const id = decodeURIComponent(resetM[1]);
     const u = await authDb(env).prepare('SELECT username, email FROM admin_users WHERE id = ?').bind(id).first<{ username: string; email: string | null }>();
     if (!u) return json({ error: 'Not found' }, { status: 404 });
+    // A team's manager resets only their own team's people (as on the Access list); owners reset anyone.
+    if (!actx.owner && isMultiTeam(env) && !(await roleIn(env, id, actx.team))) return json({ error: 'This person is not in this team.' }, { status: 404 });
     if (!actx.owner && (await isOwner(env, id))) return json({ error: "Only an owner can change an owner's sign-in." }, { status: 403 });
     await turnOff(env, id);
     await audit('two_step_reset', `${await who()} turned off two-step sign-in for ${u.username}${u.email ? ` <${u.email}>` : ''}`);

@@ -7,6 +7,7 @@ import { relaySettings, handleGoogleRelay } from './google-relay';
 const asHtml = (text: string) => text.split('\n\n').map((para) => `<p>${htmlEscape(para).replace(/\n/g, '<br>').replace(/(https:\/\/[^\s<]+)/g, '<a href="$1">$1</a>')}</p>`).join('');
 import { createInvite, ensureSigninSchema } from './signin';
 import { applyWorkspaceSettings } from './workspace-settings';
+import { signupLimited } from './ratelimit';
 
 /**
  * Company workspaces (outside companies), OFF unless WORKSPACES_ENABLED = "true".
@@ -391,6 +392,8 @@ export async function handleSignupPublic(request: Request, env: Env): Promise<Re
   if (b.slug && !slug) return json({ error: SLUG_HELP }, { status: 400 });
   const size = SIZES.has(String(b.size)) ? String(b.size) : null;
   const note = String(b.note ?? '').trim().slice(0, 1000) || null;
+  const limited = await signupLimited(env, request);
+  if (limited) return limited;
   await ensureSignupTable(env);
   await ensureWorkspaceTable(env);
   const [pending, dup] = await env.DB.batch([

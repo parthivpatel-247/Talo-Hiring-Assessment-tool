@@ -27,6 +27,8 @@ import { runnerOn, runnerLang, runProgram, IO_LIMITS } from './coderunner';
  * Candidate (header X-Pad-Token):
  *   GET  /api/pad/state?v=N    POST /api/pad/edit   POST /api/pad/output   POST /api/pad/run
  */
+// A candidate's link works for a day at most (an interview is hours), even if nobody closes the pad.
+export const PAD_LINK_MS = 24 * 3600_000;
 const LEASE_MS = 4000, SNAPSHOT_EVERY_MS = 15000, MAX_CODE = IO_LIMITS.maxCodeChars, MAX_OUTPUT = 8000, MAX_PROBLEM = 8000;
 const LANGS = new Set(Object.keys(CODE_LANGS));
 
@@ -121,6 +123,7 @@ async function padAction(request: Request, env: Env, p: PadRow, action: string, 
   const b = await request.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
   if (action === 'edit') return applyEdit(env, p, by, b);
   if (action === 'output') { // a run in the browser, shared with the other side
+    if (p.closed_at) return json({ error: 'The interviewer closed this pad.' }, { status: 409 });
     const out = typeof b.output === 'string' ? b.output.slice(0, MAX_OUTPUT) : '';
     await env.DB.prepare('UPDATE live_pads SET last_output = ?, output_by = ?, output_at = ? WHERE id = ?').bind(out, by, Date.now(), p.id).run();
     return json({ ok: true });
@@ -150,7 +153,7 @@ export async function handlePadPublic(request: Request, env: Env, path: string):
   await ensurePads(env);
   const p = await env.DB.prepare('SELECT * FROM live_pads WHERE token_hash = ?').bind(await sha256(token)).first<PadRow>();
   if (!p) return json({ error: 'This pad link is not valid.' }, { status: 401 });
-  if (p.closed_at && Date.now() - p.closed_at > 3600_000) return json({ error: 'This pad is closed.' }, { status: 410 });
+  if ((p.closed_at && Date.now() - p.closed_at > 3600_000) || Date.now() - p.created_at > PAD_LINK_MS) return json({ error: 'This pad is closed.' }, { status: 410 });
   const m = path.match(/^\/api\/pad\/(state|edit|output|run)$/);
   return m ? padAction(request, env, p, m[1], 'candidate') : json({ error: 'Not found' }, { status: 404 });
 }

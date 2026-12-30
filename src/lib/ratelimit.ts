@@ -310,6 +310,18 @@ export async function candidateUnknownEmail(env: Env, request: Request): Promise
   return r.locked ? tooMany(CANDIDATE_PAUSED(CANDIDATE_LOCK_SECONDS), CANDIDATE_LOCK_SECONDS) : null;
 }
 
+/** Workspace sign-up requests: at most 3 a day from one network (each one emails Hevo's owner,
+ *  and the pending list is capped, so one sender must not fill it). Returns a 429 when over. */
+export const SIGNUPS_PER_NETWORK_DAY = 3;
+export async function signupLimited(env: Env, request: Request): Promise<Response | null> {
+  await ensureRateLimitTable(env);
+  const b = await bucket(env, 'signup-ip', signinNetwork(request));
+  const left = await longestBlock(env, [b]);
+  if (left > 0) return tooMany(`Too many requests from your network. Try again in ${waitText(left)}.`, left);
+  await recordFailure(env, b, SIGNUPS_PER_NETWORK_DAY, 86400, 86400);
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Layer 2: per-request ceiling (Workers Rate Limiting bindings)
 // ---------------------------------------------------------------------------

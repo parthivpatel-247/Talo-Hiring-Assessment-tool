@@ -174,12 +174,14 @@ export async function handleBookingPublic(request: Request, env: Env): Promise<R
   if (!c || c.status !== 'shortlisted' || c.stage === 'not_selected' || c.stage === 'withdrew') return json({ error: 'This booking link is no longer active. Contact the hiring team.' }, { status: 410 });
   const now = new Date().toISOString();
   const mine = () => tenv.DB.prepare('SELECT * FROM interview_slots WHERE candidate_id = ?').bind(c.id).first<Slot>();
-  const view = (s: Slot | null) => s && { id: s.id, startsAt: s.starts_at, minutes: s.minutes, interviewer: s.interviewer, place: s.place };
+  // The interviewer field may hold a staff email (for the booking emails): candidates see names only.
+  const shown = (v: string | null) => (v && !v.includes('@') ? v : null);
+  const view = (s: Slot | null) => s && { id: s.id, startsAt: s.starts_at, minutes: s.minutes, interviewer: shown(s.interviewer), place: s.place };
 
   if (request.method === 'GET') {
     const free = (await tenv.DB.prepare('SELECT id, starts_at, minutes, interviewer FROM interview_slots WHERE candidate_id IS NULL AND starts_at > ? ORDER BY starts_at LIMIT 200')
       .bind(new Date(Date.now() + 30 * 60_000).toISOString()).all<Slot>()).results ?? [];
-    return json({ name: c.name, booked: view(await mine()), free: free.map((s) => ({ id: s.id, startsAt: s.starts_at, minutes: s.minutes, interviewer: s.interviewer })) });
+    return json({ name: c.name, booked: view(await mine()), free: free.map((s) => ({ id: s.id, startsAt: s.starts_at, minutes: s.minutes, interviewer: shown(s.interviewer) })) });
   }
   const current = await mine();
   if (current && Date.parse(current.starts_at) - Date.now() < SLOT_LIMITS.changeCutoffMs) {
